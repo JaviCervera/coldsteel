@@ -54,6 +54,22 @@ extern "C"
   EXPORT int CALL MemblockSize(const Memblock *memblock);
 
   /**
+   * Compresses a memblock with raw DEFLATE (RFC 1951).
+   *
+   * @param memblock The memblock to compress.
+   * @return A new memblock containing the compressed data, or NULL on failure.
+   */
+  EXPORT Memblock *CALL CompressMemblock(const Memblock *memblock);
+
+  /**
+   * Decompresses a memblock containing raw DEFLATE (RFC 1951) data.
+   *
+   * @param memblock The memblock to decompress.
+   * @return A new memblock containing the decompressed data, or NULL on failure.
+   */
+  EXPORT Memblock *CALL DecompressMemblock(const Memblock *memblock);
+
+  /**
    * Writes a byte value at the given byte offset.
    *
    * @param memblock The memblock to modify.

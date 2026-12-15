@@ -1,6 +1,44 @@
+#include <limits.h>
+#include <stdlib.h>
 #include <string.h>
 #include "core.h"
 #include "memblock.h"
+#include "zlib.h"
+
+namespace
+{
+  Memblock *AllocateMemblock(size_t capacity)
+  {
+    if (capacity > (size_t)INT_MAX)
+      return NULL;
+    int *storage = (int *)malloc(sizeof(int) + capacity);
+    if (!storage)
+      return NULL;
+    storage[0] = (int)capacity;
+    return (Memblock *)(storage + 1);
+  }
+
+  Memblock *ResizeMemblock(Memblock *memblock, size_t capacity)
+  {
+    if (capacity > (size_t)INT_MAX)
+      return NULL;
+    int *storage = (int *)memblock - 1;
+    int *resized = (int *)realloc(storage, sizeof(int) + capacity);
+    if (!resized)
+      return NULL;
+    return (Memblock *)(resized + 1);
+  }
+
+  Memblock *FinishMemblock(Memblock *memblock, size_t size)
+  {
+    int *storage = (int *)memblock - 1;
+    storage[0] = (int)size;
+    int *resized = (int *)realloc(storage, sizeof(int) + size);
+    if (resized)
+      return (Memblock *)(resized + 1);
+    return memblock;
+  }
+}
 
 extern "C"
 {
@@ -43,6 +81,127 @@ extern "C"
   EXPORT int CALL MemblockSize(const Memblock *memblock)
   {
     return ((const int *)memblock - 1)[0];
+  }
+
+  EXPORT Memblock *CALL CompressMemblock(const Memblock *memblock)
+  {
+    if (!memblock)
+      return NULL;
+
+    const int inputSize = MemblockSize(memblock);
+    if (inputSize < 0)
+      return NULL;
+
+    z_stream stream;
+    memset(&stream, 0, sizeof(stream));
+    if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK)
+      return NULL;
+
+    const uLong bound = deflateBound(&stream, (uLong)inputSize);
+    Memblock *result = NULL;
+    if (bound <= (uLong)INT_MAX)
+    {
+      const size_t capacity = bound > 0 ? (size_t)bound : 1;
+      result = AllocateMemblock(capacity);
+      if (result)
+      {
+        stream.next_in = (Bytef *)memblock;
+        stream.avail_in = (uInt)inputSize;
+        stream.next_out = (Bytef *)result;
+        stream.avail_out = (uInt)capacity;
+        if (deflate(&stream, Z_FINISH) == Z_STREAM_END)
+        {
+          result = FinishMemblock(result, (size_t)stream.total_out);
+        }
+        else
+        {
+          free((int *)result - 1);
+          result = NULL;
+        }
+      }
+    }
+    deflateEnd(&stream);
+    return result;
+  }
+
+  EXPORT Memblock *CALL DecompressMemblock(const Memblock *memblock)
+  {
+    if (!memblock)
+      return NULL;
+
+    const int inputSize = MemblockSize(memblock);
+    if (inputSize < 0)
+      return NULL;
+
+    z_stream stream;
+    memset(&stream, 0, sizeof(stream));
+    if (inflateInit2(&stream, -MAX_WBITS) != Z_OK)
+      return NULL;
+
+    size_t capacity = 64;
+    if (inputSize > 0)
+    {
+      capacity = (size_t)inputSize * 2;
+      if (capacity < 64)
+        capacity = 64;
+    }
+    if (capacity > (size_t)INT_MAX)
+      capacity = (size_t)INT_MAX;
+
+    Memblock *result = AllocateMemblock(capacity);
+    if (!result)
+    {
+      inflateEnd(&stream);
+      return NULL;
+    }
+
+    stream.next_in = (Bytef *)memblock;
+    stream.avail_in = (uInt)inputSize;
+
+    size_t size = 0;
+    bool success = false;
+    for (;;)
+    {
+      if (size == capacity)
+      {
+        const size_t newCapacity = capacity > (size_t)INT_MAX / 2 ? (size_t)INT_MAX : capacity * 2;
+        if (newCapacity <= capacity)
+          break;
+        Memblock *resized = ResizeMemblock(result, newCapacity);
+        if (!resized)
+          break;
+        result = resized;
+        capacity = newCapacity;
+      }
+
+      const uInt available = (uInt)(capacity - size);
+      stream.next_out = (Bytef *)result + size;
+      stream.avail_out = available;
+
+      const int status = inflate(&stream, Z_NO_FLUSH);
+      const uInt produced = available - stream.avail_out;
+      size += produced;
+
+      if (status == Z_STREAM_END)
+      {
+        success = true;
+        break;
+      }
+      if (status != Z_OK && status != Z_BUF_ERROR)
+        break;
+      if (status == Z_BUF_ERROR && produced == 0)
+        break;
+    }
+
+    inflateEnd(&stream);
+
+    if (!success)
+    {
+      free((int *)result - 1);
+      return NULL;
+    }
+
+    return FinishMemblock(result, size);
   }
 
   EXPORT void CALL PokeByte(Memblock *memblock, int offset, int val)

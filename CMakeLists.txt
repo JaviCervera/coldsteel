@@ -78,6 +78,7 @@ else()
 	target_include_directories(builder PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/lua)
 endif()
 target_include_directories(editor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/_build/sdk)
+target_include_directories(coldsteel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/irrlicht190_ogles/source/Irrlicht/zlib)
 
 #Link LuaJIT static library (prebuilt by build script)
 if (LUAJIT)
