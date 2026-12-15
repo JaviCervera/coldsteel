@@ -25,6 +25,13 @@ extern "C" {
 #undef DrawText
 #undef LoadString
 
+static void cs_pushpointer(lua_State *L, void *p) {
+  if (p)
+    lua_pushlightuserdata(L, p);
+  else
+    lua_pushnil(L);
+}
+
 ';
 	}
 
@@ -64,7 +71,7 @@ extern "C" {
 			case 'bool_t' | 'bool': 'lua_pushboolean(L, $name($args) != 0)';
 			case 'int' | 'float' | 'Channel': 'lua_pushnumber(L, (lua_Number)$name($args))';
 			case 'p.q(const).char' | 'q(const).char': 'lua_pushstring(L, $name($args))';
-			default: 'lua_pushlightuserdata(L, (void *)$name($args))';
+			default: 'cs_pushpointer(L, (void *)$name($args))';
 		};
 	}
 

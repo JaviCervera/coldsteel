@@ -241,7 +241,10 @@ private:
 
   static void PushPointer(void *context, void *val)
   {
-    lua_pushlightuserdata((lua_State *)context, val);
+    if (val)
+      lua_pushlightuserdata((lua_State *)context, val);
+    else
+      lua_pushnil((lua_State *)context);
   }
 };
 
