@@ -61,6 +61,21 @@ namespace
     SColorf albedo;             // reflectance used for bounces
     core::array<SColorf> samples; // per-sample radiance (texels or 3 vertex colors)
     core::array<u8> covered;      // texture mode: 1 if the sample is inside the triangle
+    int chart;                    // texture mode: owner chart index, -1 for vertex mode
+  };
+
+  // One shared lightmap atlas chart for a connected set of coplanar triangles. Sharing a
+  // chart across triangles removes the per-triangle seams that separate charts introduce.
+  struct LMChart
+  {
+    int plane;
+    vector3df normal;
+    vector3df point;
+    int uMin, vMin, uMax, vMax;
+    int atlasX, atlasY;
+    core::array<SColorf> samples;
+    core::array<u8> covered;
+    core::array<u32> triIndices;
   };
 
   struct LMNodePart
@@ -280,7 +295,41 @@ namespace
     }
   }
 
-  void BakeNode(LMNodePart &part, f32 density, LMMode mode, core::array<LMTri> &tris)
+  inline bool SamePoint(const vector3df &a, const vector3df &b)
+  {
+    const f32 dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
+    return dx * dx + dy * dy + dz * dz <= 1e-8f;
+  }
+
+  bool TrisShareEdge(const LMTri &a, const LMTri &b)
+  {
+    const vector3df pa[3] = { a.a, a.b, a.c };
+    const vector3df pb[3] = { b.a, b.b, b.c };
+    int shared = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+      for (int j = 0; j < 3; ++j)
+      {
+        if (SamePoint(pa[i], pb[j]))
+        {
+          ++shared;
+          break;
+        }
+      }
+    }
+    return shared >= 2;
+  }
+
+  bool TrisCoplanar(const LMTri &a, const LMTri &b)
+  {
+    if (a.normal.dotProduct(b.normal) < 0.999f)
+      return false;
+    const vector3df d = a.a - b.a;
+    return fabsf(d.dotProduct(a.normal)) <= 0.001f;
+  }
+
+  void BakeNode(LMNodePart &part, f32 density, LMMode mode, core::array<LMTri> &tris,
+                core::array<LMChart> &charts)
   {
     IMesh *src = part.node->getMesh();
     const core::matrix4 &abs = part.node->getAbsoluteTransformation();
@@ -307,6 +356,7 @@ namespace
       part.newMesh->addMeshBuffer(dst);
       dst->drop();
       const u32 triCount = mb->getIndexCount() / 3;
+      core::array<u32> bufferTris;
       for (u32 t = 0; t < triCount; ++t)
       {
         const u16 i0 = idx[t * 3 + 0];
@@ -331,33 +381,6 @@ namespace
           plane = 1;
         else
           plane = 2;
-        int axisU, axisV, axisW;
-        GetPlaneAxes(plane, axisU, axisV, axisW);
-        const vector3df corners[3] = { a, b, c };
-        f32 loU = 0.f, loV = 0.f, hiU = 0.f, hiV = 0.f;
-        for (int k = 0; k < 3; ++k)
-        {
-          f32 u, v;
-          PlaneCoord(corners[k], axisU, axisV, u, v);
-          if (k == 0)
-          {
-            loU = hiU = u;
-            loV = hiV = v;
-          }
-          else
-          {
-            if (u < loU) loU = u;
-            if (u > hiU) hiU = u;
-            if (v < loV) loV = v;
-            if (v > hiV) hiV = v;
-          }
-        }
-        int uMin = (int)floorf(loU * density) - (int)LM_PAD;
-        int uMax = (int)floorf(hiU * density) + (int)LM_PAD;
-        int vMin = (int)floorf(loV * density) - (int)LM_PAD;
-        int vMax = (int)floorf(hiV * density) + (int)LM_PAD;
-        if (uMax < uMin) uMax = uMin;
-        if (vMax < vMin) vMax = vMin;
         const u32 first = (u32)dst->Vertices.size();
         vector3df wn[3];
         for (int k = 0; k < 3; ++k)
@@ -390,10 +413,10 @@ namespace
         tri.vn[2] = wn[2];
         tri.normal = n;
         tri.plane = plane;
-        tri.uMin = uMin;
-        tri.vMin = vMin;
-        tri.uMax = uMax;
-        tri.vMax = vMax;
+        tri.uMin = 0;
+        tri.vMin = 0;
+        tri.uMax = 0;
+        tri.vMax = 0;
         tri.atlasX = 0;
         tri.atlasY = 0;
         tri.dst = dst;
@@ -403,22 +426,103 @@ namespace
         tri.diffuse = nodeMat.DiffuseColor;
         tri.tex0 = nodeMat.getTexture(0);
         tri.albedo = nodeMat.DiffuseColor;
+        tri.chart = -1;
+        bufferTris.push_back(tris.size());
         tris.push_back(tri);
         part.lightmapped = true;
+      }
+
+      if (mode == LM_TEXTURE && bufferTris.size() > 0)
+      {
+        const u32 n = bufferTris.size();
+        core::array<u8> assigned;
+        assigned.set_used(n);
+        for (u32 k = 0; k < n; ++k)
+          assigned[k] = 0;
+        for (u32 seed = 0; seed < n; ++seed)
+        {
+          if (assigned[seed])
+            continue;
+          core::array<u32> members;
+          members.push_back(seed);
+          assigned[seed] = 1;
+          u32 head = 0;
+          while (head < members.size())
+          {
+            const u32 cur = members[head++];
+            const LMTri &curTri = tris[bufferTris[cur]];
+            for (u32 other = 0; other < n; ++other)
+            {
+              if (assigned[other])
+                continue;
+              const LMTri &otherTri = tris[bufferTris[other]];
+              if (!TrisCoplanar(curTri, otherTri))
+                continue;
+              if (!TrisShareEdge(curTri, otherTri))
+                continue;
+              assigned[other] = 1;
+              members.push_back(other);
+            }
+          }
+          LMChart chart;
+          chart.plane = tris[bufferTris[members[0]]].plane;
+          chart.normal = tris[bufferTris[members[0]]].normal;
+          chart.point = tris[bufferTris[members[0]]].a;
+          chart.atlasX = 0;
+          chart.atlasY = 0;
+          int axisU, axisV, axisW;
+          GetPlaneAxes(chart.plane, axisU, axisV, axisW);
+          f32 loU = 0.f, loV = 0.f, hiU = 0.f, hiV = 0.f;
+          bool firstCorner = true;
+          const u32 chartIndex = charts.size();
+          for (u32 m = 0; m < members.size(); ++m)
+          {
+            const u32 triIndex = bufferTris[members[m]];
+            LMTri &tri = tris[triIndex];
+            tri.chart = (int)chartIndex;
+            chart.triIndices.push_back(triIndex);
+            const vector3df corners[3] = { tri.a, tri.b, tri.c };
+            for (int k = 0; k < 3; ++k)
+            {
+              f32 u, v;
+              PlaneCoord(corners[k], axisU, axisV, u, v);
+              if (firstCorner)
+              {
+                loU = hiU = u;
+                loV = hiV = v;
+                firstCorner = false;
+              }
+              else
+              {
+                if (u < loU) loU = u;
+                if (u > hiU) hiU = u;
+                if (v < loV) loV = v;
+                if (v > hiV) hiV = v;
+              }
+            }
+          }
+          chart.uMin = (int)floorf(loU * density) - (int)LM_PAD;
+          chart.uMax = (int)floorf(hiU * density) + (int)LM_PAD;
+          chart.vMin = (int)floorf(loV * density) - (int)LM_PAD;
+          chart.vMax = (int)floorf(hiV * density) + (int)LM_PAD;
+          if (chart.uMax < chart.uMin) chart.uMax = chart.uMin;
+          if (chart.vMax < chart.vMin) chart.vMax = chart.vMin;
+          charts.push_back(chart);
+        }
       }
       dst->recalculateBoundingBox();
     }
     part.newMesh->recalculateBoundingBox();
   }
 
-  bool PackTris(core::array<LMTri> &tris, int maxAtlasSize, u32 &atlasSize)
+  bool PackCharts(core::array<LMChart> &charts, int maxAtlasSize, u32 &atlasSize)
   {
-    const u32 n = tris.size();
+    const u32 n = charts.size();
     u64 totalArea = 0;
     for (u32 i = 0; i < n; ++i)
     {
-      const u32 w = (u32)(tris[i].uMax - tris[i].uMin + 1);
-      const u32 h = (u32)(tris[i].vMax - tris[i].vMin + 1);
+      const u32 w = (u32)(charts[i].uMax - charts[i].uMin + 1);
+      const u32 h = (u32)(charts[i].vMax - charts[i].vMin + 1);
       totalArea += (u64)w * (u64)h;
     }
     if (totalArea == 0)
@@ -438,8 +542,8 @@ namespace
       stbrp_rect *rects = new stbrp_rect[n];
       for (u32 i = 0; i < n; ++i)
       {
-        const u32 w = (u32)(tris[i].uMax - tris[i].uMin + 1);
-        const u32 h = (u32)(tris[i].vMax - tris[i].vMin + 1);
+        const u32 w = (u32)(charts[i].uMax - charts[i].uMin + 1);
+        const u32 h = (u32)(charts[i].vMax - charts[i].vMin + 1);
         if (w > 65534 || h > 65534)
         {
           delete[] rects;
@@ -469,8 +573,8 @@ namespace
       {
         for (u32 i = 0; i < n; ++i)
         {
-          tris[i].atlasX = rects[i].x;
-          tris[i].atlasY = rects[i].y;
+          charts[i].atlasX = rects[i].x;
+          charts[i].atlasY = rects[i].y;
         }
         delete[] rects;
         delete[] nodes;
@@ -550,18 +654,18 @@ namespace
     return c;
   }
 
-  vector3df TexelPoint(const LMTri &tri, int tx, int ty, f32 density)
+  vector3df TexelPoint(int plane, const vector3df &normal, const vector3df &point, int tx, int ty, f32 density)
   {
     int axisU, axisV, axisW;
-    GetPlaneAxes(tri.plane, axisU, axisV, axisW);
+    GetPlaneAxes(plane, axisU, axisV, axisW);
     const f32 uw = ((f32)tx + 0.5f) / density;
     const f32 vw = ((f32)ty + 0.5f) / density;
-    const f32 nd = tri.normal.dotProduct(tri.a);
+    const f32 nd = normal.dotProduct(point);
     vector3df p;
     SetAxis(p, axisU, uw);
     SetAxis(p, axisV, vw);
     SetAxis(p, axisW,
-            (nd - Axis(tri.normal, axisU) * uw - Axis(tri.normal, axisV) * vw) / Axis(tri.normal, axisW));
+            (nd - Axis(normal, axisU) * uw - Axis(normal, axisV) * vw) / Axis(normal, axisW));
     return p;
   }
 
@@ -623,17 +727,17 @@ namespace
     return v >= -eps && w >= -eps && v + w <= 1.0 + eps;
   }
 
-  // Standard chart padding fix: the atlas texels around each triangle are never baked by the
+  // Standard chart padding fix: the atlas texels around each chart are never baked by the
   // radiance solver (they are far enough from the surface to land inside neighbor geometry or
   // shadow), so they are dilated here from the nearest baked texel. This makes bilinear
   // filtering at chart edges sample the surface's own lighting instead of dark seams.
-  void LMDilateCharts(core::array<LMTri> &tris)
+  void LMDilateCharts(core::array<LMChart> &charts)
   {
-    for (u32 ti = 0; ti < tris.size(); ++ti)
+    for (u32 ti = 0; ti < charts.size(); ++ti)
     {
-      LMTri &tri = tris[ti];
-      const u32 w = (u32)(tri.uMax - tri.uMin + 1);
-      const u32 h = (u32)(tri.vMax - tri.vMin + 1);
+      LMChart &chart = charts[ti];
+      const u32 w = (u32)(chart.uMax - chart.uMin + 1);
+      const u32 h = (u32)(chart.vMax - chart.vMin + 1);
       bool changed;
       do
       {
@@ -643,7 +747,7 @@ namespace
           for (u32 x = 0; x < w; ++x)
           {
             const u32 si = y * w + x;
-            if (tri.covered[si])
+            if (chart.covered[si])
               continue;
             SColorf c;
             bool found = false;
@@ -660,17 +764,17 @@ namespace
                 if (nx < 0 || nx >= (int)w)
                   continue;
                 const u32 nsi = (u32)ny * w + (u32)nx;
-                if (tri.covered[nsi])
+                if (chart.covered[nsi])
                 {
-                  c = tri.samples[nsi];
+                  c = chart.samples[nsi];
                   found = true;
                 }
               }
             }
             if (found)
             {
-              tri.samples[si] = c;
-              tri.covered[si] = 1;
+              chart.samples[si] = c;
+              chart.covered[si] = 1;
               changed = true;
             }
           }
@@ -691,7 +795,9 @@ namespace
     if (mode == LM_VERTEX)
     {
       const vector3df corners[3] = { tri.a, tri.b, tri.c };
-      p = corners[si] + (tri.centroid - corners[si]) * 0.04f;
+      // Sample exactly at the corner so shared corners of coplanar triangles get the same
+      // colour; offsetting toward each triangle centroid creates visible diagonal seams.
+      p = corners[si];
       n = tri.vn[si];
     }
     else
@@ -699,7 +805,7 @@ namespace
       const u32 w = (u32)(tri.uMax - tri.uMin + 1);
       const int tx = tri.uMin + (int)(si % w);
       const int ty = tri.vMin + (int)(si / w);
-      p = TexelPoint(tri, tx, ty, density);
+      p = TexelPoint(tri.plane, tri.normal, tri.a, tx, ty, density);
       n = tri.normal;
     }
   }
@@ -728,12 +834,15 @@ namespace
     return s;
   }
 
-  void LMAssignUVs(core::array<LMTri> &tris, f32 density, u32 atlasSize)
+  void LMAssignUVs(core::array<LMTri> &tris, const core::array<LMChart> &charts, f32 density, u32 atlasSize)
   {
     const f32 atlasF = (f32)atlasSize;
     for (u32 ti = 0; ti < tris.size(); ++ti)
     {
       const LMTri &tri = tris[ti];
+      if (tri.chart < 0)
+        continue;
+      const LMChart &chart = charts[(u32)tri.chart];
       const vector3df corners[3] = { tri.a, tri.b, tri.c };
       for (int k = 0; k < 3; ++k)
       {
@@ -742,8 +851,8 @@ namespace
         f32 u, v;
         PlaneCoord(corners[k], axisU, axisV, u, v);
         S3DVertex2TCoords &vv = tri.dst->Vertices[tri.firstVertex + k];
-        vv.TCoords2.X = (u * density - (f32)tri.uMin + (f32)tri.atlasX) / atlasF;
-        vv.TCoords2.Y = (v * density - (f32)tri.vMin + (f32)tri.atlasY) / atlasF;
+        vv.TCoords2.X = (u * density - (f32)chart.uMin + (f32)chart.atlasX) / atlasF;
+        vv.TCoords2.Y = (v * density - (f32)chart.vMin + (f32)chart.atlasY) / atlasF;
       }
     }
   }
@@ -931,8 +1040,8 @@ namespace
   bool LMGather(ISceneNode *root, f32 density, LMMode mode, int maxAtlasSize, u32 &atlasSize,
                 bool useTextureAlbedo, const char *api,
                 core::array<LMNodePart> &parts, core::array<LMTri> &tris,
-                core::array<LMLight> &lights, LMBvh &bvh, core::array<LMRef> &pool,
-                f32 &dirMaxDist, f32 &bias)
+                core::array<LMChart> &charts, core::array<LMLight> &lights,
+                LMBvh &bvh, core::array<LMRef> &pool, f32 &dirMaxDist, f32 &bias)
   {
     char msg[256];
     CollectNodes(root, parts, lights);
@@ -943,7 +1052,7 @@ namespace
       return false;
     }
     for (u32 i = 0; i < parts.size(); ++i)
-      BakeNode(parts[i], density, mode, tris);
+      BakeNode(parts[i], density, mode, tris, charts);
     if (tris.empty())
     {
       DropParts(parts);
@@ -973,7 +1082,7 @@ namespace
       bias = LM_BIAS_TEXELS / density;
     if (mode == LM_TEXTURE)
     {
-      if (!PackTris(tris, maxAtlasSize, atlasSize))
+      if (!PackCharts(charts, maxAtlasSize, atlasSize))
       {
         DropParts(parts);
         sprintf(msg, "%s: atlas overflow, increase maxAtlasSize or lower texelDensity.", api);
@@ -991,62 +1100,154 @@ namespace
     return true;
   }
 
-  void LMRadiosity(core::array<LMTri> &tris, LMMode mode, f32 density,
+  void UpdateTriAverages(core::array<LMTri> &tris, const core::array<LMChart> &charts,
+                         LMMode mode, f32 density, core::array<SColorf> &avg)
+  {
+    if (mode == LM_VERTEX)
+    {
+      for (u32 ti = 0; ti < tris.size(); ++ti)
+        avg[ti] = LMSampleAverage(tris[ti]);
+      return;
+    }
+    for (u32 ti = 0; ti < tris.size(); ++ti)
+    {
+      const LMTri &tri = tris[ti];
+      SColorf sum;
+      sum.r = sum.g = sum.b = 0.f;
+      u32 count = 0;
+      if (tri.chart >= 0)
+      {
+        const LMChart &chart = charts[(u32)tri.chart];
+        const u32 w = (u32)(chart.uMax - chart.uMin + 1);
+        for (int ty = chart.vMin; ty <= chart.vMax; ++ty)
+        {
+          for (int tx = chart.uMin; tx <= chart.uMax; ++tx)
+          {
+            const u32 si = (u32)((ty - chart.vMin) * (int)w + (tx - chart.uMin));
+            if (!chart.covered[si] || !LMTexelCovered(tri, tx, ty, density))
+              continue;
+            sum.r += chart.samples[si].r;
+            sum.g += chart.samples[si].g;
+            sum.b += chart.samples[si].b;
+            ++count;
+          }
+        }
+        if (count == 0)
+        {
+          for (u32 si = 0; si < chart.covered.size(); ++si)
+          {
+            if (!chart.covered[si])
+              continue;
+            sum.r += chart.samples[si].r;
+            sum.g += chart.samples[si].g;
+            sum.b += chart.samples[si].b;
+            ++count;
+          }
+        }
+      }
+      if (count)
+      {
+        sum.r /= (f32)count;
+        sum.g /= (f32)count;
+        sum.b /= (f32)count;
+      }
+      avg[ti] = sum;
+    }
+  }
+
+  void LMRadiosity(core::array<LMTri> &tris, core::array<LMChart> &charts, LMMode mode, f32 density,
                    const core::array<LMLight> &lights, const LMBvh &bvh,
                    f32 dirMaxDist, f32 bias, int bounces)
   {
     const SColorf ambient = _Device()->getSceneManager()->getAmbientLight();
     core::array<SColorf> avg;
     avg.set_used(tris.size());
+
+    if (mode == LM_TEXTURE)
+    {
+      for (u32 ci = 0; ci < charts.size(); ++ci)
+      {
+        LMChart &chart = charts[ci];
+        const u32 w = (u32)(chart.uMax - chart.uMin + 1);
+        const u32 h = (u32)(chart.vMax - chart.vMin + 1);
+        const u32 n = w * h;
+        chart.samples.set_used(n);
+        chart.covered.set_used(n);
+        for (u32 si = 0; si < n; ++si)
+          chart.covered[si] = 0;
+        for (u32 m = 0; m < chart.triIndices.size(); ++m)
+        {
+          const u32 triIndex = chart.triIndices[m];
+          const LMTri &tri = tris[triIndex];
+          for (int ty = chart.vMin; ty <= chart.vMax; ++ty)
+          {
+            for (int tx = chart.uMin; tx <= chart.uMax; ++tx)
+            {
+              if (LMTexelCovered(tri, tx, ty, density))
+                chart.covered[(u32)((ty - chart.vMin) * (int)w + (tx - chart.uMin))] = 1;
+            }
+          }
+          // Sub-texel triangle: force the texel nearest the centroid so the chart still bakes.
+          int axisU, axisV, axisW;
+          GetPlaneAxes(chart.plane, axisU, axisV, axisW);
+          f32 cu, cv;
+          PlaneCoord(tri.centroid, axisU, axisV, cu, cv);
+          int ctx = (int)floorf(cu * density);
+          int cty = (int)floorf(cv * density);
+          if (ctx < chart.uMin) ctx = chart.uMin;
+          if (ctx > chart.uMax) ctx = chart.uMax;
+          if (cty < chart.vMin) cty = chart.vMin;
+          if (cty > chart.vMax) cty = chart.vMax;
+          chart.covered[(u32)((cty - chart.vMin) * (int)w + (ctx - chart.uMin))] = 1;
+        }
+        const u32 selfTri = chart.triIndices.size() > 0 ? chart.triIndices[0] : 0;
+        for (u32 si = 0; si < n; ++si)
+        {
+          if (!chart.covered[si])
+            continue;
+          const int tx = chart.uMin + (int)(si % w);
+          const int ty = chart.vMin + (int)(si / w);
+          const vector3df p = TexelPoint(chart.plane, chart.normal, chart.point, tx, ty, density);
+          SColorf col = ShadePoint(p, chart.normal, chart.normal, lights, bvh, selfTri, dirMaxDist, bias);
+          AddClamp(col, ambient);
+          chart.samples[si] = col;
+        }
+      }
+      UpdateTriAverages(tris, charts, mode, density, avg);
+      // Progressive radiosity: reflect each surface's radiance onto every other surface.
+      for (int pass = 0; pass < bounces; ++pass)
+      {
+        for (u32 ci = 0; ci < charts.size(); ++ci)
+        {
+          LMChart &chart = charts[ci];
+          const u32 w = (u32)(chart.uMax - chart.uMin + 1);
+          const u32 n = chart.samples.size();
+          const u32 selfTri = chart.triIndices.size() > 0 ? chart.triIndices[0] : 0;
+          for (u32 si = 0; si < n; ++si)
+          {
+            if (!chart.covered[si])
+              continue;
+            const int tx = chart.uMin + (int)(si % w);
+            const int ty = chart.vMin + (int)(si / w);
+            const vector3df p = TexelPoint(chart.plane, chart.normal, chart.point, tx, ty, density);
+            AddClamp(chart.samples[si], GatherBounce(p, chart.normal, chart.normal, selfTri, tris, avg, bvh, bias));
+          }
+        }
+        UpdateTriAverages(tris, charts, mode, density, avg);
+      }
+      return;
+    }
+
     for (u32 ti = 0; ti < tris.size(); ++ti)
     {
       LMTri &tri = tris[ti];
       tri.samples.set_used(LMSampleCount(tri, mode));
       tri.covered.set_used(tri.samples.size());
       const u32 n = tri.samples.size();
-      if (mode == LM_TEXTURE)
-      {
-        // Mark texels whose centers lie inside the triangle; the remaining padding texels are
-        // dilated later from the nearest baked texel instead of being shaded in empty space.
-        bool any = false;
-        const u32 w = (u32)(tri.uMax - tri.uMin + 1);
-        u32 best = 0;
-        f64 bestD = 1e300;
-        int axisU, axisV, axisW;
-        GetPlaneAxes(tri.plane, axisU, axisV, axisW);
-        f32 cu, cv;
-        PlaneCoord(tri.centroid, axisU, axisV, cu, cv);
-        const f64 cuf = (f64)cu * (f64)density, cvf = (f64)cv * (f64)density;
-        for (u32 si = 0; si < n; ++si)
-        {
-          const int tx = tri.uMin + (int)(si % w);
-          const int ty = tri.vMin + (int)(si / w);
-          const bool cov = LMTexelCovered(tri, tx, ty, density);
-          tri.covered[si] = cov ? 1 : 0;
-          if (cov)
-            any = true;
-          const f64 ax = (f64)tx + 0.5 - cuf;
-          const f64 ay = (f64)ty + 0.5 - cvf;
-          const f64 d2 = ax * ax + ay * ay;
-          if (d2 < bestD)
-          {
-            bestD = d2;
-            best = si;
-          }
-        }
-        // Sub-texel triangle: force the texel nearest the centroid so the chart still bakes.
-        if (!any && n)
-          tri.covered[best] = 1;
-      }
-      else
-      {
-        for (u32 si = 0; si < n; ++si)
-          tri.covered[si] = 1;
-      }
+      for (u32 si = 0; si < n; ++si)
+        tri.covered[si] = 1;
       for (u32 si = 0; si < n; ++si)
       {
-        if (!tri.covered[si])
-          continue; // padding texel, filled by dilation
         vector3df p, norm;
         LMSamplePos(tri, mode, si, density, p, norm);
         SColorf col = ShadePoint(p, norm, tris[ti].normal, lights, bvh, ti, dirMaxDist, bias);
@@ -1065,7 +1266,7 @@ namespace
         for (u32 si = 0; si < n; ++si)
         {
           if (!tri.covered[si])
-            continue; // padding texel, filled by dilation
+            continue;
           vector3df p, norm;
           LMSamplePos(tri, mode, si, density, p, norm);
           AddClamp(tri.samples[si], GatherBounce(p, norm, tris[ti].normal, ti, tris, avg, bvh, bias));
@@ -1092,18 +1293,19 @@ extern "C"
 
     core::array<LMNodePart> parts;
     core::array<LMTri> tris;
+    core::array<LMChart> charts;
     core::array<LMLight> lights;
     LMBvh bvh;
     core::array<LMRef> pool;
     u32 atlasSize = 0;
     f32 dirMaxDist = 0.f, bias = 0.f;
     if (!LMGather(root, texelDensity, LM_TEXTURE, maxAtlasSize, atlasSize, useTextureAlbedo,
-                  "BakeLightmap", parts, tris, lights, bvh, pool, dirMaxDist, bias))
+                  "BakeLightmap", parts, tris, charts, lights, bvh, pool, dirMaxDist, bias))
       return NULL;
 
-    LMRadiosity(tris, LM_TEXTURE, texelDensity, lights, bvh, dirMaxDist, bias, bounces);
-    LMDilateCharts(tris);
-    LMAssignUVs(tris, texelDensity, atlasSize);
+    LMRadiosity(tris, charts, LM_TEXTURE, texelDensity, lights, bvh, dirMaxDist, bias, bounces);
+    LMDilateCharts(charts);
+    LMAssignUVs(tris, charts, texelDensity, atlasSize);
 
     const ECOLOR_FORMAT format =
         _Device()->getVideoDriver()->getTextureCreationFlag(ETCF_ALWAYS_32_BIT)
@@ -1111,16 +1313,16 @@ extern "C"
             : ECF_A1R5G5B5;
     IImage *pixmap = _Device()->getVideoDriver()->createImage(format, dimension2du(atlasSize, atlasSize));
 
-    for (u32 ti = 0; ti < tris.size(); ++ti)
+    for (u32 ci = 0; ci < charts.size(); ++ci)
     {
-      const LMTri &tri = tris[ti];
-      const u32 w = (u32)(tri.uMax - tri.uMin + 1);
-      for (int ty = tri.vMin; ty <= tri.vMax; ++ty)
+      const LMChart &chart = charts[ci];
+      const u32 w = (u32)(chart.uMax - chart.uMin + 1);
+      for (int ty = chart.vMin; ty <= chart.vMax; ++ty)
       {
-        for (int tx = tri.uMin; tx <= tri.uMax; ++tx)
+        for (int tx = chart.uMin; tx <= chart.uMax; ++tx)
         {
-          const SColorf &col = tri.samples[(u32)((ty - tri.vMin) * (int)w + (tx - tri.uMin))];
-          pixmap->setPixel(tri.atlasX + (tx - tri.uMin), tri.atlasY + (ty - tri.vMin), LMColor(col));
+          const SColorf &col = chart.samples[(u32)((ty - chart.vMin) * (int)w + (tx - chart.uMin))];
+          pixmap->setPixel(chart.atlasX + (tx - chart.uMin), chart.atlasY + (ty - chart.vMin), LMColor(col));
         }
       }
     }
@@ -1180,16 +1382,17 @@ extern "C"
 
     core::array<LMNodePart> parts;
     core::array<LMTri> tris;
+    core::array<LMChart> charts;
     core::array<LMLight> lights;
     LMBvh bvh;
     core::array<LMRef> pool;
     u32 atlasSize = 0;
     f32 dirMaxDist = 0.f, bias = 0.f;
     if (!LMGather(root, 1.f, LM_VERTEX, 0, atlasSize, useTextureAlbedo,
-                  "BakeVertexLightmap", parts, tris, lights, bvh, pool, dirMaxDist, bias))
+                  "BakeVertexLightmap", parts, tris, charts, lights, bvh, pool, dirMaxDist, bias))
       return;
 
-    LMRadiosity(tris, LM_VERTEX, 1.f, lights, bvh, dirMaxDist, bias, bounces);
+    LMRadiosity(tris, charts, LM_VERTEX, 1.f, lights, bvh, dirMaxDist, bias, bounces);
 
     for (u32 ti = 0; ti < tris.size(); ++ti)
     {

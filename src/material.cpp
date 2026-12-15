@@ -143,7 +143,8 @@ extern "C"
   EXPORT void CALL SetMaterialLightingMode(SMaterial *material, int mode)
   {
     material->setFlag(EMF_LIGHTING, mode != LIGHTING_DISABLED);
-    material->setFlag(EMF_GOURAUD_SHADING, mode == LIGHTING_GOURAUD);
+    if (mode != LIGHTING_DISABLED)
+      material->setFlag(EMF_GOURAUD_SHADING, mode == LIGHTING_GOURAUD);
   }
 
   EXPORT int CALL MaterialLightingMode(SMaterial *material)
