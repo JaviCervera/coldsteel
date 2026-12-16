@@ -1344,6 +1344,8 @@ extern "C"
             ? ECF_A8R8G8B8
             : ECF_A1R5G5B5;
     IImage *pixmap = _Device()->getVideoDriver()->createImage(format, dimension2du(atlasSize, atlasSize));
+    if (pixmap)
+      pixmap->fill(SColor(0));
 
     for (u32 ci = 0; ci < charts.size(); ++ci)
     {
