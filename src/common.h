@@ -33,8 +33,14 @@ typedef int bool_t;
 
 inline const wchar_t *_WSTR(const char *string)
 {
-  static wchar_t wstring[1024];
+  // Callers pass several strings in one expression (for example a message box
+  // caption and body), so rotate buffers instead of aliasing one static array.
+  static wchar_t wstrings[8][1024];
+  static int next = 0;
+  wchar_t *wstring = wstrings[next];
+  next = (next + 1) % 8;
   mbstowcs(wstring, string, 1024);
+  wstring[1023] = 0;
   return wstring;
 }
 
