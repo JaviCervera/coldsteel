@@ -301,6 +301,10 @@ namespace
     return dx * dx + dy * dy + dz * dz <= 1e-8f;
   }
 
+  // Adjacent coplanar triangles can meet along a full edge, or a long edge can span
+  // several collinear sub-edges (T-junctions) from the neighboring triangulation.
+  // Treat any positive-length overlap of collinear edges as a shared edge so such
+  // triangles still end up in the same lightmap chart.
   bool TrisShareEdge(const LMTri &a, const LMTri &b)
   {
     const vector3df pa[3] = { a.a, a.b, a.c };
@@ -317,7 +321,35 @@ namespace
         }
       }
     }
-    return shared >= 2;
+    if (shared >= 2)
+      return true;
+
+    const f32 eps = 0.0001f;
+    for (int i = 0; i < 3; ++i)
+    {
+      const vector3df a0 = pa[i];
+      vector3df au = pa[(i + 1) % 3] - a0;
+      const f32 alen = au.getLength();
+      if (alen <= eps)
+        continue;
+      au /= alen;
+      for (int j = 0; j < 3; ++j)
+      {
+        const vector3df w0 = pb[j] - a0;
+        const vector3df w1 = pb[(j + 1) % 3] - a0;
+        if (w0.crossProduct(au).getLength() > eps || w1.crossProduct(au).getLength() > eps)
+          continue;
+        const f32 t0 = w0.dotProduct(au);
+        const f32 t1 = w1.dotProduct(au);
+        const f32 tMin = t0 < t1 ? t0 : t1;
+        const f32 tMax = t0 > t1 ? t0 : t1;
+        const f32 lo = tMin > 0.f ? tMin : 0.f;
+        const f32 hi = tMax < alen ? tMax : alen;
+        if (hi - lo > eps)
+          return true;
+      }
+    }
+    return false;
   }
 
   bool TrisCoplanar(const LMTri &a, const LMTri &b)
