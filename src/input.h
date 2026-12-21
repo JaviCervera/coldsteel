@@ -232,6 +232,17 @@ extern "C"
   EXPORT bool_t CALL KeyHit(int key);
 
   /**
+   * Returns the text entered during the current frame.
+   *
+   * Printable characters entered with the keyboard are returned as a UTF-8
+   * string. Control characters such as Backspace, Enter, and Tab are not
+   * included; use KeyHit or KeyDown to detect those keys.
+   *
+   * @return The text entered during the current frame.
+   */
+  EXPORT const char *CALL InputText();
+
+  /**
    * Returns the number of connected joysticks.
    *
    * @return The number of connected joysticks.
@@ -289,6 +300,7 @@ void _ClearInputs();
 void _SetCursorMoved();
 void _SetButtonDown(int button, bool down);
 void _SetKeyDown(int key, bool down);
+void _AddInputChar(wchar_t character);
 void _SetJoysticks(const array<SJoystickInfo> &joysticks);
 void _SetJoystickEvent(const SEvent::SJoystickEvent &event);
 void _IncCursorWheel(int amount);

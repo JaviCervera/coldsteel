@@ -20,6 +20,7 @@ extern "C"
   static bool _key[irr::KEY_KEY_CODES_COUNT];
   static bool _keyHit[irr::KEY_KEY_CODES_COUNT];
   static bool _keyWasHit[irr::KEY_KEY_CODES_COUNT];
+  static stringc _inputText;
   static array<Joystick> _joysticks;
 
   static int _FindJoystickIndex(u8 id);
@@ -69,6 +70,11 @@ extern "C"
     return _keyHit[key];
   }
 
+  EXPORT const char *CALL InputText()
+  {
+    return _inputText.c_str();
+  }
+
   EXPORT int CALL NumJoysticks()
   {
     return _joysticks.size();
@@ -107,7 +113,10 @@ extern "C"
 
 void _ClearInputs()
 {
-  memset(_keyHit, false, irr::KEY_KEY_CODES_COUNT * sizeof(bool));
+  memset(_keyHit, false, sizeof(_keyHit));
+  memset(_mouseButtonHit, false, sizeof(_mouseButtonHit));
+  _wheel = 0;
+  _inputText = "";
 }
 
 void _SetCursorMoved()
@@ -132,6 +141,35 @@ void _SetKeyDown(int key, bool down)
     _keyHit[key] = down;
   _keyWasHit[key] = down;
   _key[key] = down;
+}
+
+void _AddInputChar(wchar_t character)
+{
+  unsigned int c = (unsigned int)character;
+  if (c < 0x20 || c == 0x7F || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
+    return;
+  if (c < 0x80)
+  {
+    _inputText.append((char)c);
+  }
+  else if (c < 0x800)
+  {
+    _inputText.append((char)(0xC0 | (c >> 6)));
+    _inputText.append((char)(0x80 | (c & 0x3F)));
+  }
+  else if (c < 0x10000)
+  {
+    _inputText.append((char)(0xE0 | (c >> 12)));
+    _inputText.append((char)(0x80 | ((c >> 6) & 0x3F)));
+    _inputText.append((char)(0x80 | (c & 0x3F)));
+  }
+  else
+  {
+    _inputText.append((char)(0xF0 | (c >> 18)));
+    _inputText.append((char)(0x80 | ((c >> 12) & 0x3F)));
+    _inputText.append((char)(0x80 | ((c >> 6) & 0x3F)));
+    _inputText.append((char)(0x80 | (c & 0x3F)));
+  }
 }
 
 void _SetJoysticks(const array<SJoystickInfo> &joysticks)

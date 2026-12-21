@@ -85,6 +85,8 @@ class EventReceiver : public IEventReceiver
       break;
     case EET_KEY_INPUT_EVENT:
       _SetKeyDown(event.KeyInput.Key, event.KeyInput.PressedDown);
+      if (event.KeyInput.PressedDown)
+        _AddInputChar(event.KeyInput.Char);
       break;
     case EET_MOUSE_INPUT_EVENT:
       switch (event.MouseInput.Event)
