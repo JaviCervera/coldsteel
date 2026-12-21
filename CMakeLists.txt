@@ -39,7 +39,7 @@ file(
 file(
 	GLOB
 	EDITOR_FILES
-	"src_editor/editor.cpp"
+	"src_editor/*.cpp"
 	"src/win95_fix.cpp")
 
 #Handle Lua sources (LuaJIT uses a prebuilt static library instead)
@@ -68,6 +68,15 @@ endif (${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 add_executable(coldsteel ${COLDSTEEL_FILES} ${COLDSTEEL_EXE_FILES} ${COLDSTEEL_LUA_SOURCES})
 add_library(builder SHARED ${BUILDER_BASE_FILES} ${BUILDER_LUA_SOURCES})
 add_library(editor SHARED ${EDITOR_FILES})
+
+enable_testing()
+if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+	add_executable(editor_tests
+		src_editor/tests/editor_tests.cpp
+		src_editor/text_document.cpp
+		src_editor/text_editor.cpp)
+	add_test(NAME editor_tests COMMAND editor_tests)
+endif()
 
 #Lua include directories (target-specific)
 if (LUAJIT)

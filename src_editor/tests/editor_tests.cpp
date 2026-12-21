@@ -1,0 +1,678 @@
+#include "../text_document.h"
+#include "../text_editor.h"
+
+#include <cstdio>
+#include <cstring>
+
+using namespace editor;
+typedef irr::core::stringc stringc;
+
+static int g_checks = 0;
+static int g_failures = 0;
+
+static void check(bool condition, const char *expression, int line)
+{
+  ++g_checks;
+  if (!condition)
+  {
+    ++g_failures;
+    printf("FAIL line %d: %s\n", line, expression);
+  }
+}
+
+static void checkText(const char *actual, const char *expected, int line, const char *expression)
+{
+  ++g_checks;
+  if (!actual || !expected || strcmp(actual, expected) != 0)
+  {
+    ++g_failures;
+    printf("FAIL line %d: %s: expected [%s], got [%s]\n", line, expression,
+           expected ? expected : "(null)", actual ? actual : "(null)");
+  }
+}
+
+static void checkPos(const TextPosition &actual, int expectedLine, int expectedColumn, int sourceLine, const char *expression)
+{
+  ++g_checks;
+  if (actual.line != expectedLine || actual.column != expectedColumn)
+  {
+    ++g_failures;
+    printf("FAIL line %d: %s: expected (%d,%d), got (%d,%d)\n", sourceLine, expression,
+           expectedLine, expectedColumn, actual.line, actual.column);
+  }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+#define CHECK_TEXT(actual, expected) checkText((actual), (expected), __LINE__, #actual)
+#define CHECK_POS(actual, line, column) checkPos((actual), (line), (column), __LINE__, #actual)
+
+static void testDocumentBasics()
+{
+  TextDocument doc;
+  CHECK(doc.lineCount() == 1);
+  CHECK_TEXT(doc.getText().c_str(), "");
+  CHECK_POS(doc.endPosition(), 0, 0);
+  CHECK(doc.isValid(TextPosition(0, 0)));
+  CHECK(!doc.isValid(TextPosition(0, 1)));
+
+  TextPosition pos = doc.insert(TextPosition(0, 0), "abc");
+  CHECK_POS(pos, 0, 3);
+  CHECK_TEXT(doc.line(0).c_str(), "abc");
+
+  pos = doc.insert(TextPosition(0, 1), "\nXY");
+  CHECK_POS(pos, 1, 2);
+  CHECK(doc.lineCount() == 2);
+  CHECK_TEXT(doc.line(0).c_str(), "a");
+  CHECK_TEXT(doc.line(1).c_str(), "XYbc");
+  CHECK_TEXT(doc.getText().c_str(), "a\nXYbc");
+
+  CHECK_TEXT(doc.textInRange(TextPosition(0, 1), TextPosition(1, 1)).c_str(), "\nX");
+  CHECK_TEXT(doc.textInRange(TextPosition(1, 0), TextPosition(1, 4)).c_str(), "XYbc");
+  CHECK_TEXT(doc.textInRange(TextPosition(1, 4), TextPosition(0, 0)).c_str(), "a\nXYbc");
+
+  doc.erase(TextPosition(0, 1), TextPosition(1, 1));
+  CHECK_TEXT(doc.getText().c_str(), "aYbc");
+  CHECK(doc.lineCount() == 1);
+
+  doc.erase(TextPosition(0, 1), TextPosition(0, 3));
+  CHECK_TEXT(doc.getText().c_str(), "ac");
+
+  doc.erase(TextPosition(0, 0), TextPosition(0, 99));
+  CHECK_TEXT(doc.getText().c_str(), "");
+  CHECK(doc.lineCount() == 1);
+  CHECK_POS(doc.endPosition(), 0, 0);
+
+  doc.insert(TextPosition(5, 5), "a\r\nb\rc");
+  CHECK_TEXT(doc.getText().c_str(), "a\nb\nc");
+  CHECK(doc.lineCount() == 3);
+  CHECK_TEXT(doc.line(1).c_str(), "b");
+
+  unsigned int rev = doc.revision();
+  doc.erase(TextPosition(0, 0), TextPosition(0, 0));
+  CHECK(doc.revision() == rev);
+}
+
+static void testDocumentLineEndings()
+{
+  TextDocument doc;
+  doc.loadText("one\r\ntwo\r\n");
+  CHECK(doc.lineEnding() == LINE_ENDING_CRLF);
+  CHECK(doc.lineCount() == 3);
+  CHECK_TEXT(doc.line(0).c_str(), "one");
+  CHECK_TEXT(doc.line(1).c_str(), "two");
+  CHECK_TEXT(doc.line(2).c_str(), "");
+  CHECK_TEXT(doc.getText().c_str(), "one\r\ntwo\r\n");
+
+  doc.insert(TextPosition(1, 0), "X\nY");
+  CHECK(doc.lineEnding() == LINE_ENDING_CRLF);
+  CHECK_TEXT(doc.getText().c_str(), "one\r\nX\r\nYtwo\r\n");
+
+  TextDocument lf;
+  lf.loadText("a\nb");
+  CHECK(lf.lineEnding() == LINE_ENDING_LF);
+  CHECK(lf.lineCount() == 2);
+  CHECK_TEXT(lf.getText().c_str(), "a\nb");
+  lf.setLineEnding(LINE_ENDING_CRLF);
+  CHECK_TEXT(lf.getText().c_str(), "a\r\nb");
+  lf.setLineEnding(LINE_ENDING_LF);
+  CHECK_TEXT(lf.getText().c_str(), "a\nb");
+
+  TextDocument cr;
+  cr.loadText("a\rb");
+  CHECK(cr.lineEnding() == LINE_ENDING_CR);
+  CHECK(cr.lineCount() == 2);
+  CHECK_TEXT(cr.getText().c_str(), "a\rb");
+
+  TextDocument empty;
+  empty.loadText("");
+  CHECK(empty.lineCount() == 1);
+  CHECK_TEXT(empty.getText().c_str(), "");
+  CHECK(empty.lineEnding() == LINE_ENDING_LF);
+}
+
+static void testVisualColumns()
+{
+  TextDocument doc;
+  doc.loadText("\tx\nab\tc");
+  CHECK(doc.visualColumn(0, 0, 4) == 0);
+  CHECK(doc.visualColumn(0, 1, 4) == 4);
+  CHECK(doc.visualColumn(0, 2, 4) == 5);
+  CHECK(doc.visualColumn(1, 0, 4) == 0);
+  CHECK(doc.visualColumn(1, 2, 4) == 2);
+  CHECK(doc.visualColumn(1, 3, 4) == 4);
+  CHECK(doc.visualColumn(1, 4, 4) == 5);
+
+  CHECK(doc.columnAtVisualColumn(0, 0, 4) == 0);
+  CHECK(doc.columnAtVisualColumn(0, 3, 4) == 0);
+  CHECK(doc.columnAtVisualColumn(0, 4, 4) == 1);
+  CHECK(doc.columnAtVisualColumn(0, 5, 4) == 2);
+  CHECK(doc.columnAtVisualColumn(0, 99, 4) == 2);
+  CHECK(doc.columnAtVisualColumn(1, 2, 4) == 2);
+  CHECK(doc.columnAtVisualColumn(1, 3, 4) == 2);
+  CHECK(doc.columnAtVisualColumn(1, 4, 4) == 3);
+  CHECK(doc.columnAtVisualColumn(1, 99, 4) == 4);
+}
+
+static void testEditorTypingAndUndo()
+{
+  TextEditor ed;
+  CHECK(!ed.isDirty());
+  CHECK(!ed.canUndo());
+  CHECK(!ed.canRedo());
+  CHECK(!ed.hasSelection());
+  CHECK_POS(ed.cursor(), 0, 0);
+
+  ed.typeText("ab");
+  CHECK_TEXT(ed.document().getText().c_str(), "ab");
+  CHECK_POS(ed.cursor(), 0, 2);
+  CHECK(ed.isDirty());
+
+  ed.typeText("c");
+  CHECK_TEXT(ed.document().getText().c_str(), "abc");
+  CHECK_POS(ed.cursor(), 0, 3);
+
+  ed.moveLeft();
+  CHECK_POS(ed.cursor(), 0, 2);
+  ed.typeText("X");
+  CHECK_TEXT(ed.document().getText().c_str(), "abXc");
+  CHECK_POS(ed.cursor(), 0, 3);
+
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "abc");
+  CHECK_POS(ed.cursor(), 0, 2);
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "");
+  CHECK_POS(ed.cursor(), 0, 0);
+  CHECK(!ed.canUndo());
+  CHECK(ed.canRedo());
+
+  ed.redo();
+  CHECK_TEXT(ed.document().getText().c_str(), "abc");
+  CHECK_POS(ed.cursor(), 0, 3);
+  ed.redo();
+  CHECK_TEXT(ed.document().getText().c_str(), "abXc");
+  CHECK_POS(ed.cursor(), 0, 3);
+  CHECK(!ed.canRedo());
+  ed.undo();
+  ed.typeText("Y");
+  CHECK(!ed.canRedo());
+  CHECK_TEXT(ed.document().getText().c_str(), "abYc");
+}
+
+static void testDirtyState()
+{
+  TextEditor ed;
+  ed.loadText("hello");
+  CHECK(!ed.isDirty());
+  ed.moveDocumentEnd();
+  ed.typeText("!");
+  CHECK(ed.isDirty());
+  ed.markSaved();
+  CHECK(!ed.isDirty());
+
+  ed.typeText("?");
+  CHECK(ed.isDirty());
+  ed.undo();
+  CHECK(!ed.isDirty());
+  CHECK_TEXT(ed.document().getText().c_str(), "hello!");
+  ed.redo();
+  CHECK(ed.isDirty());
+  CHECK_TEXT(ed.document().getText().c_str(), "hello!?");
+
+  ed.undo();
+  ed.undo();
+  CHECK(ed.isDirty());
+  CHECK_TEXT(ed.document().getText().c_str(), "hello");
+  CHECK(ed.canRedo());
+  ed.typeText("!");
+  CHECK(!ed.canRedo());
+  CHECK_TEXT(ed.document().getText().c_str(), "hello!");
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "hello");
+}
+
+static void testSelectionAndGroupedEdits()
+{
+  TextEditor ed;
+  ed.loadText("hello world");
+  ed.setSelection(TextPosition(0, 11), TextPosition(0, 6));
+  CHECK(ed.hasSelection());
+  CHECK_POS(ed.selectionStart(), 0, 6);
+  CHECK_POS(ed.selectionEnd(), 0, 11);
+  CHECK_TEXT(ed.selectedText().c_str(), "world");
+
+  ed.insertText("there");
+  CHECK_TEXT(ed.document().getText().c_str(), "hello there");
+  CHECK_POS(ed.cursor(), 0, 11);
+  CHECK(!ed.hasSelection());
+
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "hello world");
+  CHECK(ed.hasSelection());
+  CHECK_POS(ed.cursor(), 0, 6);
+  CHECK_POS(ed.anchor(), 0, 11);
+  CHECK_TEXT(ed.selectedText().c_str(), "world");
+
+  ed.redo();
+  CHECK_TEXT(ed.document().getText().c_str(), "hello there");
+  CHECK(!ed.hasSelection());
+
+  ed.selectAll();
+  ed.insertText("a\r\nb\rc");
+  CHECK_TEXT(ed.document().getText().c_str(), "a\nb\nc");
+  CHECK(ed.document().lineCount() == 3);
+  CHECK_POS(ed.cursor(), 2, 1);
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "hello there");
+  ed.redo();
+  CHECK_TEXT(ed.document().getText().c_str(), "a\nb\nc");
+
+  ed.clear();
+  ed.typeText("abc");
+  ed.setCursor(TextPosition(0, 1));
+  ed.insertNewline();
+  CHECK_TEXT(ed.document().getText().c_str(), "a\nbc");
+  CHECK_POS(ed.cursor(), 1, 0);
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "abc");
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "");
+
+  ed.loadText("abc");
+  ed.setSelection(TextPosition(0, 0), TextPosition(0, 1));
+  ed.deleteBackward();
+  CHECK_TEXT(ed.document().getText().c_str(), "bc");
+  CHECK_POS(ed.cursor(), 0, 0);
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "abc");
+  CHECK(ed.hasSelection());
+  CHECK_TEXT(ed.selectedText().c_str(), "a");
+}
+
+static void testDeleteRuns()
+{
+  TextEditor ed;
+  ed.loadText("ab\ncd");
+  ed.moveDocumentEnd();
+  ed.deleteBackward();
+  CHECK_TEXT(ed.document().getText().c_str(), "ab\nc");
+  CHECK_POS(ed.cursor(), 1, 1);
+  ed.deleteBackward();
+  CHECK_TEXT(ed.document().getText().c_str(), "ab\n");
+  CHECK_POS(ed.cursor(), 1, 0);
+  ed.deleteBackward();
+  CHECK_TEXT(ed.document().getText().c_str(), "ab");
+  CHECK_POS(ed.cursor(), 0, 2);
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "ab\ncd");
+  CHECK_POS(ed.cursor(), 1, 2);
+  ed.redo();
+  CHECK_TEXT(ed.document().getText().c_str(), "ab");
+  CHECK_POS(ed.cursor(), 0, 2);
+
+  ed.loadText("ab\ncd");
+  ed.setCursor(TextPosition(0, 0));
+  ed.deleteForward();
+  CHECK_TEXT(ed.document().getText().c_str(), "b\ncd");
+  ed.deleteForward();
+  CHECK_TEXT(ed.document().getText().c_str(), "\ncd");
+  ed.deleteForward();
+  CHECK_TEXT(ed.document().getText().c_str(), "cd");
+  CHECK_POS(ed.cursor(), 0, 0);
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "ab\ncd");
+  CHECK_POS(ed.cursor(), 0, 0);
+
+  ed.loadText("foo bar baz");
+  ed.setCursor(TextPosition(0, 11));
+  ed.deleteWordBackward();
+  CHECK_TEXT(ed.document().getText().c_str(), "foo bar ");
+  CHECK_POS(ed.cursor(), 0, 8);
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "foo bar baz");
+  ed.setCursor(TextPosition(0, 4));
+  ed.deleteWordForward();
+  CHECK_TEXT(ed.document().getText().c_str(), "foo  baz");
+  CHECK_POS(ed.cursor(), 0, 4);
+}
+
+static void testNavigation()
+{
+  TextEditor ed;
+  ed.loadText("abc\ndef\nghi");
+  ed.moveRight();
+  CHECK_POS(ed.cursor(), 0, 1);
+  ed.moveDown();
+  CHECK_POS(ed.cursor(), 1, 1);
+  ed.moveDown();
+  CHECK_POS(ed.cursor(), 2, 1);
+  ed.moveUp();
+  CHECK_POS(ed.cursor(), 1, 1);
+  ed.moveRight();
+  ed.moveRight();
+  CHECK_POS(ed.cursor(), 1, 3);
+  ed.moveDown();
+  CHECK_POS(ed.cursor(), 2, 3);
+  ed.moveLeft();
+  ed.moveRight();
+  CHECK_POS(ed.cursor(), 2, 3);
+
+  ed.loadText("abcdef\nx\nabcdef");
+  ed.setCursor(TextPosition(0, 5));
+  ed.moveDown();
+  CHECK_POS(ed.cursor(), 1, 1);
+  ed.moveDown();
+  CHECK_POS(ed.cursor(), 2, 5);
+  ed.moveRight();
+  ed.moveUp();
+  CHECK_POS(ed.cursor(), 1, 1);
+
+  ed.loadText("\tx\n12345678");
+  ed.setCursor(TextPosition(0, 2));
+  ed.moveDown();
+  CHECK_POS(ed.cursor(), 1, 5);
+  ed.moveUp();
+  CHECK_POS(ed.cursor(), 0, 2);
+
+  ed.loadText("abc\ndef");
+  ed.setCursor(TextPosition(0, 1));
+  ed.moveLineEnd();
+  CHECK_POS(ed.cursor(), 0, 3);
+  ed.moveRight();
+  CHECK_POS(ed.cursor(), 1, 0);
+  ed.moveLineEnd();
+  CHECK_POS(ed.cursor(), 1, 3);
+  ed.moveLineStart();
+  CHECK_POS(ed.cursor(), 1, 0);
+  ed.moveDocumentEnd();
+  CHECK_POS(ed.cursor(), 1, 3);
+  ed.moveDocumentStart();
+  CHECK_POS(ed.cursor(), 0, 0);
+
+  ed.setCursor(TextPosition(0, 1));
+  ed.moveRight(true);
+  CHECK(ed.hasSelection());
+  CHECK_POS(ed.cursor(), 0, 2);
+  CHECK_POS(ed.anchor(), 0, 1);
+  CHECK_TEXT(ed.selectedText().c_str(), "b");
+  ed.moveRight(true);
+  CHECK_TEXT(ed.selectedText().c_str(), "bc");
+  ed.moveLeft(false);
+  CHECK(!ed.hasSelection());
+  CHECK_POS(ed.cursor(), 0, 1);
+
+  ed.setSelection(TextPosition(0, 2), TextPosition(0, 0));
+  ed.moveRight(false);
+  CHECK(!ed.hasSelection());
+  CHECK_POS(ed.cursor(), 0, 2);
+
+  ed.loadText("foo bar.baz");
+  ed.setCursor(TextPosition(0, 0));
+  ed.moveWordRight();
+  CHECK_POS(ed.cursor(), 0, 3);
+  ed.moveWordRight();
+  CHECK_POS(ed.cursor(), 0, 7);
+  ed.moveWordRight();
+  CHECK_POS(ed.cursor(), 0, 8);
+  ed.moveWordRight();
+  CHECK_POS(ed.cursor(), 0, 11);
+  ed.moveWordLeft();
+  CHECK_POS(ed.cursor(), 0, 8);
+  ed.moveWordLeft();
+  CHECK_POS(ed.cursor(), 0, 7);
+  ed.moveWordLeft();
+  CHECK_POS(ed.cursor(), 0, 4);
+  ed.moveWordLeft();
+  CHECK_POS(ed.cursor(), 0, 0);
+
+  ed.loadText("0\n1\n2\n3\n4\n5\n6\n7\n8\n9");
+  ed.setCursor(TextPosition(5, 1));
+  ed.movePageDown(3);
+  CHECK_POS(ed.cursor(), 8, 1);
+  ed.movePageDown(100);
+  CHECK_POS(ed.cursor(), 9, 1);
+  ed.movePageUp(2);
+  CHECK_POS(ed.cursor(), 7, 1);
+  ed.movePageUp(100);
+  CHECK_POS(ed.cursor(), 0, 1);
+
+  ed.setCursor(TextPosition(99, 99));
+  CHECK_POS(ed.cursor(), 9, 1);
+  ed.setCursor(TextPosition(-5, -5));
+  CHECK_POS(ed.cursor(), 0, 0);
+}
+
+static int positionToOffset(const TextDocument &doc, const TextPosition &pos)
+{
+  int offset = 0;
+  for (int i = 0; i < pos.line; ++i)
+    offset += doc.lineLength(i) + 1;
+  offset += pos.column;
+  return offset;
+}
+
+static stringc slice(const stringc &text, int begin, int end)
+{
+  if (begin < 0)
+    begin = 0;
+  if (end < begin)
+    end = begin;
+  if (end > (int)text.size())
+    end = (int)text.size();
+  stringc result;
+  for (int i = begin; i < end; ++i)
+    result.append(text[(irr::u32)i]);
+  return result;
+}
+
+static stringc replaceRange(const stringc &text, int begin, int end, const stringc &replacement)
+{
+  stringc result = slice(text, 0, begin);
+  result.append(replacement);
+  result.append(slice(text, end, (int)text.size()));
+  return result;
+}
+
+static int countReferenceLines(const stringc &text)
+{
+  int lines = 1;
+  for (irr::u32 i = 0; i < text.size(); ++i)
+  {
+    if (text[i] == '\n')
+      ++lines;
+  }
+  return lines;
+}
+
+static unsigned int nextRandom(unsigned int &state)
+{
+  state = state * 1664525u + 1013904223u;
+  return state;
+}
+
+static stringc randomText(unsigned int &rng)
+{
+  static const char alphabet[] = "abc \t\n";
+  stringc result;
+  unsigned int length = nextRandom(rng) % 6;
+  for (unsigned int i = 0; i < length; ++i)
+  {
+    char c = alphabet[nextRandom(rng) % (sizeof(alphabet) - 1)];
+    result.append(c);
+  }
+  return result;
+}
+
+static void testRandomDocumentModel()
+{
+  unsigned int rng = 12345;
+  TextDocument doc;
+  stringc reference;
+
+  for (int step = 0; step < 600; ++step)
+  {
+    if (nextRandom(rng) % 100 < 60)
+    {
+      int line = (int)(nextRandom(rng) % (unsigned int)doc.lineCount());
+      int column = (int)(nextRandom(rng) % (unsigned int)(doc.lineLength(line) + 1));
+      TextPosition pos(line, column);
+      stringc text = randomText(rng);
+      int offset = positionToOffset(doc, pos);
+      reference = replaceRange(reference, offset, offset, text);
+      doc.insert(pos, text.c_str(), (int)text.size());
+    }
+    else
+    {
+      int line1 = (int)(nextRandom(rng) % (unsigned int)doc.lineCount());
+      int col1 = (int)(nextRandom(rng) % (unsigned int)(doc.lineLength(line1) + 1));
+      int line2 = (int)(nextRandom(rng) % (unsigned int)doc.lineCount());
+      int col2 = (int)(nextRandom(rng) % (unsigned int)(doc.lineLength(line2) + 1));
+      TextPosition start(line1, col1);
+      TextPosition end(line2, col2);
+      if (end < start)
+      {
+        TextPosition tmp = start;
+        start = end;
+        end = tmp;
+      }
+      int begin = positionToOffset(doc, start);
+      int finish = positionToOffset(doc, end);
+      reference = replaceRange(reference, begin, finish, stringc());
+      doc.erase(start, end);
+    }
+    CHECK(doc.getText() == reference);
+    CHECK(doc.lineCount() == countReferenceLines(reference));
+    CHECK(positionToOffset(doc, doc.endPosition()) == (int)reference.size());
+  }
+}
+
+static void testRandomUndoRedo()
+{
+  unsigned int rng = 98765;
+  TextEditor ed;
+  ed.loadText("seed");
+  stringc initial = ed.document().getText();
+
+  for (int step = 0; step < 400; ++step)
+  {
+    unsigned int choice = nextRandom(rng) % 14;
+    if (choice == 0)
+    {
+      stringc text = randomText(rng);
+      ed.typeText(text.c_str(), (int)text.size());
+    }
+    else if (choice == 1)
+    {
+      stringc text = randomText(rng);
+      ed.insertText(text.c_str(), (int)text.size());
+    }
+    else if (choice == 2)
+    {
+      ed.insertNewline();
+    }
+    else if (choice == 3)
+    {
+      ed.deleteBackward();
+    }
+    else if (choice == 4)
+    {
+      ed.deleteForward();
+    }
+    else if (choice == 5)
+    {
+      ed.deleteWordBackward();
+    }
+    else if (choice == 6)
+    {
+      ed.deleteWordForward();
+    }
+    else if (choice == 7)
+    {
+      ed.undo();
+    }
+    else if (choice == 8)
+    {
+      ed.redo();
+    }
+    else if (choice == 9)
+    {
+      ed.moveLeft(nextRandom(rng) % 2 != 0);
+    }
+    else if (choice == 10)
+    {
+      ed.moveRight(nextRandom(rng) % 2 != 0);
+    }
+    else if (choice == 11)
+    {
+      ed.moveDown(nextRandom(rng) % 2 != 0);
+    }
+    else if (choice == 12)
+    {
+      ed.moveWordRight(nextRandom(rng) % 2 != 0);
+    }
+    else
+    {
+      ed.deleteSelection();
+    }
+
+    const TextDocument &doc = ed.document();
+    CHECK(doc.isValid(ed.cursor()));
+    CHECK(doc.isValid(ed.anchor()));
+    CHECK(ed.cursor() == doc.clamp(ed.cursor()));
+    CHECK(ed.anchor() == doc.clamp(ed.anchor()));
+    CHECK(ed.selectionStart() <= ed.selectionEnd());
+  }
+
+  stringc snapshot = ed.document().getText();
+  while (ed.canUndo())
+    ed.undo();
+  CHECK(ed.document().getText() == initial);
+  while (ed.canRedo())
+    ed.redo();
+  CHECK(ed.document().getText() == snapshot);
+  CHECK(!ed.canRedo());
+}
+
+static void testClearAndLoad()
+{
+  TextEditor ed;
+  ed.loadText("one\r\ntwo");
+  CHECK(ed.document().lineEnding() == LINE_ENDING_CRLF);
+  CHECK(!ed.isDirty());
+  CHECK(!ed.canUndo());
+  CHECK(!ed.canRedo());
+  CHECK_POS(ed.cursor(), 0, 0);
+  CHECK_POS(ed.anchor(), 0, 0);
+
+  ed.typeText("X");
+  CHECK(ed.isDirty());
+  ed.clear();
+  CHECK(!ed.isDirty());
+  CHECK(!ed.canUndo());
+  CHECK_TEXT(ed.document().getText().c_str(), "");
+  CHECK(ed.document().lineEnding() == LINE_ENDING_LF);
+  CHECK_POS(ed.cursor(), 0, 0);
+}
+
+int main()
+{
+  testDocumentBasics();
+  testDocumentLineEndings();
+  testVisualColumns();
+  testEditorTypingAndUndo();
+  testDirtyState();
+  testSelectionAndGroupedEdits();
+  testDeleteRuns();
+  testNavigation();
+  testRandomDocumentModel();
+  testRandomUndoRedo();
+  testClearAndLoad();
+
+  if (g_failures > 0)
+  {
+    printf("%d of %d checks failed\n", g_failures, g_checks);
+    return 1;
+  }
+  printf("All %d checks passed\n", g_checks);
+  return 0;
+}
