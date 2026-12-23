@@ -279,7 +279,8 @@ public:
         m_runAvailableKnown(false), m_runAvailable(false), m_runProcess(),
         m_helpDocument(), m_helpSymbols(), m_helpHistory(), m_helpHistoryIndex(-1),
         m_helpCurrentPage(), m_helpUi(helpUi), m_helpPrevKnown(false),
-        m_helpPrevAvailable(false), m_helpNextKnown(false), m_helpNextAvailable(false)
+        m_helpPrevAvailable(false), m_helpNextKnown(false), m_helpNextAvailable(false),
+        m_lastQuickHelpSymbol()
   {
     createFindBar();
     loadHelpSymbols();
@@ -374,6 +375,7 @@ private:
   bool m_helpPrevAvailable;
   bool m_helpNextKnown;
   bool m_helpNextAvailable;
+  irr::core::stringc m_lastQuickHelpSymbol;
 
   EditorTab *tabAt(int idx) const
   {
@@ -625,19 +627,34 @@ private:
       return;
     EditorTab *state = activeTab();
     if (!state || state->isHelp)
+    {
+      m_lastQuickHelpSymbol = "";
       return;
+    }
     editor::TextPosition cursor = state->text.cursor();
     irr::core::stringc symbol;
     if (!editor::findIdentifierAt(state->text.document().line(cursor.line),
                                   cursor.column, symbol))
+    {
+      m_lastQuickHelpSymbol = "";
       return;
+    }
     const editor::HelpSymbol *entry = m_helpSymbols.find(symbol.c_str());
     if (entry)
     {
+      if (symbol == m_lastQuickHelpSymbol && entry->page.size() > 0)
+      {
+        m_lastQuickHelpSymbol = "";
+        selectHelpTab();
+        openHelpPage(entry->page.c_str(), true);
+        return;
+      }
+      m_lastQuickHelpSymbol = symbol;
       setStatus(entry->signature);
     }
     else
     {
+      m_lastQuickHelpSymbol = "";
       irr::core::stringc message("No quick help for ");
       message += symbol;
       setStatus(message);
