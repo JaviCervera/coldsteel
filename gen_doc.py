@@ -119,7 +119,7 @@ def add_list_item(lines, text):
 def module_page(module, file, module_files, function_files):
   module_name = module.capitalize()
   lines = [f'# {module_name}', '']
-  lines.extend(wrap_markup(f'[Index](index.txt) > {module_name}', subsequent_indent='  '))
+  lines.extend(wrap_markup(f'[Index](index.md) > {module_name}', subsequent_indent='  '))
   lines.append('')
 
   add_paragraph(lines, file.description)
@@ -146,7 +146,7 @@ def function_page(module, func, module_files, function_file):
   module_name = module.capitalize()
   lines = [f'# {func.name}', '']
   breadcrumb = (
-    f'[Index](index.txt) > '
+    f'[Index](index.md) > '
     f'[{module_name}]({module_files[module]}) > '
     f'{func.name}'
   )
@@ -204,7 +204,9 @@ def clean_old_output():
     path = os.path.join(OUTPUT_PATH, name)
     if name in ('modules', 'functions') and os.path.isdir(path):
       shutil.rmtree(path)
-    elif name.endswith('.html') and os.path.isfile(path):
+    elif os.path.isfile(path) and (
+      name.endswith('.html') or name.endswith('.txt') or name.endswith('.md')
+    ):
       os.remove(path)
 
 
@@ -222,7 +224,7 @@ def main():
 
   module_files = {}
   for i, (module, _) in enumerate(modules, 1):
-    module_files[module] = f'm{i:07d}.txt'
+    module_files[module] = f'm{i:07d}.md'
 
   all_functions = []
   for module, file in modules:
@@ -232,9 +234,9 @@ def main():
 
   function_files = {}
   for i, (module, func) in enumerate(all_functions, 1):
-    function_files[(module, func.name)] = f'f{i:07d}.txt'
+    function_files[(module, func.name)] = f'f{i:07d}.md'
 
-  write_text(os.path.join(OUTPUT_PATH, 'index.txt'), index_page(modules, module_files))
+  write_text(os.path.join(OUTPUT_PATH, 'index.md'), index_page(modules, module_files))
   for module, file in modules:
     write_text(
       os.path.join(OUTPUT_PATH, module_files[module]),

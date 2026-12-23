@@ -595,7 +595,7 @@ private:
     if (m_dialogKind != DIALOG_NONE)
       return;
     selectHelpTab();
-    openHelpPage("index.txt", true);
+    openHelpPage("index.md", true);
   }
 
   void actionHelpPrevious()
@@ -1351,7 +1351,7 @@ private:
     g_sdk->SetFocusedControl(NULL);
     state->view.invalidate();
     m_lastActive = -1;
-    openHelpPage("index.txt", true);
+    openHelpPage("index.md", true);
     return idx;
   }
 

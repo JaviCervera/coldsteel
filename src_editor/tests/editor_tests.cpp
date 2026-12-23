@@ -950,8 +950,8 @@ static void testHelpDocument()
   HelpDocument doc;
   doc.parse(
       "# Title\n\n"
-      "[Index](index.txt) > [Screen](m0000001.txt) > OpenScreen\n\n"
-      "Use `OpenScreen` with [this link](f0000001.txt).\n\n"
+      "[Index](index.md) > [Screen](m0000001.md) > OpenScreen\n\n"
+      "Use `OpenScreen` with [this link](f0000001.md).\n\n"
       "```\n"
       "void OpenScreen(int width)\n"
       "```\n");
@@ -989,11 +989,11 @@ static void testHelpDocument()
   CHECK(doc.linkIndexAt(99, 0) == -1);
   irr::core::stringc target;
   CHECK(doc.linkAt(2, 1, target));
-  CHECK_TEXT(target.c_str(), "index.txt");
+  CHECK_TEXT(target.c_str(), "index.md");
   CHECK(doc.linkAt(2, 10, target));
-  CHECK_TEXT(target.c_str(), "m0000001.txt");
+  CHECK_TEXT(target.c_str(), "m0000001.md");
   CHECK(doc.linkAt(4, 22, target));
-  CHECK_TEXT(target.c_str(), "f0000001.txt");
+  CHECK_TEXT(target.c_str(), "f0000001.md");
   CHECK(!doc.linkAt(4, 0, target));
   CHECK(!doc.linkAt(99, 0, target));
   CHECK(doc.line(99).size() == 0);
@@ -1006,15 +1006,15 @@ static void testHelpDocument()
 
   HelpSymbolTable symbols;
   symbols.parse(
-      "OpenScreen\tvoid OpenScreen(int width, int height, int depth, int flags)\tf0000304.txt\r\n"
-      "SCREEN_FULLSCREEN\tSCREEN_FULLSCREEN = 1\tm0000025.txt\n");
+      "OpenScreen\tvoid OpenScreen(int width, int height, int depth, int flags)\tf0000304.md\r\n"
+      "SCREEN_FULLSCREEN\tSCREEN_FULLSCREEN = 1\tm0000025.md\n");
   const HelpSymbol *symbol = symbols.find("OpenScreen");
   CHECK(symbol != NULL);
   if (symbol)
   {
     CHECK_TEXT(symbol->signature.c_str(),
                "void OpenScreen(int width, int height, int depth, int flags)");
-    CHECK_TEXT(symbol->page.c_str(), "f0000304.txt");
+    CHECK_TEXT(symbol->page.c_str(), "f0000304.md");
   }
   symbol = symbols.find("SCREEN_FULLSCREEN");
   CHECK(symbol != NULL);
