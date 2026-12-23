@@ -496,6 +496,22 @@ extern "C"
   EXPORT int CALL ControlBackgroundColor(IGUIElement *control);
 
   /**
+   * Sets the maximum value of a scrollbar control.
+   *
+   * @param control The scrollbar control.
+   * @param max The new maximum value.
+   */
+  EXPORT void CALL SetScrollbarMax(IGUIElement *control, int max);
+
+  /**
+   * Sets the large step of a scrollbar control.
+   *
+   * @param control The scrollbar control.
+   * @param step The new large step value.
+   */
+  EXPORT void CALL SetScrollbarLargeStep(IGUIElement *control, int step);
+
+  /**
    * Sets the tab button height of a tab bar control.
    *
    * The default tab height is 32 pixels. Pass a smaller value for

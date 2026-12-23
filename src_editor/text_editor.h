@@ -30,6 +30,7 @@ public:
   void setCursor(const TextPosition &pos, bool extendSelection = false);
   void setSelection(const TextPosition &anchor, const TextPosition &cursor);
   void selectAll();
+  void selectWordAt(const TextPosition &position);
   void clearSelection();
 
   void moveLeft(bool shift = false);

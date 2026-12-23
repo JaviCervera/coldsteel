@@ -151,6 +151,11 @@ static void testVisualColumns()
   CHECK(doc.columnAtVisualColumn(1, 3, 4) == 2);
   CHECK(doc.columnAtVisualColumn(1, 4, 4) == 3);
   CHECK(doc.columnAtVisualColumn(1, 99, 4) == 4);
+
+  CHECK(doc.maxVisualColumn(4) == 5);
+  CHECK(doc.maxVisualColumn(8) == 9);
+  TextDocument empty;
+  CHECK(empty.maxVisualColumn(4) == 0);
 }
 
 static void testEditorTypingAndUndo()
@@ -633,6 +638,23 @@ static void testRandomUndoRedo()
   CHECK(!ed.canRedo());
 }
 
+static void testWordSelection()
+{
+  TextEditor ed;
+  ed.loadText("foo bar baz");
+  ed.selectWordAt(TextPosition(0, 5));
+  CHECK(ed.hasSelection());
+  CHECK_POS(ed.selectionStart(), 0, 4);
+  CHECK_POS(ed.selectionEnd(), 0, 7);
+  CHECK_TEXT(ed.selectedText().c_str(), "bar");
+  ed.selectWordAt(TextPosition(0, 3));
+  CHECK(!ed.hasSelection());
+  CHECK_POS(ed.cursor(), 0, 3);
+  ed.selectWordAt(TextPosition(0, 99));
+  CHECK(ed.hasSelection());
+  CHECK_TEXT(ed.selectedText().c_str(), "baz");
+}
+
 static void testClearAndLoad()
 {
   TextEditor ed;
@@ -666,6 +688,7 @@ int main()
   testNavigation();
   testRandomDocumentModel();
   testRandomUndoRedo();
+  testWordSelection();
   testClearAndLoad();
 
   if (g_failures > 0)

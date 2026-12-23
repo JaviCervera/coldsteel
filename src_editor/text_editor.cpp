@@ -148,6 +148,32 @@ void TextEditor::selectAll()
   m_canCoalesce = false;
 }
 
+void TextEditor::selectWordAt(const TextPosition &position)
+{
+  TextPosition pos = m_document.clamp(position);
+  const irr::core::stringc &text = m_document.line(pos.line);
+  if (text.size() == 0)
+  {
+    setCursor(pos, false);
+    return;
+  }
+  int index = pos.column;
+  if (index >= (int)text.size())
+    index = (int)text.size() - 1;
+  if (!isWordChar(text[(irr::u32)index]))
+  {
+    setCursor(pos, false);
+    return;
+  }
+  int start = index;
+  while (start > 0 && isWordChar(text[(irr::u32)(start - 1)]))
+    --start;
+  int end = index + 1;
+  while (end < (int)text.size() && isWordChar(text[(irr::u32)end]))
+    ++end;
+  setSelection(TextPosition(pos.line, start), TextPosition(pos.line, end));
+}
+
 void TextEditor::clearSelection()
 {
   m_anchor = m_cursor;

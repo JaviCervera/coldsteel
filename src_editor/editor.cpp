@@ -8,6 +8,8 @@
 
 #include "../src/screen.h"
 #include "../src/gui.h"
+#include "../src/input.h"
+#include "text_view.h"
 #undef EXPORT
 #undef CALL
 
@@ -19,87 +21,89 @@
 #define CALL
 #endif
 
-#define KEY_TAB 0x09
-#define KEY_ESC 0x1B
-
-#define COLOR_GREEN -16711936
-
 static ColdSteelSDK *g_sdk = NULL;
 static Font *g_fixedsys = NULL;
 static irr::core::stringc g_bindir;
+static Texture *g_surface = NULL;
+static int g_surfaceWidth = 0;
+static int g_surfaceHeight = 0;
 
-static bool isEmpty(const char *s)
+struct EditorTab
 {
-  return !s || !s[0];
+  editor::TextEditor text;
+  editor::TextView view;
+  irr::core::stringc name;
+  bool shownDirty;
+
+  EditorTab() : text(), view(), name(), shownDirty(false) {}
+};
+
+static EditorTab *tabAt(irr::core::array<EditorTab*> &tabs, int idx)
+{
+  if (idx <= 0 || idx > (int)tabs.size())
+    return NULL;
+  return tabs[(irr::u32)(idx - 1)];
 }
 
-static bool isDirty(Control *tabbar, const irr::core::array<irr::core::stringc> &saved, int idx)
+static void updateTabLabel(Control *tabbar, const irr::core::array<EditorTab*> &tabs, int idx)
 {
-  if (idx <= 0 || idx > (int)saved.size())
-    return false;
-  Control *tab = g_sdk->ControlChild(tabbar, idx);
-  if (!tab)
-    return false;
-  Control *eb = g_sdk->ControlChild(tab, 1);
-  if (!eb)
-    return false;
-  const char *text = g_sdk->ControlText(eb);
-  if (saved[idx - 1] == "")
-    return text && text[0];
-  return saved[idx - 1] != text;
-}
-
-static void updateTabLabel(Control *tabbar, const irr::core::array<irr::core::stringc> &names,
-                           const irr::core::array<irr::core::stringc> &saved, int idx)
-{
-  if (idx <= 0)
+  if (idx <= 0 || idx > (int)tabs.size())
     return;
   Control *tab = g_sdk->ControlChild(tabbar, idx);
   if (!tab)
     return;
+  EditorTab *state = tabs[(irr::u32)(idx - 1)];
   irr::core::stringc label;
-  if (idx <= (int)names.size() && names[idx - 1] != "")
-    label = names[idx - 1];
+  if (state->name != "")
+    label = state->name;
   else
     label = "<untitled>";
-  if (isDirty(tabbar, saved, idx))
+  state->shownDirty = state->text.isDirty();
+  if (state->shownDirty)
     label = irr::core::stringc("* ") + label;
   g_sdk->SetControlText(tab, label.c_str());
 }
 
-static int newTab(Control *tabbar, irr::core::array<irr::core::stringc> &names,
-                  irr::core::array<irr::core::stringc> &saved,
-                  int headerHeight, const char *filename, const char *content)
+static void ensureSurface(irr::core::array<EditorTab*> &tabs)
+{
+  int width = g_sdk->ScreenWidth();
+  int height = g_sdk->ScreenHeight();
+  if (width < 1)
+    width = 1;
+  if (height < 1)
+    height = 1;
+  if (g_surface && width <= g_surfaceWidth && height <= g_surfaceHeight)
+    return;
+  if (width > g_surfaceWidth)
+    g_surfaceWidth = width;
+  if (height > g_surfaceHeight)
+    g_surfaceHeight = height;
+  g_surface = g_sdk->CreateRenderTexture(g_surfaceWidth, g_surfaceHeight);
+  for (irr::u32 i = 0; i < tabs.size(); ++i)
+    tabs[i]->view.setRenderTexture(g_surface, g_surfaceWidth, g_surfaceHeight);
+}
+
+static int newTab(Control *tabbar, irr::core::array<EditorTab*> &tabs, int headerHeight,
+                  const char *filename, const char *content)
 {
   int idx = g_sdk->AddControlItem(tabbar, "<untitled>", 0);
   Control *tab = g_sdk->ControlChild(tabbar, idx);
-  int w = g_sdk->ScreenWidth();
-  int h = g_sdk->ScreenHeight() - headerHeight - 20;
-  Control *eb = g_sdk->CreateEditBox(0, 0, w, h, EDITBOX_MULTILINE, tab);
-  g_sdk->SetControlFont(eb, g_fixedsys);
-  g_sdk->SetControlColor(eb, g_sdk->MultiplyColor(COLOR_GREEN, 0.5f));
-
-  while (idx > (int)names.size())
-    names.push_back(irr::core::stringc());
-  while (idx > (int)saved.size())
-    saved.push_back(irr::core::stringc());
-
+  EditorTab *state = new EditorTab();
+  if (content)
+    state->text.loadText(content);
+  else
+    state->text.clear();
   if (filename)
-    names[idx - 1] = filename;
+    state->name = filename;
   else
-    names[idx - 1] = "";
-  if (content)
-    saved[idx - 1] = content;
-  else
-    saved[idx - 1] = "";
-
-  if (content)
-    g_sdk->SetControlText(eb, content);
-
-  updateTabLabel(tabbar, names, saved, idx);
+    state->name = "";
+  ensureSurface(tabs);
+  state->view.init(g_sdk, g_fixedsys, &state->text, tab, g_surface, g_surfaceWidth, g_surfaceHeight);
+  tabs.push_back(state);
+  updateTabLabel(tabbar, tabs, idx);
   g_sdk->SelectControlItem(tabbar, idx);
-  g_sdk->SetFocusedControl(eb);
-
+  g_sdk->SetFocusedControl(NULL);
+  state->view.invalidate();
   if (filename)
   {
     irr::core::stringc title = irr::core::stringc("ColdSteel - ") + filename;
@@ -108,49 +112,48 @@ static int newTab(Control *tabbar, irr::core::array<irr::core::stringc> &names,
   return idx;
 }
 
-static void saveTab(Control *tabbar, irr::core::array<irr::core::stringc> &names,
-                    irr::core::array<irr::core::stringc> &saved, int idx, const char *path)
+static void saveTab(Control *tabbar, irr::core::array<EditorTab*> &tabs, int idx, const char *path)
 {
-  if (idx <= 0)
+  EditorTab *state = tabAt(tabs, idx);
+  if (!state)
     return;
-  Control *tab = g_sdk->ControlChild(tabbar, idx);
-  if (!tab)
-    return;
-  Control *eb = g_sdk->ControlChild(tab, 1);
-  if (!eb)
-    return;
-
   FILE *file = fopen(path, "w");
   if (!file)
     return;
-  const char *text = g_sdk->ControlText(eb);
-  if (text)
-    fprintf(file, "%s", text);
+  irr::core::stringc text = state->text.document().getText();
+  if (text.size() > 0)
+    fwrite(text.c_str(), 1, text.size(), file);
   fclose(file);
-
-  if (idx <= (int)names.size())
-    names[idx - 1] = path;
-  if (idx <= (int)saved.size())
-    saved[idx - 1] = text ? text : "";
-
-  updateTabLabel(tabbar, names, saved, idx);
+  state->name = path;
+  state->text.markSaved();
+  updateTabLabel(tabbar, tabs, idx);
   irr::core::stringc title = irr::core::stringc("ColdSteel - ") + path;
   g_sdk->SetScreenTitle(title.c_str());
 }
 
-static void performClose(Control *tabbar, irr::core::array<irr::core::stringc> &names,
-                         irr::core::array<irr::core::stringc> &saved, int idx)
+static void focusActiveTab(Control *tabbar, irr::core::array<EditorTab*> &tabs)
 {
-  if (idx <= 0 || idx > g_sdk->ControlNumItems(tabbar))
+  int active = g_sdk->SelectedControlItem(tabbar);
+  EditorTab *state = tabAt(tabs, active);
+  if (state)
+  {
+    g_sdk->SetFocusedControl(NULL);
+    state->view.resetInput();
+    state->view.invalidate();
+  }
+}
+
+static void performClose(Control *tabbar, irr::core::array<EditorTab*> &tabs,
+                         int headerHeight, int idx)
+{
+  if (idx <= 0 || idx > (int)tabs.size() || idx > g_sdk->ControlNumItems(tabbar))
     return;
   g_sdk->RemoveControlItem(tabbar, idx);
-  if (idx <= (int)names.size())
-    names.erase(idx - 1);
-  if (idx <= (int)saved.size())
-    saved.erase(idx - 1);
+  delete tabs[(irr::u32)(idx - 1)];
+  tabs.erase((irr::u32)(idx - 1));
   if (g_sdk->ControlNumItems(tabbar) == 0)
   {
-    newTab(tabbar, names, saved, 0, NULL, NULL);
+    newTab(tabbar, tabs, headerHeight, NULL, NULL);
   }
   else
   {
@@ -160,53 +163,62 @@ static void performClose(Control *tabbar, irr::core::array<irr::core::stringc> &
       active = 1;
       g_sdk->SelectControlItem(tabbar, 1);
     }
-    Control *tab = g_sdk->ControlChild(tabbar, active);
-    if (tab)
-    {
-      Control *eb = g_sdk->ControlChild(tab, 1);
-      if (eb)
-        g_sdk->SetFocusedControl(eb);
-    }
+    focusActiveTab(tabbar, tabs);
   }
 }
 
-static void closeAllTabs(Control *tabbar, irr::core::array<irr::core::stringc> &names,
-                         irr::core::array<irr::core::stringc> &saved)
+static void closeAllTabs(Control *tabbar, irr::core::array<EditorTab*> &tabs, int headerHeight)
 {
   g_sdk->RemoveControlItems(tabbar);
-  names.clear();
-  saved.clear();
-  newTab(tabbar, names, saved, 0, NULL, NULL);
+  for (irr::u32 i = 0; i < tabs.size(); ++i)
+    delete tabs[i];
+  tabs.clear();
+  newTab(tabbar, tabs, headerHeight, NULL, NULL);
 }
 
-static void focusActiveTab(Control *tabbar)
-{
-  int active = g_sdk->SelectedControlItem(tabbar);
-  if (active > 0)
-  {
-    Control *tab = g_sdk->ControlChild(tabbar, active);
-    if (tab)
-    {
-      Control *eb = g_sdk->ControlChild(tab, 1);
-      if (eb)
-        g_sdk->SetFocusedControl(eb);
-    }
-  }
-}
-
-static void resizeTabs(Control *tabbar, int headerHeight)
+static void resizeTabs(Control *tabbar, irr::core::array<EditorTab*> &tabs, int headerHeight)
 {
   int w = g_sdk->ScreenWidth();
   int h = g_sdk->ScreenHeight() - headerHeight - 20;
+  if (h < 1)
+    h = 1;
   g_sdk->SetControlShape(tabbar, 0, headerHeight, w, h);
+  int tabbarX = g_sdk->ControlX(tabbar);
+  int tabbarY = g_sdk->ControlY(tabbar);
   int n = g_sdk->ControlNumItems(tabbar);
-  for (int i = 1; i <= n; i++)
+  for (int i = 1; i <= n; ++i)
   {
     Control *tab = g_sdk->ControlChild(tabbar, i);
-    Control *eb = g_sdk->ControlChild(tab, 1);
-    if (eb)
-      g_sdk->SetControlShape(eb, 0, 0, w, h);
+    EditorTab *state = tabAt(tabs, i);
+    if (tab && state)
+    {
+      int x = tabbarX + g_sdk->ControlX(tab);
+      int y = tabbarY + g_sdk->ControlY(tab);
+      state->view.setBounds(x, y, g_sdk->ControlWidth(tab), g_sdk->ControlHeight(tab));
+    }
   }
+  ensureSurface(tabs);
+}
+
+static EditorTab *findScrollbarTab(irr::core::array<EditorTab*> &tabs, Control *control,
+                                   bool &horizontal)
+{
+  if (!control)
+    return NULL;
+  for (irr::u32 i = 0; i < tabs.size(); ++i)
+  {
+    if (tabs[i]->view.scrollbarControl() == control)
+    {
+      horizontal = false;
+      return tabs[i];
+    }
+    if (tabs[i]->view.horizontalScrollbarControl() == control)
+    {
+      horizontal = true;
+      return tabs[i];
+    }
+  }
+  return NULL;
 }
 
 extern "C"
@@ -301,17 +313,18 @@ extern "C"
     g_sdk->SetTabBarHeight(tabbar, 20);
     g_sdk->SetTabFocusNavigation(0);
 
-    irr::core::array<irr::core::stringc> tabNames;
-    irr::core::array<irr::core::stringc> tabSaved;
+    irr::core::array<EditorTab*> tabs;
 
-    int dialogState = 0; // 0=none, 1=SAVE_AS, 2=CLOSE_PROMPT, 3=OVERWRITE
+    int dialogState = 0;
+    bool fileDialogOpen = false;
     int dialogTabIdx = 0;
     irr::core::stringc dialogFilename;
     bool dialogCloseAfter = false;
 
-    newTab(tabbar, tabNames, tabSaved, headerHeight, NULL, NULL);
+    newTab(tabbar, tabs, headerHeight, NULL, NULL);
 
     bool shouldExit = false;
+    int lastActive = -1;
 
     while (!g_sdk->ScreenShouldClose() && !g_sdk->KeyHit(KEY_ESC) && !shouldExit)
     {
@@ -327,24 +340,27 @@ extern "C"
           {
             if (menuId == 101)
             {
-              newTab(tabbar, tabNames, tabSaved, headerHeight, NULL, NULL);
+              newTab(tabbar, tabs, headerHeight, NULL, NULL);
             }
             else if (menuId == 102)
             {
+              fileDialogOpen = true;
               g_sdk->CreateFileOpenDialog("Open File", NULL);
             }
             else if (menuId == 103)
             {
               int active = g_sdk->SelectedControlItem(tabbar);
-              if (active > 0)
+              EditorTab *state = tabAt(tabs, active);
+              if (state)
               {
-                if (active <= (int)tabNames.size() && !tabNames[active - 1].empty())
-                  saveTab(tabbar, tabNames, tabSaved, active, tabNames[active - 1].c_str());
+                if (state->name != "")
+                  saveTab(tabbar, tabs, active, state->name.c_str());
                 else
                 {
                   dialogState = 1;
                   dialogTabIdx = active;
                   dialogCloseAfter = false;
+                  fileDialogOpen = true;
                   g_sdk->CreateFileOpenDialog("Save As...", NULL);
                 }
               }
@@ -352,41 +368,44 @@ extern "C"
             else if (menuId == 104)
             {
               int active = g_sdk->SelectedControlItem(tabbar);
-              if (active > 0)
+              if (tabAt(tabs, active))
               {
                 dialogState = 1;
                 dialogTabIdx = active;
                 dialogCloseAfter = false;
+                fileDialogOpen = true;
                 g_sdk->CreateFileOpenDialog("Save As...", NULL);
               }
             }
             else if (menuId == 105)
             {
-              int n = g_sdk->ControlNumItems(tabbar);
+              int n = (int)tabs.size();
               for (int i = 1; i <= n; i++)
               {
-                if (isDirty(tabbar, tabSaved, i) && i <= (int)tabNames.size() && !tabNames[i - 1].empty())
-                  saveTab(tabbar, tabNames, tabSaved, i, tabNames[i - 1].c_str());
+                EditorTab *state = tabAt(tabs, i);
+                if (state && state->text.isDirty() && state->name != "")
+                  saveTab(tabbar, tabs, i, state->name.c_str());
               }
             }
             else if (menuId == 106)
             {
               int active = g_sdk->SelectedControlItem(tabbar);
-              if (active > 0 && isDirty(tabbar, tabSaved, active))
+              EditorTab *state = tabAt(tabs, active);
+              if (state && state->text.isDirty())
               {
                 dialogState = 2;
                 dialogTabIdx = active;
                 g_sdk->CreateMessageBox("ColdSteel", "Save changes?",
                                         MESSAGEBOX_YES | MESSAGEBOX_NO | MESSAGEBOX_CANCEL);
               }
-              else if (active > 0)
+              else if (state)
               {
-                performClose(tabbar, tabNames, tabSaved, active);
+                performClose(tabbar, tabs, headerHeight, active);
               }
             }
             else if (menuId == 107)
             {
-              closeAllTabs(tabbar, tabNames, tabSaved);
+              closeAllTabs(tabbar, tabs, headerHeight);
             }
             else if (menuId == 108)
             {
@@ -396,7 +415,7 @@ extern "C"
                 int active = g_sdk->SelectedControlItem(tabbar);
                 active = (active < n) ? active + 1 : 1;
                 g_sdk->SelectControlItem(tabbar, active);
-                focusActiveTab(tabbar);
+                focusActiveTab(tabbar, tabs);
               }
             }
             else if (menuId == 109)
@@ -407,7 +426,7 @@ extern "C"
                 int active = g_sdk->SelectedControlItem(tabbar);
                 active = (active > 1) ? active - 1 : n;
                 g_sdk->SelectControlItem(tabbar, active);
-                focusActiveTab(tabbar);
+                focusActiveTab(tabbar, tabs);
               }
             }
             else if (menuId == 110)
@@ -415,31 +434,49 @@ extern "C"
               shouldExit = true;
             }
           }
-          else
+          else if (eventCtrl)
           {
-            if (g_sdk->ControlType(eventCtrl) == CONTROL_TABBAR)
+            int controlType = g_sdk->ControlType(eventCtrl);
+            if (controlType == CONTROL_SCROLLBAR)
             {
-              focusActiveTab(tabbar);
+              bool horizontal = false;
+              EditorTab *state = findScrollbarTab(tabs, eventCtrl, horizontal);
+              if (state)
+              {
+                if (horizontal)
+                  state->view.scrollToColumn(g_sdk->ControlValue(eventCtrl));
+                else
+                  state->view.scrollTo(g_sdk->ControlValue(eventCtrl));
+              }
             }
-            else if (g_sdk->ControlType(eventCtrl) == CONTROL_BUTTON)
+            else if (controlType == CONTROL_TABBAR)
+            {
+              focusActiveTab(tabbar, tabs);
+            }
+            else if (controlType == CONTROL_BUTTON)
             {
               int btnId = g_sdk->ControlId(eventCtrl);
               if (btnId == 101)
-                newTab(tabbar, tabNames, tabSaved, headerHeight, NULL, NULL);
+                newTab(tabbar, tabs, headerHeight, NULL, NULL);
               else if (btnId == 102)
+              {
+                fileDialogOpen = true;
                 g_sdk->CreateFileOpenDialog("Open File", NULL);
+              }
               else if (btnId == 103)
               {
                 int active = g_sdk->SelectedControlItem(tabbar);
-                if (active > 0)
+                EditorTab *state = tabAt(tabs, active);
+                if (state)
                 {
-                  if (active <= (int)tabNames.size() && !tabNames[active - 1].empty())
-                    saveTab(tabbar, tabNames, tabSaved, active, tabNames[active - 1].c_str());
+                  if (state->name != "")
+                    saveTab(tabbar, tabs, active, state->name.c_str());
                   else
                   {
                     dialogState = 1;
                     dialogTabIdx = active;
                     dialogCloseAfter = false;
+                    fileDialogOpen = true;
                     g_sdk->CreateFileOpenDialog("Save As...", NULL);
                   }
                 }
@@ -447,16 +484,17 @@ extern "C"
               else if (btnId == 104)
               {
                 int active = g_sdk->SelectedControlItem(tabbar);
-                if (active > 0 && isDirty(tabbar, tabSaved, active))
+                EditorTab *state = tabAt(tabs, active);
+                if (state && state->text.isDirty())
                 {
                   dialogState = 2;
                   dialogTabIdx = active;
                   g_sdk->CreateMessageBox("ColdSteel", "Save changes?",
                                           MESSAGEBOX_YES | MESSAGEBOX_NO | MESSAGEBOX_CANCEL);
                 }
-                else if (active > 0)
+                else if (state)
                 {
-                  performClose(tabbar, tabNames, tabSaved, active);
+                  performClose(tabbar, tabs, headerHeight, active);
                 }
               }
 
@@ -493,11 +531,12 @@ extern "C"
                         }
                         else
                         {
-                          saveTab(tabbar, tabNames, tabSaved, tabIdx, fullPath.c_str());
+                          saveTab(tabbar, tabs, tabIdx, fullPath.c_str());
                           if (dialogCloseAfter)
-                            performClose(tabbar, tabNames, tabSaved, tabIdx);
+                            performClose(tabbar, tabs, headerHeight, tabIdx);
                           dialogState = 0;
                         }
+                        fileDialogOpen = false;
                         g_sdk->FreeControl(parent);
                       }
                     }
@@ -509,6 +548,7 @@ extern "C"
         }
         else if (eventType == CONTROL_FILESELECTED)
         {
+          fileDialogOpen = false;
           const char *path = g_sdk->DialogResult();
           if (path && path[0])
           {
@@ -527,9 +567,9 @@ extern "C"
               }
               else
               {
-                saveTab(tabbar, tabNames, tabSaved, tabIdx, path);
+                saveTab(tabbar, tabs, tabIdx, path);
                 if (dialogCloseAfter)
-                  performClose(tabbar, tabNames, tabSaved, tabIdx);
+                  performClose(tabbar, tabs, headerHeight, tabIdx);
                 dialogState = 0;
               }
             }
@@ -548,8 +588,7 @@ extern "C"
                   buf[len] = '\0';
                 }
                 fclose(file);
-                newTab(tabbar, tabNames, tabSaved, headerHeight,
-                       path, buf);
+                newTab(tabbar, tabs, headerHeight, path, buf);
                 free(buf);
               }
             }
@@ -557,6 +596,7 @@ extern "C"
         }
         else if (eventType == CONTROL_FILECANCELLED)
         {
+          fileDialogOpen = false;
           dialogState = 0;
         }
         else if (eventType == CONTROL_MESSAGEBOX_YES)
@@ -564,25 +604,26 @@ extern "C"
           if (dialogState == 3)
           {
             int tabIdx = dialogTabIdx;
-            saveTab(tabbar, tabNames, tabSaved, tabIdx, dialogFilename.c_str());
+            saveTab(tabbar, tabs, tabIdx, dialogFilename.c_str());
             if (dialogCloseAfter)
-              performClose(tabbar, tabNames, tabSaved, tabIdx);
+              performClose(tabbar, tabs, headerHeight, tabIdx);
             dialogState = 0;
           }
           else if (dialogState == 2)
           {
             int tabIdx = dialogTabIdx;
-            if (tabIdx <= (int)tabNames.size() && tabNames[tabIdx - 1] != "")
+            EditorTab *state = tabAt(tabs, tabIdx);
+            if (state && state->name != "")
             {
-              saveTab(tabbar, tabNames, tabSaved, tabIdx,
-                      tabNames[tabIdx - 1].c_str());
-              performClose(tabbar, tabNames, tabSaved, tabIdx);
+              saveTab(tabbar, tabs, tabIdx, state->name.c_str());
+              performClose(tabbar, tabs, headerHeight, tabIdx);
             }
             else
             {
               dialogState = 1;
               dialogTabIdx = tabIdx;
               dialogCloseAfter = true;
+              fileDialogOpen = true;
               g_sdk->CreateFileOpenDialog("Save As...", NULL);
             }
             dialogState = 0;
@@ -593,11 +634,12 @@ extern "C"
           if (dialogState == 3)
           {
             dialogState = 1;
+            fileDialogOpen = true;
             g_sdk->CreateFileOpenDialog("Save As...", NULL);
           }
           else if (dialogState == 2)
           {
-            performClose(tabbar, tabNames, tabSaved, dialogTabIdx);
+            performClose(tabbar, tabs, headerHeight, dialogTabIdx);
             dialogState = 0;
           }
         }
@@ -608,43 +650,57 @@ extern "C"
         }
       }
 
-      if (g_sdk->KeyHit(KEY_TAB))
+      if (!fileDialogOpen && dialogState == 0)
       {
-        int active = g_sdk->SelectedControlItem(tabbar);
-        if (active > 0)
+        Control *focused = g_sdk->FocusedControl();
+        if (focused)
         {
-          Control *tab = g_sdk->ControlChild(tabbar, active);
-          if (tab)
-          {
-            Control *eb = g_sdk->ControlChild(tab, 1);
-            if (eb)
-            {
-              g_sdk->SetFocusedControl(eb);
-              const char *text = g_sdk->ControlText(eb);
-              int pos = g_sdk->EditBoxCursorPos(eb);
-              irr::core::stringc newText;
-              if (text)
-              {
-                irr::core::stringc s(text);
-                newText = s.subString(0, pos) + "    " + s.subString(pos, s.size() - pos);
-              }
-              else
-              {
-                newText = "    ";
-              }
-              g_sdk->SetControlText(eb, newText.c_str());
-              g_sdk->SetEditBoxCursorPos(eb, pos + 4);
-            }
-          }
+          int type = g_sdk->ControlType(focused);
+          if (type == CONTROL_TABBAR || type == CONTROL_BUTTON || type == CONTROL_TOOLBAR)
+            g_sdk->SetFocusedControl(NULL);
         }
       }
 
-      resizeTabs(tabbar, headerHeight);
+      resizeTabs(tabbar, tabs, headerHeight);
+
+      int activeIdx = g_sdk->SelectedControlItem(tabbar);
+      EditorTab *active = tabAt(tabs, activeIdx);
+      if (active)
+      {
+        int now = g_sdk->Millisecs();
+        active->view.prepare();
+        if (activeIdx != lastActive)
+        {
+          lastActive = activeIdx;
+          active->view.resetInput();
+          active->view.invalidate();
+          active->view.ensureCursorVisible();
+        }
+        Control *focused = g_sdk->FocusedControl();
+        int focusType = focused ? g_sdk->ControlType(focused) : 0;
+        bool modalOpen = dialogState != 0 || fileDialogOpen;
+        bool guiModalFocus = focusType == CONTROL_MENU || focusType == CONTROL_WINDOW || focusType == CONTROL_EDITBOX;
+        bool editorInput = !modalOpen && !guiModalFocus;
+        bool keyboardFocus = editorInput && focusType != CONTROL_SCROLLBAR;
+        if (editorInput)
+          active->view.handleMouse(now);
+        else
+          active->view.resetInput();
+        active->view.handleKeyboard(keyboardFocus, now);
+        if (active->shownDirty != active->text.isDirty())
+          updateTabLabel(tabbar, tabs, activeIdx);
+        active->view.prepare();
+        active->view.renderIfNeeded(g_surface, keyboardFocus, now);
+      }
+
       g_sdk->ClearScreen(g_sdk->RGB(40, 40, 40));
       g_sdk->DrawGUI();
       g_sdk->RefreshScreen();
     }
 
+    for (irr::u32 i = 0; i < tabs.size(); ++i)
+      delete tabs[i];
+    tabs.clear();
     g_sdk->CloseScreen();
   }
 

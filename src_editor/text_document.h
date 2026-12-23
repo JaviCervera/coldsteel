@@ -55,6 +55,7 @@ public:
 
   int visualColumn(int line, int column, int tabSize) const;
   int columnAtVisualColumn(int line, int visualColumn, int tabSize) const;
+  int maxVisualColumn(int tabSize) const;
 
   unsigned int revision() const;
 

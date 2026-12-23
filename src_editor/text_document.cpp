@@ -366,6 +366,18 @@ int TextDocument::columnAtVisualColumn(int lineIndex, int targetVisualColumn, in
   return (int)text.size();
 }
 
+int TextDocument::maxVisualColumn(int tabSize) const
+{
+  int result = 0;
+  for (irr::u32 i = 0; i < m_lines.size(); ++i)
+  {
+    int visual = visualColumn((int)i, (int)m_lines[i].size(), tabSize);
+    if (visual > result)
+      result = visual;
+  }
+  return result;
+}
+
 unsigned int TextDocument::revision() const
 {
   return m_revision;

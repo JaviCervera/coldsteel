@@ -419,6 +419,18 @@ extern "C"
     return false;
   }
 
+  EXPORT void CALL SetScrollbarMax(IGUIElement *control, int max)
+  {
+    if (control && ControlType(control) == CONTROL_SCROLLBAR)
+      ((IGUIScrollBar *)control)->setMax(max);
+  }
+
+  EXPORT void CALL SetScrollbarLargeStep(IGUIElement *control, int step)
+  {
+    if (control && ControlType(control) == CONTROL_SCROLLBAR)
+      ((IGUIScrollBar *)control)->setLargeStep(step);
+  }
+
   EXPORT void CALL SetTabBarHeight(IGUIElement *control, int height)
   {
     if (control && ControlType(control) == CONTROL_TABBAR)

@@ -1,0 +1,766 @@
+#include "text_view.h"
+
+#include "../src/input.h"
+
+namespace editor
+{
+
+static const int VIEW_PADDING_X = 2;
+static const int VIEW_PADDING_Y = 2;
+static const int SCROLLBAR_WIDTH = 16;
+static const int REPEAT_DELAY_MS = 400;
+static const int REPEAT_RATE_MS = 40;
+static const int DOUBLE_CLICK_MS = 350;
+
+TextView::TextView()
+    : m_sdk(NULL), m_font(NULL), m_editor(NULL), m_image(NULL), m_scrollbar(NULL),
+      m_hScrollbar(NULL), m_charWidth(8), m_lineHeight(16), m_screenX(0), m_screenY(0),
+      m_width(0), m_height(0), m_contentWidth(0), m_contentHeight(0), m_topLine(0),
+      m_leftVisual(0), m_scrollbarVisible(false), m_hScrollbarVisible(false),
+      m_lastScrollbarMax(-1), m_lastScrollbarLargeStep(-1), m_lastHScrollbarMax(-1),
+      m_lastHScrollbarLargeStep(-1), m_maxVisualRevision(0xFFFFFFFFu), m_maxVisualTabSize(-1),
+      m_maxVisualColumns(0), m_forceRender(true), m_lastRevision(0), m_lastCursor(),
+      m_lastAnchor(), m_lastTopLine(0), m_lastLeftVisual(0), m_lastWidth(-1), m_lastHeight(-1),
+      m_lastContentWidth(-1), m_lastContentHeight(-1), m_lastFocused(false),
+      m_lastCaretVisible(false), m_lastScrollbarVisible(false), m_lastHScrollbarVisible(false),
+      m_lastTabSize(-1), m_dragging(false), m_lastClickTime(-10000), m_lastClickX(0),
+      m_lastClickY(0), m_repeatKey(0), m_nextRepeatTime(0)
+{
+}
+
+void TextView::init(ColdSteelSDK *sdk, Font *font, TextEditor *editor, Control *parent,
+                    Texture *surface, int surfaceWidth, int surfaceHeight)
+{
+  m_sdk = sdk;
+  m_font = font;
+  m_editor = editor;
+  m_charWidth = m_sdk->TextWidth(m_font, "M");
+  if (m_charWidth <= 0)
+    m_charWidth = 8;
+  m_lineHeight = m_sdk->TextHeight(m_font, "Mg");
+  if (m_lineHeight <= 0)
+    m_lineHeight = 16;
+  m_image = m_sdk->CreateImage(0, 0, surfaceWidth, surfaceHeight, surface, parent);
+  if (m_image)
+    m_sdk->SetControlTexture(m_image, surface, false);
+  m_scrollbar = m_sdk->CreateScrollbar(0, 0, SCROLLBAR_WIDTH, 1, false, 1, 1, parent);
+  if (m_scrollbar)
+    m_sdk->SetControlVisible(m_scrollbar, false);
+  m_hScrollbar = m_sdk->CreateScrollbar(0, 0, 1, SCROLLBAR_WIDTH, true, 1, 1, parent);
+  if (m_hScrollbar)
+    m_sdk->SetControlVisible(m_hScrollbar, false);
+  m_contentWidth = surfaceWidth;
+  m_contentHeight = surfaceHeight;
+  m_forceRender = true;
+}
+
+TextEditor &TextView::editor()
+{
+  return *m_editor;
+}
+
+const TextEditor &TextView::editor() const
+{
+  return *m_editor;
+}
+
+Control *TextView::imageControl() const
+{
+  return m_image;
+}
+
+Control *TextView::scrollbarControl() const
+{
+  return m_scrollbar;
+}
+
+Control *TextView::horizontalScrollbarControl() const
+{
+  return m_hScrollbar;
+}
+
+void TextView::setRenderTexture(Texture *surface, int surfaceWidth, int surfaceHeight)
+{
+  if (!m_image)
+    return;
+  m_sdk->SetControlTexture(m_image, surface, false);
+  m_sdk->SetControlShape(m_image, 0, 0, surfaceWidth, surfaceHeight);
+  m_forceRender = true;
+}
+
+void TextView::setBounds(int screenX, int screenY, int width, int height)
+{
+  if (width < 1)
+    width = 1;
+  if (height < 1)
+    height = 1;
+  if (screenX != m_screenX || screenY != m_screenY || width != m_width || height != m_height)
+  {
+    m_screenX = screenX;
+    m_screenY = screenY;
+    m_width = width;
+    m_height = height;
+    m_forceRender = true;
+  }
+}
+
+int TextView::lineCapacity(int height) const
+{
+  int lines = (height - 2 * VIEW_PADDING_Y) / m_lineHeight;
+  if (lines < 1)
+    lines = 1;
+  return lines;
+}
+
+int TextView::columnCapacity(int width) const
+{
+  int columns = (width - 2 * VIEW_PADDING_X) / m_charWidth;
+  if (columns < 1)
+    columns = 1;
+  return columns;
+}
+
+int TextView::visibleLineCount() const
+{
+  return lineCapacity(m_contentHeight);
+}
+
+int TextView::visibleColumnCount() const
+{
+  return columnCapacity(m_contentWidth);
+}
+
+int TextView::maxLeftVisual() const
+{
+  int maxLeft = m_maxVisualColumns - visibleColumnCount();
+  if (maxLeft < 0)
+    maxLeft = 0;
+  return maxLeft;
+}
+
+void TextView::prepare()
+{
+  if (!m_sdk || !m_editor)
+    return;
+  const TextDocument &doc = m_editor->document();
+  int tabSize = m_editor->tabSize();
+  unsigned int revision = doc.revision();
+  if (m_maxVisualRevision != revision || m_maxVisualTabSize != tabSize)
+  {
+    m_maxVisualColumns = doc.maxVisualColumn(tabSize);
+    m_maxVisualRevision = revision;
+    m_maxVisualTabSize = tabSize;
+  }
+
+  int lineCount = doc.lineCount();
+  bool needScrollbar = false;
+  bool needHScrollbar = false;
+  for (int pass = 0; pass < 4; ++pass)
+  {
+    int candidateWidth = m_width - (needScrollbar ? SCROLLBAR_WIDTH : 0);
+    if (candidateWidth < 1)
+      candidateWidth = 1;
+    int candidateHeight = m_height - (needHScrollbar ? SCROLLBAR_WIDTH : 0);
+    if (candidateHeight < 1)
+      candidateHeight = 1;
+    bool nextScrollbar = lineCount > lineCapacity(candidateHeight);
+    bool nextHScrollbar = m_maxVisualColumns > columnCapacity(candidateWidth);
+    if (nextScrollbar == needScrollbar && nextHScrollbar == needHScrollbar)
+      break;
+    needScrollbar = nextScrollbar;
+    needHScrollbar = nextHScrollbar;
+  }
+
+  int columnsWidth = m_width - (needScrollbar ? SCROLLBAR_WIDTH : 0);
+  if (columnsWidth < 1)
+    columnsWidth = 1;
+  int rowsHeight = m_height - (needHScrollbar ? SCROLLBAR_WIDTH : 0);
+  if (rowsHeight < 1)
+    rowsHeight = 1;
+  m_contentWidth = columnsWidth;
+  m_contentHeight = rowsHeight;
+
+  int visibleLines = lineCapacity(m_contentHeight);
+  int visibleColumns = columnCapacity(m_contentWidth);
+  int maxScroll = lineCount - visibleLines;
+  if (maxScroll < 0)
+    maxScroll = 0;
+  if (m_topLine > maxScroll)
+    m_topLine = maxScroll;
+  if (m_topLine < 0)
+    m_topLine = 0;
+  int maxLeft = m_maxVisualColumns - visibleColumns;
+  if (maxLeft < 0)
+    maxLeft = 0;
+  if (m_leftVisual > maxLeft)
+    m_leftVisual = maxLeft;
+  if (m_leftVisual < 0)
+    m_leftVisual = 0;
+
+  if (m_scrollbar)
+  {
+    if (m_scrollbarVisible != needScrollbar)
+    {
+      m_sdk->SetControlVisible(m_scrollbar, needScrollbar);
+      m_scrollbarVisible = needScrollbar;
+    }
+    if (needScrollbar)
+    {
+      m_sdk->SetControlShape(m_scrollbar, m_contentWidth, 0, SCROLLBAR_WIDTH, m_contentHeight);
+      if (m_lastScrollbarMax != maxScroll)
+      {
+        m_sdk->SetScrollbarMax(m_scrollbar, maxScroll);
+        m_lastScrollbarMax = maxScroll;
+      }
+      int largeStep = visibleLines > 1 ? visibleLines - 1 : 1;
+      if (m_lastScrollbarLargeStep != largeStep)
+      {
+        m_sdk->SetScrollbarLargeStep(m_scrollbar, largeStep);
+        m_lastScrollbarLargeStep = largeStep;
+      }
+      if (m_sdk->ControlValue(m_scrollbar) != m_topLine)
+        m_sdk->SetControlValue(m_scrollbar, m_topLine);
+    }
+  }
+
+  if (m_hScrollbar)
+  {
+    if (m_hScrollbarVisible != needHScrollbar)
+    {
+      m_sdk->SetControlVisible(m_hScrollbar, needHScrollbar);
+      m_hScrollbarVisible = needHScrollbar;
+    }
+    if (needHScrollbar)
+    {
+      m_sdk->SetControlShape(m_hScrollbar, 0, m_contentHeight, m_contentWidth, SCROLLBAR_WIDTH);
+      if (m_lastHScrollbarMax != maxLeft)
+      {
+        m_sdk->SetScrollbarMax(m_hScrollbar, maxLeft);
+        m_lastHScrollbarMax = maxLeft;
+      }
+      int largeStep = visibleColumns > 1 ? visibleColumns - 1 : 1;
+      if (m_lastHScrollbarLargeStep != largeStep)
+      {
+        m_sdk->SetScrollbarLargeStep(m_hScrollbar, largeStep);
+        m_lastHScrollbarLargeStep = largeStep;
+      }
+      if (m_sdk->ControlValue(m_hScrollbar) != m_leftVisual)
+        m_sdk->SetControlValue(m_hScrollbar, m_leftVisual);
+    }
+  }
+}
+
+void TextView::ensureCursorVisible()
+{
+  if (!m_editor)
+    return;
+  prepare();
+  int visibleLines = visibleLineCount();
+  int visibleColumns = visibleColumnCount();
+  TextPosition cursor = m_editor->cursor();
+  if (cursor.line < m_topLine)
+    m_topLine = cursor.line;
+  if (cursor.line >= m_topLine + visibleLines)
+    m_topLine = cursor.line - visibleLines + 1;
+  int cursorVisual = m_editor->document().visualColumn(cursor.line, cursor.column, m_editor->tabSize());
+  if (cursorVisual < m_leftVisual)
+    m_leftVisual = cursorVisual;
+  if (cursorVisual - m_leftVisual > visibleColumns)
+    m_leftVisual = cursorVisual - visibleColumns;
+  int maxLeft = maxLeftVisual();
+  if (m_leftVisual > maxLeft)
+    m_leftVisual = maxLeft;
+  if (m_leftVisual < 0)
+    m_leftVisual = 0;
+  prepare();
+}
+
+void TextView::scrollTo(int topLine)
+{
+  if (topLine < 0)
+    topLine = 0;
+  m_topLine = topLine;
+  prepare();
+}
+
+void TextView::scrollToColumn(int leftVisual)
+{
+  if (leftVisual < 0)
+    leftVisual = 0;
+  m_leftVisual = leftVisual;
+  prepare();
+}
+
+void TextView::invalidate()
+{
+  m_forceRender = true;
+}
+
+void TextView::resetInput()
+{
+  m_dragging = false;
+  m_repeatKey = 0;
+  m_nextRepeatTime = 0;
+}
+
+bool TextView::shiftDown() const
+{
+  return m_sdk->KeyDown(KEY_SHIFT) || m_sdk->KeyDown(KEY_LSHIFT) || m_sdk->KeyDown(KEY_RSHIFT);
+}
+
+bool TextView::controlDown() const
+{
+  return m_sdk->KeyDown(KEY_CONTROL) || m_sdk->KeyDown(KEY_LCONTROL) || m_sdk->KeyDown(KEY_RCONTROL);
+}
+
+void TextView::copySelection()
+{
+  if (!m_editor || !m_editor->hasSelection())
+    return;
+  irr::core::stringc text = m_editor->selectedText();
+  m_sdk->CopyToClipboard(text.c_str());
+}
+
+void TextView::insertSpaces()
+{
+  int count = m_editor->tabSize();
+  if (count < 1)
+    count = 1;
+  irr::core::stringc spaces;
+  for (int i = 0; i < count; ++i)
+    spaces.append(' ');
+  m_editor->insertText(spaces.c_str(), (int)spaces.size());
+}
+
+void TextView::applyKey(int key, bool shift, bool control)
+{
+  switch (key)
+  {
+  case KEY_BACK:
+    if (control)
+      m_editor->deleteWordBackward();
+    else
+      m_editor->deleteBackward();
+    break;
+  case KEY_DELETE:
+    if (control)
+      m_editor->deleteWordForward();
+    else
+      m_editor->deleteForward();
+    break;
+  case KEY_LEFT:
+    if (control)
+      m_editor->moveWordLeft(shift);
+    else
+      m_editor->moveLeft(shift);
+    break;
+  case KEY_RIGHT:
+    if (control)
+      m_editor->moveWordRight(shift);
+    else
+      m_editor->moveRight(shift);
+    break;
+  case KEY_UP:
+    m_editor->moveUp(shift);
+    break;
+  case KEY_DOWN:
+    m_editor->moveDown(shift);
+    break;
+  case KEY_HOME:
+    if (control)
+      m_editor->moveDocumentStart(shift);
+    else
+      m_editor->moveLineStart(shift);
+    break;
+  case KEY_END:
+    if (control)
+      m_editor->moveDocumentEnd(shift);
+    else
+      m_editor->moveLineEnd(shift);
+    break;
+  case KEY_PRIOR:
+    m_editor->movePageUp(visibleLineCount(), shift);
+    break;
+  case KEY_NEXT:
+    m_editor->movePageDown(visibleLineCount(), shift);
+    break;
+  case KEY_RETURN:
+    m_editor->insertNewline();
+    break;
+  case KEY_TAB:
+    insertSpaces();
+    break;
+  default:
+    break;
+  }
+}
+
+void TextView::handleKeyboard(bool focused, int now)
+{
+  if (!focused)
+  {
+    m_repeatKey = 0;
+    return;
+  }
+  bool shift = shiftDown();
+  bool control = controlDown();
+  bool changed = false;
+
+  const char *text = m_sdk->InputText();
+  if (text && text[0])
+  {
+    m_editor->typeText(text);
+    changed = true;
+  }
+
+  if (control)
+  {
+    if (m_sdk->KeyHit(KEY_A))
+    {
+      m_editor->selectAll();
+      changed = true;
+    }
+    if (m_sdk->KeyHit(KEY_C))
+      copySelection();
+    if (m_sdk->KeyHit(KEY_X))
+    {
+      copySelection();
+      if (m_editor->hasSelection())
+      {
+        m_editor->deleteSelection();
+        changed = true;
+      }
+    }
+    if (m_sdk->KeyHit(KEY_V))
+    {
+      const char *clipboard = m_sdk->PasteFromClipboard();
+      if (clipboard && clipboard[0])
+      {
+        m_editor->insertText(clipboard);
+        changed = true;
+      }
+    }
+    if (m_sdk->KeyHit(KEY_Z))
+    {
+      if (shift)
+        m_editor->redo();
+      else
+        m_editor->undo();
+      changed = true;
+    }
+    if (m_sdk->KeyHit(KEY_Y))
+    {
+      m_editor->redo();
+      changed = true;
+    }
+  }
+
+  static const int repeatableKeys[] = {
+      KEY_BACK, KEY_DELETE, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_HOME, KEY_END,
+      KEY_PRIOR, KEY_NEXT, KEY_RETURN, KEY_TAB};
+  int hitKey = 0;
+  for (unsigned int i = 0; i < sizeof(repeatableKeys) / sizeof(repeatableKeys[0]); ++i)
+  {
+    if (m_sdk->KeyHit(repeatableKeys[i]))
+    {
+      hitKey = repeatableKeys[i];
+      break;
+    }
+  }
+  if (hitKey != 0)
+  {
+    applyKey(hitKey, shift, control);
+    m_repeatKey = hitKey;
+    m_nextRepeatTime = now + REPEAT_DELAY_MS;
+    changed = true;
+  }
+  else if (m_repeatKey != 0 && m_sdk->KeyDown(m_repeatKey))
+  {
+    if (now >= m_nextRepeatTime)
+    {
+      applyKey(m_repeatKey, shift, control);
+      m_nextRepeatTime = now + REPEAT_RATE_MS;
+      changed = true;
+    }
+  }
+  else
+  {
+    m_repeatKey = 0;
+  }
+
+  if (changed)
+    ensureCursorVisible();
+}
+
+bool TextView::hitTest(int relX, int relY, TextPosition &out) const
+{
+  const TextDocument &doc = m_editor->document();
+  int x = relX;
+  if (x < 0)
+    x = 0;
+  if (x >= m_contentWidth)
+    x = m_contentWidth - 1;
+  int y = relY;
+  if (y < 0)
+    y = 0;
+  if (y >= m_contentHeight)
+    y = m_contentHeight - 1;
+  if (y < 0)
+    y = 0;
+  int lineOffset = (y - VIEW_PADDING_Y) / m_lineHeight;
+  if (lineOffset < 0)
+    lineOffset = 0;
+  int visibleLines = visibleLineCount();
+  if (lineOffset >= visibleLines)
+    lineOffset = visibleLines - 1;
+  int line = m_topLine + lineOffset;
+  if (line >= doc.lineCount())
+    line = doc.lineCount() - 1;
+  if (line < 0)
+    line = 0;
+  int visualOffset = (x - VIEW_PADDING_X) / m_charWidth;
+  if (visualOffset < 0)
+    visualOffset = 0;
+  int visual = m_leftVisual + visualOffset;
+  int column = doc.columnAtVisualColumn(line, visual, m_editor->tabSize());
+  out = TextPosition(line, column);
+  return true;
+}
+
+void TextView::handleMouse(int now)
+{
+  if (!m_sdk || !m_editor)
+    return;
+  int relX = m_sdk->CursorX() - m_screenX;
+  int relY = m_sdk->CursorY() - m_screenY;
+  bool inside = relX >= 0 && relY >= 0 && relX < m_contentWidth && relY < m_contentHeight;
+  bool shift = shiftDown();
+
+  if (m_sdk->ButtonHit(BUTTON_LEFT))
+  {
+    if (inside)
+    {
+      TextPosition pos;
+      if (hitTest(relX, relY, pos))
+      {
+        bool doubleClick = now - m_lastClickTime <= DOUBLE_CLICK_MS &&
+                           relX - m_lastClickX >= -4 && relX - m_lastClickX <= 4 &&
+                           relY - m_lastClickY >= -4 && relY - m_lastClickY <= 4;
+        if (doubleClick)
+        {
+          m_editor->selectWordAt(pos);
+          m_dragging = false;
+          m_lastClickTime = -10000;
+        }
+        else
+        {
+          m_editor->setCursor(pos, shift);
+          m_dragging = true;
+          m_lastClickTime = now;
+          m_lastClickX = relX;
+          m_lastClickY = relY;
+        }
+        m_sdk->SetFocusedControl(NULL);
+        ensureCursorVisible();
+      }
+    }
+    else
+    {
+      m_dragging = false;
+    }
+  }
+
+  if (m_dragging)
+  {
+    if (!m_sdk->ButtonDown(BUTTON_LEFT))
+    {
+      m_dragging = false;
+    }
+    else
+    {
+      TextPosition pos;
+      hitTest(relX, relY, pos);
+      m_editor->setCursor(pos, true);
+      ensureCursorVisible();
+    }
+  }
+
+  int wheel = m_sdk->CursorZ();
+  if (wheel != 0 && inside)
+  {
+    int visibleLines = visibleLineCount();
+    int delta = (wheel > 0 ? -1 : 1) * 3;
+    if (wheel > 1 || wheel < -1)
+      delta = -wheel * 3;
+    if (shift)
+      scrollToColumn(m_leftVisual + delta);
+    else
+      scrollTo(m_topLine + delta);
+  }
+}
+
+void TextView::expandLine(int lineIndex, irr::core::stringc &out) const
+{
+  const TextDocument &doc = m_editor->document();
+  const irr::core::stringc &text = doc.line(lineIndex);
+  int tabSize = m_editor->tabSize();
+  if (tabSize < 1)
+    tabSize = 1;
+  int visual = 0;
+  for (irr::u32 i = 0; i < text.size(); ++i)
+  {
+    char c = text[i];
+    if (c == '\t')
+    {
+      int spaces = tabSize - (visual % tabSize);
+      for (int j = 0; j < spaces; ++j)
+        out.append(' ');
+      visual += spaces;
+    }
+    else
+    {
+      out.append(c);
+      ++visual;
+    }
+  }
+}
+
+void TextView::drawSegment(const irr::core::stringc &expanded, int segmentStart, int segmentEnd,
+                           int color, int y)
+{
+  if (segmentEnd <= segmentStart)
+    return;
+  int visibleColumns = visibleColumnCount();
+  int start = segmentStart > m_leftVisual ? segmentStart : m_leftVisual;
+  int endLimit = m_leftVisual + visibleColumns;
+  int end = segmentEnd < endLimit ? segmentEnd : endLimit;
+  if (end <= start)
+    return;
+  irr::core::stringc slice = expanded.subString((irr::u32)start, (irr::s32)(end - start));
+  if (slice.size() == 0)
+    return;
+  int x = VIEW_PADDING_X + (start - m_leftVisual) * m_charWidth;
+  m_sdk->DrawText(m_font, slice.c_str(), x, y, color);
+}
+
+void TextView::render(Texture *surface, bool focused, bool caretVisible)
+{
+  const TextDocument &doc = m_editor->document();
+  int tabSize = m_editor->tabSize();
+  int lineCount = doc.lineCount();
+  int visibleLines = visibleLineCount();
+  int background = m_sdk->RGB(0, 0, 0);
+  int textColor = m_sdk->RGB(0, 200, 0);
+  int selectionBackground = m_sdk->RGB(60, 90, 140);
+  int selectionText = m_sdk->RGB(255, 255, 255);
+  int caretColor = m_sdk->RGB(0, 230, 0);
+  bool hasSelection = m_editor->hasSelection();
+  TextPosition selectionStart = m_editor->selectionStart();
+  TextPosition selectionEnd = m_editor->selectionEnd();
+
+  m_sdk->SetRenderTarget(surface, true, false, background);
+  for (int lineIndex = m_topLine; lineIndex < lineCount && lineIndex < m_topLine + visibleLines; ++lineIndex)
+  {
+    int y = VIEW_PADDING_Y + (lineIndex - m_topLine) * m_lineHeight;
+    irr::core::stringc expanded;
+    expandLine(lineIndex, expanded);
+    int lineVisualLength = (int)expanded.size();
+    int selectionVisualStart = 0;
+    int selectionVisualEnd = 0;
+    bool selectedLine = false;
+    if (hasSelection && lineIndex >= selectionStart.line && lineIndex <= selectionEnd.line)
+    {
+      int startColumn = (lineIndex == selectionStart.line) ? selectionStart.column : 0;
+      int endColumn = (lineIndex == selectionEnd.line) ? selectionEnd.column : doc.lineLength(lineIndex);
+      if (startColumn < endColumn)
+      {
+        selectionVisualStart = doc.visualColumn(lineIndex, startColumn, tabSize);
+        selectionVisualEnd = doc.visualColumn(lineIndex, endColumn, tabSize);
+        selectedLine = true;
+      }
+    }
+    if (selectedLine)
+    {
+      int x1 = VIEW_PADDING_X + (selectionVisualStart - m_leftVisual) * m_charWidth;
+      int x2 = VIEW_PADDING_X + (selectionVisualEnd - m_leftVisual) * m_charWidth;
+      int rectLeft = x1 < 0 ? 0 : x1;
+      int rectRight = x2 > m_contentWidth ? m_contentWidth : x2;
+      if (rectRight > rectLeft)
+        m_sdk->DrawRect(rectLeft, y, rectRight - rectLeft, m_lineHeight, selectionBackground);
+      drawSegment(expanded, 0, selectionVisualStart, textColor, y);
+      drawSegment(expanded, selectionVisualStart, selectionVisualEnd, selectionText, y);
+      drawSegment(expanded, selectionVisualEnd, lineVisualLength, textColor, y);
+    }
+    else
+    {
+      drawSegment(expanded, 0, lineVisualLength, textColor, y);
+    }
+  }
+
+  if (focused && caretVisible)
+  {
+    TextPosition cursor = m_editor->cursor();
+    if (cursor.line >= m_topLine && cursor.line < m_topLine + visibleLines)
+    {
+      int cursorVisual = doc.visualColumn(cursor.line, cursor.column, tabSize);
+      int x = VIEW_PADDING_X + (cursorVisual - m_leftVisual) * m_charWidth;
+      int y = VIEW_PADDING_Y + (cursor.line - m_topLine) * m_lineHeight;
+      if (x >= 0 && x < m_contentWidth)
+      {
+        int width = 2;
+        if (x + width > m_contentWidth)
+          width = m_contentWidth - x;
+        if (width > 0)
+          m_sdk->DrawRect(x, y, width, m_lineHeight, caretColor);
+      }
+    }
+  }
+  m_sdk->SetRenderTarget(NULL, false, false, 0);
+}
+
+void TextView::renderIfNeeded(Texture *surface, bool focused, int now)
+{
+  if (!m_sdk || !m_editor || !surface)
+    return;
+  prepare();
+  bool caretVisible = focused && ((now / 500) % 2) == 0;
+  unsigned int revision = m_editor->document().revision();
+  TextPosition cursor = m_editor->cursor();
+  TextPosition anchor = m_editor->anchor();
+  int tabSize = m_editor->tabSize();
+  bool needsRender = m_forceRender ||
+                     m_lastRevision != revision ||
+                     m_lastCursor != cursor ||
+                     m_lastAnchor != anchor ||
+                     m_lastTopLine != m_topLine ||
+                     m_lastLeftVisual != m_leftVisual ||
+                     m_lastWidth != m_width ||
+                     m_lastHeight != m_height ||
+                     m_lastContentWidth != m_contentWidth ||
+                     m_lastContentHeight != m_contentHeight ||
+                     m_lastFocused != focused ||
+                     m_lastCaretVisible != caretVisible ||
+                     m_lastScrollbarVisible != m_scrollbarVisible ||
+                     m_lastHScrollbarVisible != m_hScrollbarVisible ||
+                     m_lastTabSize != tabSize;
+  if (!needsRender)
+    return;
+  render(surface, focused, caretVisible);
+  m_forceRender = false;
+  m_lastRevision = revision;
+  m_lastCursor = cursor;
+  m_lastAnchor = anchor;
+  m_lastTopLine = m_topLine;
+  m_lastLeftVisual = m_leftVisual;
+  m_lastWidth = m_width;
+  m_lastHeight = m_height;
+  m_lastContentWidth = m_contentWidth;
+  m_lastContentHeight = m_contentHeight;
+  m_lastFocused = focused;
+  m_lastCaretVisible = caretVisible;
+  m_lastScrollbarVisible = m_scrollbarVisible;
+  m_lastHScrollbarVisible = m_hScrollbarVisible;
+  m_lastTabSize = tabSize;
+}
+
+}
