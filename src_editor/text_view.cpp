@@ -501,9 +501,12 @@ void TextView::handleKeyboard(bool focused, int now)
   int hitKey = 0;
   for (unsigned int i = 0; i < sizeof(repeatableKeys) / sizeof(repeatableKeys[0]); ++i)
   {
-    if (m_sdk->KeyHit(repeatableKeys[i]))
+    int key = repeatableKeys[i];
+    if (control && key == KEY_TAB)
+      continue;
+    if (m_sdk->KeyHit(key))
     {
-      hitKey = repeatableKeys[i];
+      hitKey = key;
       break;
     }
   }
@@ -514,7 +517,8 @@ void TextView::handleKeyboard(bool focused, int now)
     m_nextRepeatTime = now + REPEAT_DELAY_MS;
     changed = true;
   }
-  else if (m_repeatKey != 0 && m_sdk->KeyDown(m_repeatKey))
+  else if (m_repeatKey != 0 && m_sdk->KeyDown(m_repeatKey) &&
+           !(control && m_repeatKey == KEY_TAB))
   {
     if (now >= m_nextRepeatTime)
     {

@@ -132,6 +132,51 @@ static bool fileExists(const char *path)
   return !S_ISDIR(info.st_mode);
 }
 
+static irr::core::stringc formatMenuLabel(Font *font, const char *label, const char *shortcut,
+                                          int shortcutColumn)
+{
+  irr::core::stringc text(label ? label : "");
+  if (!shortcut || !shortcut[0])
+    return text;
+  int spaceWidth = font ? g_sdk->TextWidth(font, " ") : 0;
+  if (spaceWidth < 1)
+    spaceWidth = 1;
+  int width = font ? g_sdk->TextWidth(font, text.c_str()) : 0;
+  int spaces = 2;
+  int needed = shortcutColumn - width;
+  if (needed > 0)
+  {
+    spaces = (needed + spaceWidth / 2) / spaceWidth;
+    if (spaces < 2)
+      spaces = 2;
+  }
+  for (int i = 0; i < spaces; ++i)
+    text.append(' ');
+  text.append(shortcut);
+  return text;
+}
+
+static int maxMenuLabelWidth(Font *font, const char *const labels[], int count)
+{
+  int result = 0;
+  if (!font)
+    return result;
+  for (int i = 0; i < count; ++i)
+  {
+    int width = g_sdk->TextWidth(font, labels[i]);
+    if (width > result)
+      result = width;
+  }
+  return result;
+}
+
+static void addMenuItem(Control *menu, Font *font, const char *label, const char *shortcut,
+                        int shortcutColumn, int id)
+{
+  irr::core::stringc text = formatMenuLabel(font, label, shortcut, shortcutColumn);
+  g_sdk->AddControlItem(menu, text.c_str(), id);
+}
+
 static void ensureSurface(irr::core::array<EditorTab *> &tabs)
 {
   int width = g_sdk->ScreenWidth();
@@ -189,30 +234,7 @@ public:
         if (g_sdk->KeyHit(KEY_RETURN) && m_fileEdit && g_sdk->FocusedControl() == m_fileEdit)
           handleFileDialogOkTyped();
       }
-      if (m_dialogKind == DIALOG_NONE)
-      {
-        bool control = g_sdk->KeyDown(KEY_CONTROL) || g_sdk->KeyDown(KEY_LCONTROL) ||
-                       g_sdk->KeyDown(KEY_RCONTROL);
-        if (control && g_sdk->KeyHit(KEY_F))
-          openFindBar(false);
-        else if (control && g_sdk->KeyHit(KEY_H))
-          openFindBar(true);
-        else if (g_sdk->KeyHit(KEY_F3))
-        {
-          if (!m_findBarOpen)
-            openFindBar(false);
-          if (m_findBarOpen)
-          {
-            bool shift = g_sdk->KeyDown(KEY_SHIFT) || g_sdk->KeyDown(KEY_LSHIFT) ||
-                         g_sdk->KeyDown(KEY_RSHIFT);
-            if (shift)
-              doFindPrevious();
-            else
-              doFindNext();
-            focusFindControl(m_findEdit);
-          }
-        }
-      }
+      handleShortcuts();
       if (m_findBarOpen && m_dialogKind == DIALOG_NONE)
       {
         if (g_sdk->KeyHit(KEY_ESC))
@@ -771,6 +793,75 @@ private:
       return true;
     }
     return false;
+  }
+
+  bool controlDown() const
+  {
+    return g_sdk->KeyDown(KEY_CONTROL) || g_sdk->KeyDown(KEY_LCONTROL) ||
+           g_sdk->KeyDown(KEY_RCONTROL);
+  }
+
+  bool shiftDown() const
+  {
+    return g_sdk->KeyDown(KEY_SHIFT) || g_sdk->KeyDown(KEY_LSHIFT) ||
+           g_sdk->KeyDown(KEY_RSHIFT);
+  }
+
+  bool altDown() const
+  {
+    return g_sdk->KeyDown(KEY_MENU) || g_sdk->KeyDown(KEY_LMENU) ||
+           g_sdk->KeyDown(KEY_RMENU);
+  }
+
+  void handleShortcuts()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    bool control = controlDown();
+    bool shift = shiftDown();
+    bool alt = altDown();
+    bool handled = true;
+    if (control && g_sdk->KeyHit(KEY_N))
+      actionNew();
+    else if (control && g_sdk->KeyHit(KEY_O))
+      actionOpen();
+    else if (control && alt && g_sdk->KeyHit(KEY_S))
+      actionSaveAll();
+    else if (control && shift && g_sdk->KeyHit(KEY_S))
+      actionSaveAs();
+    else if (control && g_sdk->KeyHit(KEY_S))
+      actionSave();
+    else if (control && shift && g_sdk->KeyHit(KEY_W))
+      actionCloseAll();
+    else if (control && g_sdk->KeyHit(KEY_W))
+      actionClose();
+    else if (control && shift && g_sdk->KeyHit(KEY_TAB))
+      actionPreviousTab();
+    else if (control && g_sdk->KeyHit(KEY_TAB))
+      actionNextTab();
+    else if (control && g_sdk->KeyHit(KEY_Q))
+      actionExit();
+    else if (control && g_sdk->KeyHit(KEY_F))
+      openFindBar(false);
+    else if (control && g_sdk->KeyHit(KEY_H))
+      openFindBar(true);
+    else if (g_sdk->KeyHit(KEY_F3))
+    {
+      if (!m_findBarOpen)
+        openFindBar(false);
+      if (m_findBarOpen)
+      {
+        if (shift)
+          doFindPrevious();
+        else
+          doFindNext();
+        focusFindControl(m_findEdit);
+      }
+    }
+    else
+      handled = false;
+    if (handled)
+      m_suppressEditorInput = true;
   }
 
   void actionFind()
@@ -1692,7 +1783,6 @@ private:
         return;
       }
     }
-    continueExit();
   }
 
   void drawFrame()
@@ -1807,33 +1897,51 @@ extern "C"
 
     Control *mainMenu = g_sdk->CreateMenu("", NULL);
 
+    static const char *const fileLabels[] = {
+        "New", "Open", "Save", "Save As...", "Save All", "Close",
+        "Close All", "Next File", "Previous File", "Exit"};
+    int fileShortcutColumn =
+        maxMenuLabelWidth(liberationSans, fileLabels, 10) + 20;
+
     Control *fileMenu = g_sdk->CreateMenu("File", mainMenu);
-    g_sdk->AddControlItem(fileMenu, "New", 101);
-    g_sdk->AddControlItem(fileMenu, "Open", 102);
-    g_sdk->AddControlItem(fileMenu, "Save", 103);
-    g_sdk->AddControlItem(fileMenu, "Save As...", 104);
-    g_sdk->AddControlItem(fileMenu, "Save All", 105);
+    addMenuItem(fileMenu, liberationSans, "New", "Ctrl+N", fileShortcutColumn, 101);
+    addMenuItem(fileMenu, liberationSans, "Open", "Ctrl+O", fileShortcutColumn, 102);
+    addMenuItem(fileMenu, liberationSans, "Save", "Ctrl+S", fileShortcutColumn, 103);
+    addMenuItem(fileMenu, liberationSans, "Save As...", "Ctrl+Shift+S",
+                fileShortcutColumn, 104);
+    addMenuItem(fileMenu, liberationSans, "Save All", "Ctrl+Alt+S",
+                fileShortcutColumn, 105);
     g_sdk->AddMenuSeparator(fileMenu);
-    g_sdk->AddControlItem(fileMenu, "Close", 106);
-    g_sdk->AddControlItem(fileMenu, "Close All", 107);
+    addMenuItem(fileMenu, liberationSans, "Close", "Ctrl+W", fileShortcutColumn, 106);
+    addMenuItem(fileMenu, liberationSans, "Close All", "Ctrl+Shift+W",
+                fileShortcutColumn, 107);
     g_sdk->AddMenuSeparator(fileMenu);
-    g_sdk->AddControlItem(fileMenu, "Next File", 108);
-    g_sdk->AddControlItem(fileMenu, "Previous File", 109);
+    addMenuItem(fileMenu, liberationSans, "Next File", "Ctrl+Tab",
+                fileShortcutColumn, 108);
+    addMenuItem(fileMenu, liberationSans, "Previous File", "Ctrl+Shift+Tab",
+                fileShortcutColumn, 109);
     g_sdk->AddMenuSeparator(fileMenu);
-    g_sdk->AddControlItem(fileMenu, "Exit", 110);
+    addMenuItem(fileMenu, liberationSans, "Exit", "Ctrl+Q", fileShortcutColumn, 110);
+
+    static const char *const editLabels[] = {
+        "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Find...", "Replace..."};
+    int editShortcutColumn =
+        maxMenuLabelWidth(liberationSans, editLabels, 8) + 20;
 
     Control *editMenu = g_sdk->CreateMenu("Edit", mainMenu);
-    g_sdk->AddControlItem(editMenu, "Undo", 201);
-    g_sdk->AddControlItem(editMenu, "Redo", 202);
+    addMenuItem(editMenu, liberationSans, "Undo", "Ctrl+Z", editShortcutColumn, 201);
+    addMenuItem(editMenu, liberationSans, "Redo", "Ctrl+Y", editShortcutColumn, 202);
     g_sdk->AddMenuSeparator(editMenu);
-    g_sdk->AddControlItem(editMenu, "Cut", 203);
-    g_sdk->AddControlItem(editMenu, "Copy", 204);
-    g_sdk->AddControlItem(editMenu, "Paste", 205);
+    addMenuItem(editMenu, liberationSans, "Cut", "Ctrl+X", editShortcutColumn, 203);
+    addMenuItem(editMenu, liberationSans, "Copy", "Ctrl+C", editShortcutColumn, 204);
+    addMenuItem(editMenu, liberationSans, "Paste", "Ctrl+V", editShortcutColumn, 205);
     g_sdk->AddMenuSeparator(editMenu);
-    g_sdk->AddControlItem(editMenu, "Select All", 206);
+    addMenuItem(editMenu, liberationSans, "Select All", "Ctrl+A",
+                editShortcutColumn, 206);
     g_sdk->AddMenuSeparator(editMenu);
-    g_sdk->AddControlItem(editMenu, "Find...", 207);
-    g_sdk->AddControlItem(editMenu, "Replace...", 208);
+    addMenuItem(editMenu, liberationSans, "Find...", "Ctrl+F", editShortcutColumn, 207);
+    addMenuItem(editMenu, liberationSans, "Replace...", "Ctrl+H",
+                editShortcutColumn, 208);
 
     g_sdk->CreateMenu("Program", mainMenu);
     g_sdk->CreateMenu("Help", mainMenu);
