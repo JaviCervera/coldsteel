@@ -2353,7 +2353,7 @@ extern "C"
     g_sdk->SetScreenFPS(60);
     g_sdk->SetScreenTitle("ColdSteel - <untitled>");
 
-    Font *uiFont = g_sdk->LoadFont((g_bindir + "/editor/tahoma.xml").c_str());
+    Font *uiFont = g_sdk->LoadFont((g_bindir + "/editor/ms_sans_serif.xml").c_str());
     g_fixedsys = g_sdk->LoadFont((g_bindir + "/editor/fixedsys.xml").c_str());
     g_helpFont = g_sdk->LoadFont((g_bindir + "/editor/verdana.xml").c_str());
     g_sdk->SetControlFont(NULL, uiFont);
