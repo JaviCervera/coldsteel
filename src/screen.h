@@ -40,8 +40,11 @@ extern "C"
   /**
    * Opens the display window with the given resolution, color depth, and flags.
    *
-   * @param width The screen width in pixels.
-   * @param height The screen height in pixels.
+   * In windowed mode, width and height are logical pixels and the window is
+   * automatically scaled to the desktop DPI on supported platforms.
+   *
+   * @param width The screen width in logical pixels.
+   * @param height The screen height in logical pixels.
    * @param depth The color depth in bits.
    * @param flags Screen creation flags (SCREEN_*).
    */
@@ -50,8 +53,8 @@ extern "C"
   /**
    * Opens the screen with extended options.
    *
-   * @param width The screen width in pixels.
-   * @param height The screen height in pixels.
+   * @param width The screen width in logical pixels.
+   * @param height The screen height in logical pixels.
    * @param depth The color depth in bits.
    * @param flags Screen creation flags (SCREEN_*).
    * @param samples The MSAA sample count.
@@ -202,6 +205,15 @@ extern "C"
 
 #ifndef SWIG
   int _ScreenFrameMsecs();
+  float _ScreenScale();
+  bool_t _IsScreenScaled();
+  int _ScreenToLogicalX(int x);
+  int _ScreenToLogicalY(int y);
+  int _LogicalToScreenX(int x);
+  int _LogicalToScreenY(int y);
+  ITexture *_FrameRenderTarget();
+  void _SyncScreenFrame();
+  void _ReleaseScreenScale(IrrlichtDevice *device);
 #endif
 
 #ifdef __cplusplus

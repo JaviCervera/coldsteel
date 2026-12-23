@@ -5,6 +5,17 @@
 #include "listener.h"
 #include "screen.h"
 
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+// ColdSteel declares its own Font type, which clashes with Xlib's typedef.
+#define Font X11Font
+#include <X11/Xlib.h>
+#include <X11/Xresource.h>
+#undef Font
+#endif
+
 #include "../lib/irrlicht190_ogles/include/IGUIFileOpenDialog.h"
 
 class EventReceiver : public IEventReceiver
@@ -118,6 +129,19 @@ class EventReceiver : public IEventReceiver
       default:
         break;
       }
+      if (_IsScreenScaled())
+      {
+        SEvent scaledEvent = event;
+        scaledEvent.MouseInput.X = _ScreenToLogicalX(event.MouseInput.X);
+        scaledEvent.MouseInput.Y = _ScreenToLogicalY(event.MouseInput.Y);
+        bool_t absorbed = false;
+        IGUIEnvironment *gui = _Device()->getGUIEnvironment();
+        if (gui)
+          absorbed = gui->postEventFromUser(scaledEvent);
+        if (!absorbed && _Device()->getSceneManager())
+          absorbed = _Device()->getSceneManager()->postEventFromUser(scaledEvent);
+        return true;
+      }
       break;
     default:
       break;
@@ -126,11 +150,136 @@ class EventReceiver : public IEventReceiver
   }
 };
 
+static float _uiScale = 1.0f;
+static ITexture *_frameTexture = NULL;
+static ITexture *_screenTexture = NULL;
+static int _logicalWidth = 0;
+static int _logicalHeight = 0;
+static int _physicalWidth = 0;
+static int _physicalHeight = 0;
+
 static EventReceiver _eventReceiver;
 static int _selectedDriver = DRIVER_OPENGL;
 static int _triedDrivers = 0;
 static int _screenFrameMsecs = 0;
 static bool_t _run = true;
+
+static float _GetDesktopScale()
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  Display *display = XOpenDisplay(NULL);
+  if (display)
+  {
+    float scale = 1.0f;
+    char *dpi = XGetDefault(display, "Xft", "dpi");
+    if (dpi)
+    {
+      double value = atof(dpi);
+      if (value > 0.0)
+        scale = (float)(value / 96.0);
+    }
+    XCloseDisplay(display);
+    if (scale < 1.0f)
+      scale = 1.0f;
+    if (scale > 4.0f)
+      scale = 4.0f;
+    return scale;
+  }
+#endif
+  return 1.0f;
+}
+
+static int _ScaleCoordinate(int value, float scale)
+{
+  if (scale <= 1.0f)
+    return value;
+  float scaled = (float)value / scale;
+  int result = (int)scaled;
+  if (scaled < 0.0f && (float)result != scaled)
+    --result;
+  return result;
+}
+
+static int _UnscaleCoordinate(int value, float scale)
+{
+  if (scale <= 1.0f)
+    return value;
+  return (int)((float)value * scale + (value >= 0 ? 0.5f : -0.5f));
+}
+
+static void _ScaleFrameToPhysical()
+{
+  if (!_frameTexture || !_Device())
+    return;
+  IVideoDriver *driver = _Device()->getVideoDriver();
+  if (driver->getDriverType() == EDT_SOFTWARE)
+  {
+    if (!_screenTexture)
+      return;
+    const dimension2du srcSize = _frameTexture->getOriginalSize();
+    const dimension2du dstSize = _screenTexture->getOriginalSize();
+    u16 *src = reinterpret_cast<u16 *>(_frameTexture->lock());
+    u16 *dst = reinterpret_cast<u16 *>(_screenTexture->lock());
+    if (src && dst)
+    {
+      const u32 srcW = (u32)_logicalWidth;
+      const u32 srcH = (u32)_logicalHeight;
+      const u32 srcStride = srcSize.Width;
+      const u32 dstW = dstSize.Width;
+      const u32 dstH = dstSize.Height;
+      if (dstW == srcW * 2 && dstH == srcH * 2)
+      {
+        for (u32 y = 0; y < srcH; ++y)
+        {
+          const u16 *srcRow = src + (size_t)y * srcStride;
+          u16 *dstRow = dst + (size_t)(y * 2) * dstW;
+          for (u32 x = 0; x < srcW; ++x)
+          {
+            u16 value = srcRow[x];
+            dstRow[x * 2] = value;
+            dstRow[x * 2 + 1] = value;
+          }
+          memcpy(dstRow + dstW, dstRow, (size_t)dstW * sizeof(u16));
+        }
+      }
+      else
+      {
+        for (u32 y = 0; y < dstH; ++y)
+        {
+          u32 sy = (u32)(((irr::u64)(2 * y + 1) * srcH) / (2 * (irr::u64)dstH));
+          if (sy >= srcH)
+            sy = srcH - 1;
+          const u16 *srcRow = src + (size_t)sy * srcStride;
+          u16 *dstRow = dst + (size_t)y * dstW;
+          for (u32 x = 0; x < dstW; ++x)
+          {
+            u32 sx = (u32)(((irr::u64)(2 * x + 1) * srcW) / (2 * (irr::u64)dstW));
+            if (sx >= srcW)
+              sx = srcW - 1;
+            dstRow[x] = srcRow[sx];
+          }
+        }
+      }
+    }
+    driver->draw2DImage(_screenTexture, position2di(0, 0),
+                        recti(0, 0, (s32)dstSize.Width, (s32)dstSize.Height),
+                        NULL, SColor(255, 255, 255, 255), false);
+    return;
+  }
+  SMaterial &material = driver->getMaterial2D();
+  const bool oldBilinear = material.TextureLayer[0].BilinearFilter;
+  const bool oldTrilinear = material.TextureLayer[0].TrilinearFilter;
+  material.TextureLayer[0].BilinearFilter = false;
+  material.TextureLayer[0].TrilinearFilter = false;
+  driver->enableMaterial2D(true);
+  driver->draw2DImage(_frameTexture,
+                      recti(0, 0, _physicalWidth, _physicalHeight),
+                      recti(0, 0, _logicalWidth, _logicalHeight),
+                      NULL, NULL, false);
+  driver->enableMaterial2D(false);
+  material.TextureLayer[0].BilinearFilter = oldBilinear;
+  material.TextureLayer[0].TrilinearFilter = oldTrilinear;
+}
 
 static E_DRIVER_TYPE irrlichtDriver(int driver)
 {
@@ -217,8 +366,11 @@ extern "C"
     params.Stencilbuffer = true;
     params.Vsync = (flags & SCREEN_VSYNC) == SCREEN_VSYNC;
     params.WindowId = win;
-    params.WindowSize.Width = width;
-    params.WindowSize.Height = height;
+    float scale = 1.0f;
+    if (!params.Fullscreen && win == NULL)
+      scale = _GetDesktopScale();
+    params.WindowSize.Width = scale > 1.0f ? (u32)(width * scale + 0.5f) : (u32)width;
+    params.WindowSize.Height = scale > 1.0f ? (u32)(height * scale + 0.5f) : (u32)height;
 
     // Init device
     IrrlichtDevice *device = createDeviceEx(params);
@@ -242,6 +394,17 @@ extern "C"
       skin->drop();
 
       _Device()->getVideoDriver()->beginScene(false, false);
+      if (scale > 1.0f)
+      {
+        _uiScale = scale;
+        _logicalWidth = width > 0 ? width : 1;
+        _logicalHeight = height > 0 ? height : 1;
+        _physicalWidth = 0;
+        _physicalHeight = 0;
+        _SyncScreenFrame();
+        if (_frameTexture)
+          _Device()->getVideoDriver()->setRenderTarget(_frameTexture, false, false, SColor(0, 0, 0, 0));
+      }
       _run = true;
     }
     else
@@ -268,14 +431,33 @@ extern "C"
 
   EXPORT void CALL ClearScreen(int color)
   {
-    _Device()->getVideoDriver()->setRenderTarget(NULL, true, false, _Color(color));
+    if (_IsScreenScaled())
+    {
+      _SyncScreenFrame();
+      _Device()->getVideoDriver()->setRenderTarget(_frameTexture, true, false, _Color(color));
+    }
+    else
+      _Device()->getVideoDriver()->setRenderTarget(NULL, true, false, _Color(color));
   }
 
   EXPORT void CALL RefreshScreen()
   {
-    _Device()->getVideoDriver()->endScene();
+    IVideoDriver *driver = _Device()->getVideoDriver();
+    if (_IsScreenScaled())
+    {
+      _SyncScreenFrame();
+      driver->setRenderTarget((ITexture *)NULL, false, false, SColor(0, 0, 0, 0));
+      _ScaleFrameToPhysical();
+    }
+    driver->endScene();
     _run = _Run();
-    _Device()->getVideoDriver()->beginScene(false, false);
+    driver->beginScene(false, false);
+    if (_IsScreenScaled())
+    {
+      _SyncScreenFrame();
+      if (_frameTexture)
+        driver->setRenderTarget(_frameTexture, false, false, SColor(0, 0, 0, 0));
+    }
   }
 
   EXPORT void CALL SetScreenTitle(const char *caption)
@@ -300,11 +482,21 @@ extern "C"
 
   EXPORT int CALL ScreenWidth()
   {
+    if (_IsScreenScaled())
+    {
+      _SyncScreenFrame();
+      return _logicalWidth;
+    }
     return _Device()->getVideoDriver()->getScreenSize().Width;
   }
 
   EXPORT int CALL ScreenHeight()
   {
+    if (_IsScreenScaled())
+    {
+      _SyncScreenFrame();
+      return _logicalHeight;
+    }
     return _Device()->getVideoDriver()->getScreenSize().Height;
   }
 
@@ -373,6 +565,109 @@ extern "C"
   int _ScreenFrameMsecs()
   {
     return _screenFrameMsecs;
+  }
+
+  float _ScreenScale()
+  {
+    return _uiScale;
+  }
+
+  bool_t _IsScreenScaled()
+  {
+    return _uiScale > 1.0f && _frameTexture != NULL;
+  }
+
+  int _ScreenToLogicalX(int x)
+  {
+    return _ScaleCoordinate(x, _uiScale);
+  }
+
+  int _ScreenToLogicalY(int y)
+  {
+    return _ScaleCoordinate(y, _uiScale);
+  }
+
+  int _LogicalToScreenX(int x)
+  {
+    return _UnscaleCoordinate(x, _uiScale);
+  }
+
+  int _LogicalToScreenY(int y)
+  {
+    return _UnscaleCoordinate(y, _uiScale);
+  }
+
+  ITexture *_FrameRenderTarget()
+  {
+    return _frameTexture;
+  }
+
+  void _SyncScreenFrame()
+  {
+    if (_uiScale <= 1.0f)
+      return;
+    IrrlichtDevice *device = _Device();
+    if (!device)
+      return;
+    IVideoDriver *driver = device->getVideoDriver();
+    if (!driver)
+      return;
+    const dimension2du screen = driver->getScreenSize();
+    int logicalW = (int)((float)screen.Width / _uiScale + 0.5f);
+    int logicalH = (int)((float)screen.Height / _uiScale + 0.5f);
+    if (logicalW < 1)
+      logicalW = 1;
+    if (logicalH < 1)
+      logicalH = 1;
+    const bool needsScreenTexture = driver->getDriverType() == EDT_SOFTWARE;
+    if (_frameTexture && (!needsScreenTexture || _screenTexture) &&
+        _physicalWidth == (int)screen.Width && _physicalHeight == (int)screen.Height &&
+        _logicalWidth == logicalW && _logicalHeight == logicalH)
+      return;
+    driver->setRenderTarget((ITexture *)NULL, false, false, SColor(0, 0, 0, 0));
+    if (_frameTexture)
+    {
+      driver->removeTexture(_frameTexture);
+      _frameTexture = NULL;
+    }
+    if (_screenTexture)
+    {
+      driver->removeTexture(_screenTexture);
+      _screenTexture = NULL;
+    }
+    dimension2du frameSize((u32)logicalW, (u32)logicalH);
+    if (needsScreenTexture)
+      frameSize = frameSize.getOptimalSize();
+    _frameTexture = driver->addRenderTargetTexture(frameSize, "", ECF_A8R8G8B8);
+    if (needsScreenTexture)
+      _screenTexture = driver->addRenderTargetTexture(
+          dimension2du(screen.Width, screen.Height), "", ECF_A8R8G8B8);
+    _logicalWidth = logicalW;
+    _logicalHeight = logicalH;
+    _physicalWidth = (int)screen.Width;
+    _physicalHeight = (int)screen.Height;
+    IGUIEnvironment *gui = device->getGUIEnvironment();
+    if (gui && gui->getRootGUIElement())
+      gui->getRootGUIElement()->setRelativePosition(recti(0, 0, logicalW, logicalH));
+  }
+
+  void _ReleaseScreenScale(IrrlichtDevice *device)
+  {
+    IVideoDriver *driver = (device && device->getVideoDriver()) ? device->getVideoDriver() : NULL;
+    if (driver)
+    {
+      if (_frameTexture)
+        driver->removeTexture(_frameTexture);
+      if (_screenTexture)
+        driver->removeTexture(_screenTexture);
+    }
+    _frameTexture = NULL;
+    _screenTexture = NULL;
+    _uiScale = 1.0f;
+    _logicalWidth = 0;
+    _logicalHeight = 0;
+    _physicalWidth = 0;
+    _physicalHeight = 0;
   }
 
 } // extern "C"

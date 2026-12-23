@@ -1,6 +1,7 @@
 #include "color.h"
 #include "core.h"
 #include "gui.h"
+#include "screen.h"
 
 #include "../lib/irrlicht190_ogles/source/Irrlicht/CGUIEditBox.h"
 #include "../lib/irrlicht190_ogles/include/IGUIFileOpenDialog.h"
@@ -157,21 +158,25 @@ extern "C"
 
   EXPORT int CALL ControlType(IGUIElement *control)
   {
-    map<EGUI_ELEMENT_TYPE, int> types;
-    types.set(EGUIET_BUTTON, CONTROL_BUTTON);
-    types.set(EGUIET_CHECK_BOX, CONTROL_CHECKBOX);
-    types.set(EGUIET_COMBO_BOX, CONTROL_COMBOBOX);
-    types.set(EGUIET_EDIT_BOX, CONTROL_EDITBOX);
-    types.set(EGUIET_IMAGE, CONTROL_IMAGE);
-    types.set(EGUIET_LIST_BOX, CONTROL_LISTBOX);
-    types.set(EGUIET_CONTEXT_MENU, CONTROL_MENU);
-    types.set(EGUIET_MENU, CONTROL_MENU);
-    types.set(EGUIET_SCROLL_BAR, CONTROL_SCROLLBAR);
-    types.set(EGUIET_TAB_CONTROL, CONTROL_TABBAR);
-    types.set(EGUIET_STATIC_TEXT, CONTROL_TEXT);
-    types.set(EGUIET_TOOL_BAR, CONTROL_TOOLBAR);
-    types.set(EGUIET_WINDOW, CONTROL_WINDOW);
-    return types[control->getType()];
+    if (!control)
+      return 0;
+    switch (control->getType())
+    {
+    case EGUIET_BUTTON: return CONTROL_BUTTON;
+    case EGUIET_CHECK_BOX: return CONTROL_CHECKBOX;
+    case EGUIET_COMBO_BOX: return CONTROL_COMBOBOX;
+    case EGUIET_EDIT_BOX: return CONTROL_EDITBOX;
+    case EGUIET_IMAGE: return CONTROL_IMAGE;
+    case EGUIET_LIST_BOX: return CONTROL_LISTBOX;
+    case EGUIET_CONTEXT_MENU: return CONTROL_MENU;
+    case EGUIET_MENU: return CONTROL_MENU;
+    case EGUIET_SCROLL_BAR: return CONTROL_SCROLLBAR;
+    case EGUIET_TAB_CONTROL: return CONTROL_TABBAR;
+    case EGUIET_STATIC_TEXT: return CONTROL_TEXT;
+    case EGUIET_TOOL_BAR: return CONTROL_TOOLBAR;
+    case EGUIET_WINDOW: return CONTROL_WINDOW;
+    default: return 0;
+    }
   }
 
   EXPORT void CALL SetControlEnabled(IGUIElement *control, bool_t enabled)
@@ -656,7 +661,14 @@ extern "C"
 
   EXPORT void CALL DrawGUI()
   {
-    _asGUI()->drawAll();
+    if (_IsScreenScaled())
+    {
+      _SyncScreenFrame();
+      _Device()->getVideoDriver()->setRenderTarget(_FrameRenderTarget(), false, false, SColor(0, 0, 0, 0));
+      _asGUI()->drawAll(false);
+    }
+    else
+      _asGUI()->drawAll();
   }
 
   EXPORT bool_t CALL PrepareNextGUIEvent()

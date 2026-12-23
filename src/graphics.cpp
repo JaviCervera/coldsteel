@@ -2,12 +2,15 @@
 #include "core.h"
 #include "graphics.h"
 #include "math.h"
+#include "screen.h"
 
 extern "C"
 {
 
   EXPORT void CALL SetRenderTarget(ITexture *tex, bool_t clear, bool_t clearDepth, int color)
   {
+    if (!tex && _IsScreenScaled())
+      tex = _FrameRenderTarget();
     _Device()->getVideoDriver()->setRenderTarget(tex, clear, clearDepth, _Color(color));
   }
 

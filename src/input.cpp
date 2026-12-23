@@ -1,6 +1,7 @@
 #include "core.h"
 #include "input.h"
 #include "math.h"
+#include "screen.h"
 
 extern "C"
 {
@@ -32,17 +33,17 @@ extern "C"
 
   EXPORT void CALL SetCursorPosition(int x, int y)
   {
-    _Device()->getCursorControl()->setPosition(x, y);
+    _Device()->getCursorControl()->setPosition(_LogicalToScreenX(x), _LogicalToScreenY(y));
   }
 
   EXPORT int CALL CursorX()
   {
-    return _Device()->getCursorControl()->getPosition().X;
+    return _ScreenToLogicalX(_Device()->getCursorControl()->getPosition().X);
   }
 
   EXPORT int CALL CursorY()
   {
-    return _Device()->getCursorControl()->getPosition().Y;
+    return _ScreenToLogicalY(_Device()->getCursorControl()->getPosition().Y);
   }
 
   EXPORT int CALL CursorZ()

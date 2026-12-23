@@ -102,6 +102,7 @@ extern "C"
     io::path savedDir = "";
     if (_device)
     {
+      _ReleaseScreenScale(_device);
       savedDir = _device->getFileSystem()->getWorkingDirectory();
       _device->closeDevice();
       _device->run();

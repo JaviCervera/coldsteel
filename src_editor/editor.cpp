@@ -650,7 +650,7 @@ extern "C"
         }
       }
 
-      if (!fileDialogOpen && dialogState == 0)
+      if (!fileDialogOpen && dialogState == 0 && !g_sdk->ButtonDown(BUTTON_LEFT))
       {
         Control *focused = g_sdk->FocusedControl();
         if (focused)

@@ -112,7 +112,8 @@ extern "C"
       camera->setTarget(dest);
 
       // Set render target
-      _Device()->getVideoDriver()->setRenderTarget(data->renderTarget, false, false);
+      ITexture *target = data->renderTarget ? data->renderTarget : _FrameRenderTarget();
+      _Device()->getVideoDriver()->setRenderTarget(target, false, false);
 
       // Set viewport and projection (must be after setRenderTarget, which resets the viewport on some drivers)
       const recti viewport = SetCameraViewportAndProjection(camera);
@@ -120,7 +121,7 @@ extern "C"
       if (data->clearFlags & 1)
         _Device()->getVideoDriver()->draw2DRectangle(
           _Color(data->clearColor),
-          recti(position2di(0, 0), _Device()->getVideoDriver()->getScreenSize()));
+          recti(position2di(0, 0), dimension2du((u32)ScreenWidth(), (u32)ScreenHeight())));
       if (data->clearFlags & 2)
         _Device()->getVideoDriver()->clearZBuffer();
 
@@ -158,15 +159,15 @@ extern "C"
 #endif
     }
     _Device()->getVideoDriver()->setViewPort(prev_viewport);
-    _Device()->getVideoDriver()->setRenderTarget(NULL, false, false);
+    _Device()->getVideoDriver()->setRenderTarget(_FrameRenderTarget(), false, false);
   }
 
   EXPORT void CALL WorldToScreen(ICameraSceneNode *camera, float x, float y, float z)
   {
     const recti viewport = SetCameraViewportAndProjection(camera);
     const vector2df ratio(
-      viewport.getWidth() * 1.0f / _Device()->getVideoDriver()->getScreenSize().Width,
-      viewport.getHeight() * 1.0f / _Device()->getVideoDriver()->getScreenSize().Height);
+      viewport.getWidth() * 1.0f / ScreenWidth(),
+      viewport.getHeight() * 1.0f / ScreenHeight());
     const vector2di coords = _Device()->getSceneManager()->getSceneCollisionManager()->getScreenCoordinatesFrom3DPosition(vector3df(x, y, z), camera);
     _SetPoint(
       viewport.UpperLeftCorner.X + coords.X * ratio.X,
@@ -177,10 +178,11 @@ extern "C"
   EXPORT void CALL ScreenToWorld(ICameraSceneNode *camera, int x, int y, float depth)
   {
     const recti viewport = SetCameraViewportAndProjection(camera);
-    const dimension2du half_screen = _Device()->getVideoDriver()->getScreenSize() / 2;
+    const dimension2du screen((u32)ScreenWidth(), (u32)ScreenHeight());
+    const dimension2du half_screen = screen / 2;
     const vector2df ratio(
-      _Device()->getVideoDriver()->getScreenSize().Width * 1.0f / viewport.getWidth(),
-      _Device()->getVideoDriver()->getScreenSize().Height * 1.0f / viewport.getHeight());
+      screen.Width * 1.0f / viewport.getWidth(),
+      screen.Height * 1.0f / viewport.getHeight());
     const vector2di diff(x - half_screen.Width, y - half_screen.Height);
     const vector2di pos(int(half_screen.Width + diff.X * ratio.X), int(half_screen.Height + diff.Y * ratio.Y));
     const line3df line = _Device()->getSceneManager()->getSceneCollisionManager()->getRayFromScreenCoordinates(pos, camera);
