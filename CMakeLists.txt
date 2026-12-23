@@ -76,7 +76,8 @@ if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 		src_editor/file_utils.cpp
 		src_editor/lua_highlighter.cpp
 		src_editor/text_document.cpp
-		src_editor/text_editor.cpp)
+		src_editor/text_editor.cpp
+		src_editor/text_search.cpp)
 	add_test(NAME editor_tests COMMAND editor_tests)
 endif()
 

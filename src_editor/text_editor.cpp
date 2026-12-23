@@ -1,4 +1,5 @@
 #include "text_editor.h"
+#include "text_search.h"
 
 #include <cstring>
 
@@ -426,6 +427,38 @@ void TextEditor::deleteSelection()
   TextPosition start = selectionStart();
   irr::core::stringc oldText = selectedText();
   applyEdit(COMMAND_OTHER, start, oldText, irr::core::stringc(), false);
+}
+
+int TextEditor::replaceAll(const irr::core::stringc &needle,
+                           const irr::core::stringc &replacement,
+                           bool caseSensitive)
+{
+  irr::core::array<TextMatch> matches;
+  collectMatches(m_document, needle, caseSensitive, matches);
+  if (matches.size() == 0)
+    return 0;
+
+  irr::core::stringc normalizedReplacement =
+      normalizeText(replacement.c_str(), (int)replacement.size());
+  TextPosition rangeStart = matches[0].start;
+  TextPosition rangeEnd = matches[matches.size() - 1].end;
+  irr::core::stringc oldText = m_document.textInRange(rangeStart, rangeEnd);
+  irr::core::stringc newText;
+  TextPosition cursor = rangeStart;
+  for (irr::u32 i = 0; i < matches.size(); ++i)
+  {
+    const TextMatch &match = matches[i];
+    if (cursor != match.start)
+      newText.append(m_document.textInRange(cursor, match.start));
+    newText.append(normalizedReplacement);
+    cursor = match.end;
+  }
+  if (cursor != rangeEnd)
+    newText.append(m_document.textInRange(cursor, rangeEnd));
+
+  if (oldText != newText)
+    applyEdit(COMMAND_OTHER, rangeStart, oldText, newText, false);
+  return (int)matches.size();
 }
 
 bool TextEditor::canUndo() const

@@ -11,6 +11,7 @@
 #include "../src/gui.h"
 #include "../src/input.h"
 #include "file_utils.h"
+#include "text_search.h"
 #include "text_view.h"
 #undef EXPORT
 #undef CALL
@@ -33,6 +34,7 @@ static Texture *g_surface = NULL;
 static int g_surfaceWidth = 0;
 static int g_surfaceHeight = 0;
 static const int STATUS_BAR_HEIGHT = 20;
+static const int FIND_BAR_HEIGHT = 50;
 
 enum PendingAction
 {
@@ -159,9 +161,14 @@ public:
         m_tabs(), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
         m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
         m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false),
-        m_statusMessage("Ready"), m_shownStatusMessage(), m_shownStatusCursor()
+        m_statusMessage("Ready"), m_shownStatusMessage(), m_shownStatusCursor(),
+        m_findBar(NULL), m_findLabel(NULL), m_findEdit(NULL), m_replaceLabel(NULL),
+        m_replaceEdit(NULL), m_findPrevButton(NULL), m_findNextButton(NULL),
+        m_replaceButton(NULL), m_replaceAllButton(NULL), m_caseCheck(NULL),
+        m_findCloseButton(NULL), m_findBarOpen(false)
   {
     addTab(NULL, NULL);
+    createFindBar();
   }
 
   ~EditorApp()
@@ -182,7 +189,36 @@ public:
         if (g_sdk->KeyHit(KEY_RETURN) && m_fileEdit && g_sdk->FocusedControl() == m_fileEdit)
           handleFileDialogOkTyped();
       }
-      if (g_sdk->KeyHit(KEY_ESC))
+      if (m_dialogKind == DIALOG_NONE)
+      {
+        bool control = g_sdk->KeyDown(KEY_CONTROL) || g_sdk->KeyDown(KEY_LCONTROL) ||
+                       g_sdk->KeyDown(KEY_RCONTROL);
+        if (control && g_sdk->KeyHit(KEY_F))
+          openFindBar(false);
+        else if (control && g_sdk->KeyHit(KEY_H))
+          openFindBar(true);
+        else if (g_sdk->KeyHit(KEY_F3))
+        {
+          if (!m_findBarOpen)
+            openFindBar(false);
+          if (m_findBarOpen)
+          {
+            bool shift = g_sdk->KeyDown(KEY_SHIFT) || g_sdk->KeyDown(KEY_LSHIFT) ||
+                         g_sdk->KeyDown(KEY_RSHIFT);
+            if (shift)
+              doFindPrevious();
+            else
+              doFindNext();
+            focusFindControl(m_findEdit);
+          }
+        }
+      }
+      if (m_findBarOpen && m_dialogKind == DIALOG_NONE)
+      {
+        if (g_sdk->KeyHit(KEY_ESC))
+          closeFindBar();
+      }
+      else if (g_sdk->KeyHit(KEY_ESC))
       {
         // Message boxes handle Escape themselves in the GUI layer. File dialogs do not.
         if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS)
@@ -215,6 +251,18 @@ private:
   irr::core::stringc m_statusMessage;
   irr::core::stringc m_shownStatusMessage;
   irr::core::stringc m_shownStatusCursor;
+  Control *m_findBar;
+  Control *m_findLabel;
+  Control *m_findEdit;
+  Control *m_replaceLabel;
+  Control *m_replaceEdit;
+  Control *m_findPrevButton;
+  Control *m_findNextButton;
+  Control *m_replaceButton;
+  Control *m_replaceAllButton;
+  Control *m_caseCheck;
+  Control *m_findCloseButton;
+  bool m_findBarOpen;
 
   EditorTab *tabAt(int idx) const
   {
@@ -371,12 +419,379 @@ private:
         g_sdk->SetControlText(m_statusText, m_statusMessage.c_str());
     }
     layoutStatusBar();
+    if (m_findBarOpen)
+      layoutFindBar();
+  }
+
+  irr::core::stringc controlText(Control *control) const
+  {
+    if (!control)
+      return irr::core::stringc();
+    const char *text = g_sdk->ControlText(control);
+    return text ? irr::core::stringc(text) : irr::core::stringc();
+  }
+
+  void setFindBarVisible(bool visible)
+  {
+    Control *controls[] = {m_findBar, m_findLabel, m_findEdit, m_replaceLabel, m_replaceEdit,
+                           m_findPrevButton, m_findNextButton, m_replaceButton,
+                           m_replaceAllButton, m_caseCheck, m_findCloseButton};
+    const int count = (int)(sizeof(controls) / sizeof(controls[0]));
+    for (int i = 0; i < count; ++i)
+    {
+      if (controls[i])
+        g_sdk->SetControlVisible(controls[i], visible);
+    }
+  }
+
+  void createFindBar()
+  {
+    m_findBar = g_sdk->CreateText(0, 0, 10, 10, "", false, NULL);
+    g_sdk->SetControlBackgroundColor(m_findBar, g_sdk->RGB(34, 34, 34));
+    m_findLabel = g_sdk->CreateText(0, 0, 10, 10, "Find:", false, NULL);
+    g_sdk->SetControlColor(m_findLabel, g_sdk->RGB(210, 210, 210));
+    m_findEdit = g_sdk->CreateEditBox(0, 0, 10, 10, EDITBOX_SIMPLE, NULL);
+    m_replaceLabel = g_sdk->CreateText(0, 0, 10, 10, "Replace:", false, NULL);
+    g_sdk->SetControlColor(m_replaceLabel, g_sdk->RGB(210, 210, 210));
+    m_replaceEdit = g_sdk->CreateEditBox(0, 0, 10, 10, EDITBOX_SIMPLE, NULL);
+    m_findPrevButton = g_sdk->CreateButton(0, 0, 10, 10, "Prev", NULL);
+    m_findNextButton = g_sdk->CreateButton(0, 0, 10, 10, "Next", NULL);
+    m_replaceButton = g_sdk->CreateButton(0, 0, 10, 10, "Replace", NULL);
+    m_replaceAllButton = g_sdk->CreateButton(0, 0, 10, 10, "Replace All", NULL);
+    m_caseCheck = g_sdk->CreateCheckBox(0, 0, 10, 10, "Case", NULL);
+    m_findCloseButton = g_sdk->CreateButton(0, 0, 10, 10, "Close", NULL);
+    setFindBarVisible(false);
+  }
+
+  void layoutFindBar()
+  {
+    if (!m_findBar)
+      return;
+    int w = g_sdk->ScreenWidth();
+    int h = g_sdk->ScreenHeight();
+    int top = h - STATUS_BAR_HEIGHT - FIND_BAR_HEIGHT;
+    if (top < 0)
+      top = 0;
+    g_sdk->SetControlShape(m_findBar, 0, top, w, FIND_BAR_HEIGHT);
+    int row1 = top + 4;
+    int row2 = top + 28;
+    int rowHeight = 20;
+    int margin = 8;
+    int labelWidth = 58;
+    int editX = margin + labelWidth + 4;
+    int gap = 6;
+    int prevWidth = 42;
+    int nextWidth = 42;
+    int closeWidth = 48;
+    int caseWidth = 52;
+    int replaceWidth = 58;
+    int replaceAllWidth = 82;
+    if (m_statusFont)
+    {
+      prevWidth = g_sdk->TextWidth(m_statusFont, "Prev") + 16;
+      if (prevWidth < 42)
+        prevWidth = 42;
+      nextWidth = g_sdk->TextWidth(m_statusFont, "Next") + 16;
+      if (nextWidth < 42)
+        nextWidth = 42;
+      closeWidth = g_sdk->TextWidth(m_statusFont, "Close") + 16;
+      if (closeWidth < 48)
+        closeWidth = 48;
+      caseWidth = g_sdk->TextWidth(m_statusFont, "Case") + 28;
+      if (caseWidth < 52)
+        caseWidth = 52;
+      replaceWidth = g_sdk->TextWidth(m_statusFont, "Replace") + 16;
+      if (replaceWidth < 58)
+        replaceWidth = 58;
+      replaceAllWidth = g_sdk->TextWidth(m_statusFont, "Replace All") + 16;
+      if (replaceAllWidth < 82)
+        replaceAllWidth = 82;
+    }
+    int closeX = w - margin - closeWidth;
+    int caseX = closeX - gap - caseWidth;
+    int nextX = caseX - gap - nextWidth;
+    int prevX = nextX - gap - prevWidth;
+    int editWidth = prevX - gap - editX;
+    if (editWidth < 80)
+      editWidth = 80;
+    g_sdk->SetControlShape(m_findLabel, margin, row1 + 1, labelWidth, rowHeight);
+    g_sdk->SetControlShape(m_findEdit, editX, row1, editWidth, rowHeight);
+    g_sdk->SetControlShape(m_findPrevButton, prevX, row1, prevWidth, rowHeight);
+    g_sdk->SetControlShape(m_findNextButton, nextX, row1, nextWidth, rowHeight);
+    g_sdk->SetControlShape(m_caseCheck, caseX, row1, caseWidth, rowHeight);
+    g_sdk->SetControlShape(m_findCloseButton, closeX, row1, closeWidth, rowHeight);
+    g_sdk->SetControlShape(m_replaceLabel, margin, row2 + 1, labelWidth, rowHeight);
+    g_sdk->SetControlShape(m_replaceEdit, editX, row2, editWidth, rowHeight);
+    int replaceX = editX + editWidth + gap;
+    g_sdk->SetControlShape(m_replaceButton, replaceX, row2, replaceWidth, rowHeight);
+    g_sdk->SetControlShape(m_replaceAllButton, replaceX + replaceWidth + gap, row2,
+                           replaceAllWidth, rowHeight);
+  }
+
+  void focusFindControl(Control *control)
+  {
+    if (!control)
+      return;
+    if (g_sdk->FocusedControl() != control)
+      g_sdk->SetFocusedControl(control);
+    const char *text = g_sdk->ControlText(control);
+    int length = text ? (int)strlen(text) : 0;
+    g_sdk->SetEditBoxCursorPos(control, length);
+  }
+
+  bool caseSensitiveEnabled() const
+  {
+    return m_caseCheck && g_sdk->ControlChecked(m_caseCheck) != 0;
+  }
+
+  void openFindBar(bool replaceMode)
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    EditorTab *state = activeTab();
+    if (state && state->text.hasSelection())
+    {
+      irr::core::stringc selected = state->text.selectedText();
+      bool singleLine = selected.size() > 0;
+      for (irr::u32 i = 0; i < selected.size(); ++i)
+      {
+        if (selected[i] == '\n' || selected[i] == '\r')
+        {
+          singleLine = false;
+          break;
+        }
+      }
+      if (singleLine)
+      {
+        g_sdk->SetControlText(m_findEdit, selected.c_str());
+        g_sdk->SetEditBoxCursorPos(m_findEdit, (int)selected.size());
+      }
+    }
+    if (!m_findBarOpen)
+    {
+      m_findBarOpen = true;
+      setFindBarVisible(true);
+    }
+    layoutFindBar();
+    irr::core::stringc query = controlText(m_findEdit);
+    bool focusReplace = replaceMode && query.size() > 0;
+    focusFindControl(focusReplace ? m_replaceEdit : m_findEdit);
+    m_suppressEditorInput = true;
+  }
+
+  void closeFindBar()
+  {
+    if (!m_findBarOpen)
+      return;
+    m_findBarOpen = false;
+    setFindBarVisible(false);
+    g_sdk->SetFocusedControl(NULL);
+    m_suppressEditorInput = true;
+  }
+
+  void updateAfterSearch(EditorTab *state)
+  {
+    state->view.ensureCursorVisible();
+    state->view.invalidate();
+  }
+
+  void doFindNext()
+  {
+    EditorTab *state = activeTab();
+    if (!state)
+      return;
+    irr::core::stringc query = controlText(m_findEdit);
+    if (query.size() == 0)
+    {
+      setStatus("Find text is empty");
+      return;
+    }
+    editor::TextPosition from =
+        state->text.hasSelection() ? state->text.selectionEnd() : state->text.cursor();
+    editor::TextMatch match;
+    if (!editor::findNextMatch(state->text.document(), from, query,
+                               caseSensitiveEnabled(), match))
+    {
+      setStatus(irr::core::stringc("Not found: ") + query);
+      return;
+    }
+    state->text.setSelection(match.start, match.end);
+    updateAfterSearch(state);
+    setStatus(irr::core::stringc("Found: ") + query);
+  }
+
+  void doFindPrevious()
+  {
+    EditorTab *state = activeTab();
+    if (!state)
+      return;
+    irr::core::stringc query = controlText(m_findEdit);
+    if (query.size() == 0)
+    {
+      setStatus("Find text is empty");
+      return;
+    }
+    editor::TextPosition from =
+        state->text.hasSelection() ? state->text.selectionStart() : state->text.cursor();
+    editor::TextMatch match;
+    if (!editor::findPreviousMatch(state->text.document(), from, query,
+                                   caseSensitiveEnabled(), match))
+    {
+      setStatus(irr::core::stringc("Not found: ") + query);
+      return;
+    }
+    state->text.setSelection(match.start, match.end);
+    updateAfterSearch(state);
+    setStatus(irr::core::stringc("Found: ") + query);
+  }
+
+  void doReplaceOne()
+  {
+    EditorTab *state = activeTab();
+    if (!state)
+      return;
+    irr::core::stringc query = controlText(m_findEdit);
+    irr::core::stringc replacement = controlText(m_replaceEdit);
+    if (query.size() == 0)
+    {
+      setStatus("Find text is empty");
+      return;
+    }
+    bool caseSensitive = caseSensitiveEnabled();
+    editor::TextMatch match;
+    bool hasCurrentMatch = false;
+    if (state->text.hasSelection())
+    {
+      editor::TextPosition selectionStart = state->text.selectionStart();
+      editor::TextPosition selectionEnd = state->text.selectionEnd();
+      if (editor::findNextMatch(state->text.document(), selectionStart, query,
+                                caseSensitive, match) &&
+          match.start == selectionStart && match.end == selectionEnd)
+        hasCurrentMatch = true;
+    }
+    if (!hasCurrentMatch)
+    {
+      editor::TextPosition from =
+          state->text.hasSelection() ? state->text.selectionEnd() : state->text.cursor();
+      if (!editor::findNextMatch(state->text.document(), from, query, caseSensitive, match))
+      {
+        setStatus(irr::core::stringc("Not found: ") + query);
+        return;
+      }
+      state->text.setSelection(match.start, match.end);
+    }
+    if (replacement.size() == 0)
+      state->text.deleteSelection();
+    else
+      state->text.insertText(replacement.c_str(), (int)replacement.size());
+    updateTabLabel(activeIndex());
+    updateAfterSearch(state);
+    editor::TextPosition nextFrom = state->text.cursor();
+    if (editor::findNextMatch(state->text.document(), nextFrom, query, caseSensitive, match))
+    {
+      state->text.setSelection(match.start, match.end);
+      updateAfterSearch(state);
+    }
+    setStatus("Replaced 1 occurrence");
+  }
+
+  void doReplaceAll()
+  {
+    EditorTab *state = activeTab();
+    if (!state)
+      return;
+    irr::core::stringc query = controlText(m_findEdit);
+    irr::core::stringc replacement = controlText(m_replaceEdit);
+    if (query.size() == 0)
+    {
+      setStatus("Find text is empty");
+      return;
+    }
+    int count = state->text.replaceAll(query, replacement, caseSensitiveEnabled());
+    if (count == 0)
+    {
+      setStatus(irr::core::stringc("Not found: ") + query);
+      return;
+    }
+    updateTabLabel(activeIndex());
+    updateAfterSearch(state);
+    char buffer[128];
+    sprintf(buffer, "Replaced %d occurrence%s", count, count == 1 ? "" : "s");
+    setStatus(buffer);
+  }
+
+  bool handleFindBarAction(Control *control)
+  {
+    if (!m_findBarOpen || !control)
+      return false;
+    if (control == m_findEdit)
+    {
+      doFindNext();
+      focusFindControl(m_findEdit);
+      return true;
+    }
+    if (control == m_replaceEdit)
+    {
+      doReplaceOne();
+      focusFindControl(m_replaceEdit);
+      return true;
+    }
+    if (control == m_findNextButton)
+    {
+      doFindNext();
+      focusFindControl(m_findEdit);
+      return true;
+    }
+    if (control == m_findPrevButton)
+    {
+      doFindPrevious();
+      focusFindControl(m_findEdit);
+      return true;
+    }
+    if (control == m_replaceButton)
+    {
+      doReplaceOne();
+      focusFindControl(m_replaceEdit);
+      return true;
+    }
+    if (control == m_replaceAllButton)
+    {
+      doReplaceAll();
+      focusFindControl(m_replaceEdit);
+      return true;
+    }
+    if (control == m_caseCheck)
+    {
+      focusFindControl(m_findEdit);
+      return true;
+    }
+    if (control == m_findCloseButton)
+    {
+      closeFindBar();
+      return true;
+    }
+    return false;
+  }
+
+  void actionFind()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    openFindBar(false);
+  }
+
+  void actionReplace()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    openFindBar(true);
   }
 
   void resizeTabs()
   {
     int w = g_sdk->ScreenWidth();
-    int h = g_sdk->ScreenHeight() - m_headerHeight - STATUS_BAR_HEIGHT;
+    int h = g_sdk->ScreenHeight() - m_headerHeight - STATUS_BAR_HEIGHT -
+            (m_findBarOpen ? FIND_BAR_HEIGHT : 0);
     if (h < 1)
       h = 1;
     g_sdk->SetControlShape(m_tabbar, 0, m_headerHeight, w, h);
@@ -1152,6 +1567,8 @@ private:
     case 204: actionCopy(); break;
     case 205: actionPaste(); break;
     case 206: actionSelectAll(); break;
+    case 207: actionFind(); return;
+    case 208: actionReplace(); return;
     default: break;
     }
     if (m_dialogKind == DIALOG_NONE)
@@ -1190,39 +1607,48 @@ private:
         }
         else if (eventCtrl)
         {
-          int controlType = g_sdk->ControlType(eventCtrl);
-          if (controlType == CONTROL_SCROLLBAR)
+          if (handleFindBarAction(eventCtrl))
           {
-            m_suppressEditorInput = true;
-            for (irr::u32 i = 0; i < m_tabs.size(); ++i)
+            int controlType = g_sdk->ControlType(eventCtrl);
+            if (controlType == CONTROL_EDITBOX)
+              m_suppressEditorInput = true;
+          }
+          else
+          {
+            int controlType = g_sdk->ControlType(eventCtrl);
+            if (controlType == CONTROL_SCROLLBAR)
             {
-              if (m_tabs[i]->view.scrollbarControl() == eventCtrl)
+              m_suppressEditorInput = true;
+              for (irr::u32 i = 0; i < m_tabs.size(); ++i)
               {
-                m_tabs[i]->view.scrollTo(g_sdk->ControlValue(eventCtrl));
-                break;
-              }
-              if (m_tabs[i]->view.horizontalScrollbarControl() == eventCtrl)
-              {
-                m_tabs[i]->view.scrollToColumn(g_sdk->ControlValue(eventCtrl));
-                break;
+                if (m_tabs[i]->view.scrollbarControl() == eventCtrl)
+                {
+                  m_tabs[i]->view.scrollTo(g_sdk->ControlValue(eventCtrl));
+                  break;
+                }
+                if (m_tabs[i]->view.horizontalScrollbarControl() == eventCtrl)
+                {
+                  m_tabs[i]->view.scrollToColumn(g_sdk->ControlValue(eventCtrl));
+                  break;
+                }
               }
             }
-          }
-          else if (controlType == CONTROL_TABBAR)
-          {
-            m_suppressEditorInput = true;
-            focusActiveTab();
-          }
-          else if (controlType == CONTROL_BUTTON)
-          {
-            if (m_fileDialog && g_sdk->ControlParent(eventCtrl) == m_fileDialog)
+            else if (controlType == CONTROL_TABBAR)
             {
-              if (m_dialogKind == DIALOG_SAVE_AS || m_dialogKind == DIALOG_OPEN)
-                handleFileDialogOkTyped();
+              m_suppressEditorInput = true;
+              focusActiveTab();
             }
-            else
+            else if (controlType == CONTROL_BUTTON)
             {
-              handleButton(g_sdk->ControlId(eventCtrl));
+              if (m_fileDialog && g_sdk->ControlParent(eventCtrl) == m_fileDialog)
+              {
+                if (m_dialogKind == DIALOG_SAVE_AS || m_dialogKind == DIALOG_OPEN)
+                  handleFileDialogOkTyped();
+              }
+              else
+              {
+                handleButton(g_sdk->ControlId(eventCtrl));
+              }
             }
           }
         }
@@ -1279,6 +1705,8 @@ private:
         if (type == CONTROL_TABBAR || type == CONTROL_BUTTON || type == CONTROL_TOOLBAR)
           g_sdk->SetFocusedControl(NULL);
       }
+      if (m_findBarOpen && g_sdk->FocusedControl() == NULL)
+        focusFindControl(m_findEdit);
     }
 
     resizeTabs();
@@ -1301,7 +1729,7 @@ private:
       int focusType = focused ? g_sdk->ControlType(focused) : 0;
       bool modalOpen = m_dialogKind != DIALOG_NONE;
       bool guiModalFocus = focusType == CONTROL_MENU || focusType == CONTROL_WINDOW || focusType == CONTROL_EDITBOX;
-      bool editorInput = !modalOpen && !guiModalFocus && !m_suppressEditorInput;
+      bool editorInput = !modalOpen && !guiModalFocus && !m_suppressEditorInput && !m_findBarOpen;
       bool keyboardFocus = editorInput && focusType != CONTROL_SCROLLBAR;
       if (editorInput)
         active->view.handleMouse(now);
@@ -1401,6 +1829,9 @@ extern "C"
     g_sdk->AddControlItem(editMenu, "Paste", 205);
     g_sdk->AddMenuSeparator(editMenu);
     g_sdk->AddControlItem(editMenu, "Select All", 206);
+    g_sdk->AddMenuSeparator(editMenu);
+    g_sdk->AddControlItem(editMenu, "Find...", 207);
+    g_sdk->AddControlItem(editMenu, "Replace...", 208);
 
     g_sdk->CreateMenu("Program", mainMenu);
     g_sdk->CreateMenu("Help", mainMenu);

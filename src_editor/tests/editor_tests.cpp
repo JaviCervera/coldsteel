@@ -2,6 +2,7 @@
 #include "../lua_highlighter.h"
 #include "../text_document.h"
 #include "../text_editor.h"
+#include "../text_search.h"
 
 #include <cstdio>
 #include <cstring>
@@ -848,6 +849,93 @@ static void testLuaHighlighter()
   }
 }
 
+static void checkMatch(const TextMatch &match, int startLine, int startColumn,
+                       int endLine, int endColumn, int sourceLine)
+{
+  ++g_checks;
+  if (match.start.line != startLine || match.start.column != startColumn ||
+      match.end.line != endLine || match.end.column != endColumn)
+  {
+    ++g_failures;
+    printf("FAIL line %d: match expected (%d,%d)-(%d,%d), got (%d,%d)-(%d,%d)\n",
+           sourceLine, startLine, startColumn, endLine, endColumn,
+           match.start.line, match.start.column, match.end.line, match.end.column);
+  }
+}
+
+#define CHECK_MATCH(match, startLine, startColumn, endLine, endColumn) \
+  checkMatch((match), (startLine), (startColumn), (endLine), (endColumn), __LINE__)
+
+static void testTextSearch()
+{
+  TextDocument doc;
+  doc.loadText("foo bar foo\nFOO baz\nfoofoo\n");
+
+  irr::core::array<TextMatch> matches;
+  collectMatches(doc, "foo", false, matches);
+  CHECK(matches.size() == 5);
+  CHECK_MATCH(matches[0], 0, 0, 0, 3);
+  CHECK_MATCH(matches[1], 0, 8, 0, 11);
+  CHECK_MATCH(matches[2], 1, 0, 1, 3);
+  CHECK_MATCH(matches[3], 2, 0, 2, 3);
+  CHECK_MATCH(matches[4], 2, 3, 2, 6);
+
+  collectMatches(doc, "foo", true, matches);
+  CHECK(matches.size() == 4);
+  CHECK_MATCH(matches[2], 2, 0, 2, 3);
+
+  collectMatches(doc, "", false, matches);
+  CHECK(matches.size() == 0);
+
+  TextMatch match;
+  CHECK(findNextMatch(doc, TextPosition(0, 4), "foo", true, match));
+  CHECK_MATCH(match, 0, 8, 0, 11);
+  CHECK(findNextMatch(doc, TextPosition(2, 0), "foo", false, match));
+  CHECK_MATCH(match, 2, 0, 2, 3);
+  CHECK(findNextMatch(doc, TextPosition(2, 6), "foo", true, match));
+  CHECK_MATCH(match, 0, 0, 0, 3);
+  CHECK(!findNextMatch(doc, TextPosition(0, 0), "missing", false, match));
+
+  CHECK(findPreviousMatch(doc, TextPosition(0, 8), "foo", false, match));
+  CHECK_MATCH(match, 0, 0, 0, 3);
+  CHECK(findPreviousMatch(doc, TextPosition(0, 0), "foo", false, match));
+  CHECK_MATCH(match, 2, 3, 2, 6);
+  CHECK(findPreviousMatch(doc, TextPosition(1, 0), "foo", false, match));
+  CHECK_MATCH(match, 0, 8, 0, 11);
+
+  TextEditor ed;
+  ed.loadText("one two one\nONE one");
+  CHECK(ed.replaceAll("one", "1", false) == 4);
+  CHECK_TEXT(ed.document().getText().c_str(), "1 two 1\n1 1");
+  CHECK(ed.canUndo());
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "one two one\nONE one");
+  ed.redo();
+  CHECK_TEXT(ed.document().getText().c_str(), "1 two 1\n1 1");
+
+  ed.loadText("one ONE one");
+  CHECK(ed.replaceAll("one", "x", true) == 2);
+  CHECK_TEXT(ed.document().getText().c_str(), "x ONE x");
+
+  ed.loadText("a b a");
+  CHECK(ed.replaceAll("a", "", false) == 2);
+  CHECK_TEXT(ed.document().getText().c_str(), " b ");
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "a b a");
+
+  ed.loadText("a a");
+  CHECK(ed.replaceAll("a", "aa", false) == 2);
+  CHECK_TEXT(ed.document().getText().c_str(), "aa aa");
+  CHECK(ed.replaceAll("", "x", false) == 0);
+  CHECK(ed.replaceAll("missing", "x", false) == 0);
+
+  ed.loadText("a b\nc");
+  CHECK(ed.replaceAll("a", "x\ny", false) == 1);
+  CHECK_TEXT(ed.document().getText().c_str(), "x\ny b\nc");
+  ed.undo();
+  CHECK_TEXT(ed.document().getText().c_str(), "a b\nc");
+}
+
 static void testClearAndLoad()
 {
   TextEditor ed;
@@ -884,6 +972,7 @@ int main()
   testWordSelection();
   testFileUtils();
   testLuaHighlighter();
+  testTextSearch();
   testClearAndLoad();
 
   if (g_failures > 0)

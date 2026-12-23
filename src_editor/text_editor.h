@@ -54,6 +54,8 @@ public:
   void deleteWordBackward();
   void deleteWordForward();
   void deleteSelection();
+  int replaceAll(const irr::core::stringc &needle, const irr::core::stringc &replacement,
+                 bool caseSensitive);
 
   bool canUndo() const;
   bool canRedo() const;
