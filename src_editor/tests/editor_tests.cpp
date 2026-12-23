@@ -982,6 +982,11 @@ static void testHelpDocument()
         codeSpans[0].style == HELP_STYLE_CODE);
 
   CHECK(doc.links().size() == 3);
+  CHECK(doc.linkIndexAt(2, 1) == 0);
+  CHECK(doc.linkIndexAt(2, 10) == 1);
+  CHECK(doc.linkIndexAt(4, 22) == 2);
+  CHECK(doc.linkIndexAt(4, 0) == -1);
+  CHECK(doc.linkIndexAt(99, 0) == -1);
   irr::core::stringc target;
   CHECK(doc.linkAt(2, 1, target));
   CHECK_TEXT(target.c_str(), "index.txt");

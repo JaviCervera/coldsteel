@@ -88,6 +88,7 @@ private:
   bool m_luaHighlighting;
   HelpDocument *m_helpDocument;
   irr::core::stringc m_helpLink;
+  int m_helpHoverLink;
 
   int lineCapacity(int height) const;
   int columnCapacity(int width) const;

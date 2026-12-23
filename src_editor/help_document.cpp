@@ -140,7 +140,8 @@ void parseInline(const irr::core::stringc &raw, int start, int lineIndex,
           for (int j = displayStart; j < displayStart + displayLength; ++j)
             out.text.append(raw[(irr::u32)j]);
           int spanEnd = (int)out.text.size();
-          addSpan(out.spans, spanStart, spanEnd, HELP_STYLE_LINK);
+          if (spanEnd > spanStart)
+            out.spans.push_back(HelpSpan(spanStart, spanEnd, HELP_STYLE_LINK));
           irr::core::stringc target = raw.subString((irr::u32)targetStart, targetLength);
           links.push_back(HelpLink(lineIndex, spanStart, spanEnd, target));
           i = closeParen + 1;
@@ -233,18 +234,24 @@ const irr::core::array<HelpLink> &HelpDocument::links() const
   return m_links;
 }
 
-bool HelpDocument::linkAt(int lineIndex, int column, irr::core::stringc &target) const
+int HelpDocument::linkIndexAt(int lineIndex, int column) const
 {
   for (irr::u32 i = 0; i < m_links.size(); ++i)
   {
     const HelpLink &link = m_links[i];
     if (link.line == lineIndex && column >= link.start && column < link.end)
-    {
-      target = link.target;
-      return true;
-    }
+      return (int)i;
   }
-  return false;
+  return -1;
+}
+
+bool HelpDocument::linkAt(int lineIndex, int column, irr::core::stringc &target) const
+{
+  int index = linkIndexAt(lineIndex, column);
+  if (index < 0)
+    return false;
+  target = m_links[(irr::u32)index].target;
+  return true;
 }
 
 irr::core::stringc HelpDocument::displayText() const

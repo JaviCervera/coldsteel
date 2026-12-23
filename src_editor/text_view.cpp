@@ -47,6 +47,11 @@ static int helpStyleColor(ColdSteelSDK *sdk, HelpStyle style)
   }
 }
 
+static int helpHoverLinkColor(ColdSteelSDK *sdk)
+{
+  return sdk->RGB(205, 235, 255);
+}
+
 TextView::TextView()
     : m_sdk(NULL), m_font(NULL), m_editor(NULL), m_image(NULL), m_scrollbar(NULL),
       m_hScrollbar(NULL), m_charWidth(8), m_lineHeight(16), m_screenX(0), m_screenY(0),
@@ -61,7 +66,7 @@ TextView::TextView()
       m_lastTabSize(-1), m_dragging(false), m_lastClickTime(-10000), m_lastClickX(0),
       m_lastClickY(0), m_repeatKey(0), m_nextRepeatTime(0), m_highlighter(),
       m_highlightRevision(0xFFFFFFFFu), m_luaHighlighting(true),
-      m_helpDocument(NULL), m_helpLink()
+      m_helpDocument(NULL), m_helpLink(), m_helpHoverLink(-1)
 {
 }
 
@@ -93,6 +98,7 @@ void TextView::init(ColdSteelSDK *sdk, Font *font, TextEditor *editor, Control *
   m_luaHighlighting = true;
   m_helpDocument = NULL;
   m_helpLink = "";
+  m_helpHoverLink = -1;
 }
 
 TextEditor &TextView::editor()
@@ -351,6 +357,7 @@ void TextView::setHelpDocument(HelpDocument *document)
 {
   m_helpDocument = document;
   m_helpLink = "";
+  m_helpHoverLink = -1;
   m_dragging = false;
   m_forceRender = true;
 }
@@ -372,6 +379,11 @@ void TextView::resetInput()
   m_dragging = false;
   m_repeatKey = 0;
   m_nextRepeatTime = 0;
+  if (m_helpDocument && m_helpHoverLink != -1)
+  {
+    m_helpHoverLink = -1;
+    m_forceRender = true;
+  }
 }
 
 bool TextView::shiftDown() const
@@ -633,15 +645,24 @@ void TextView::handleHelpMouse(int now)
   bool inside = relX >= 0 && relY >= 0 && relX < m_contentWidth && relY < m_contentHeight;
   bool shift = shiftDown();
 
-  if (m_sdk->ButtonHit(BUTTON_LEFT) && inside)
+  int hoverLink = -1;
+  if (inside)
   {
     TextPosition pos;
     if (hitTest(relX, relY, pos))
-    {
-      irr::core::stringc target;
-      if (m_helpDocument->linkAt(pos.line, pos.column, target))
-        m_helpLink = target;
-    }
+      hoverLink = m_helpDocument->linkIndexAt(pos.line, pos.column);
+  }
+  if (hoverLink != m_helpHoverLink)
+  {
+    m_helpHoverLink = hoverLink;
+    m_forceRender = true;
+  }
+
+  if (m_sdk->ButtonHit(BUTTON_LEFT) && inside && hoverLink >= 0)
+  {
+    const irr::core::array<HelpLink> &links = m_helpDocument->links();
+    if (hoverLink < (int)links.size())
+      m_helpLink = links[(irr::u32)hoverLink].target;
   }
 
   int wheel = m_sdk->CursorZ();
@@ -827,6 +848,18 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
     if (m_helpDocument)
     {
       const irr::core::array<HelpSpan> &spans = m_helpDocument->spansForLine(lineIndex);
+      int hoverStart = -1;
+      int hoverEnd = -1;
+      if (m_helpHoverLink >= 0 &&
+          m_helpHoverLink < (int)m_helpDocument->links().size())
+      {
+        const HelpLink &hoverLink = m_helpDocument->links()[(irr::u32)m_helpHoverLink];
+        if (hoverLink.line == lineIndex)
+        {
+          hoverStart = hoverLink.start;
+          hoverEnd = hoverLink.end;
+        }
+      }
       int textCursor = 0;
       for (irr::u32 spanIndex = 0; spanIndex < spans.size(); ++spanIndex)
       {
@@ -844,7 +877,23 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         if (start > textCursor)
           drawSegment(expanded, textCursor, start, textColor, y);
         if (end > start)
-          drawSegment(expanded, start, end, helpStyleColor(m_sdk, span.style), y);
+        {
+          bool hovered = span.style == HELP_STYLE_LINK &&
+                         span.start == hoverStart && span.end == hoverEnd;
+          int color = hovered ? helpHoverLinkColor(m_sdk)
+                              : helpStyleColor(m_sdk, span.style);
+          drawSegment(expanded, start, end, color, y);
+          if (hovered)
+          {
+            int x1 = VIEW_PADDING_X + (start - m_leftVisual) * m_charWidth;
+            int x2 = VIEW_PADDING_X + (end - m_leftVisual) * m_charWidth;
+            int left = x1 < 0 ? 0 : x1;
+            int right = x2 > m_contentWidth ? m_contentWidth : x2;
+            int underlineY = y + m_lineHeight - 2;
+            if (right > left && underlineY >= y)
+              m_sdk->DrawRect(left, underlineY, right - left, 1, color);
+          }
+        }
         textCursor = end;
         if (textCursor >= lineVisualLength)
           break;
