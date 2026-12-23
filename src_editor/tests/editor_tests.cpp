@@ -1,3 +1,4 @@
+#include "../file_utils.h"
 #include "../text_document.h"
 #include "../text_editor.h"
 
@@ -655,6 +656,36 @@ static void testWordSelection()
   CHECK_TEXT(ed.selectedText().c_str(), "baz");
 }
 
+static void testFileUtils()
+{
+  CHECK_TEXT(fileNamePart("/tmp/example/main.lua").c_str(), "main.lua");
+  CHECK_TEXT(fileNamePart("C:\\Users\\test\\main.lua").c_str(), "main.lua");
+  CHECK_TEXT(fileNamePart("main.lua").c_str(), "main.lua");
+  CHECK_TEXT(fileNamePart("/tmp/example/").c_str(), "");
+  CHECK_TEXT(fileNamePart("").c_str(), "");
+  CHECK_TEXT(fileNamePart(NULL).c_str(), "");
+
+  CHECK(isAbsolutePath("/tmp/main.lua"));
+  CHECK(isAbsolutePath("C:\\main.lua"));
+  CHECK(isAbsolutePath("C:/main.lua"));
+  CHECK(isAbsolutePath("\\\\server\\share\\main.lua"));
+  CHECK(!isAbsolutePath("main.lua"));
+  CHECK(!isAbsolutePath("dir/main.lua"));
+  CHECK(!isAbsolutePath("C:relative.lua"));
+  CHECK(!isAbsolutePath(""));
+  CHECK(!isAbsolutePath(NULL));
+
+  CHECK_TEXT(resolvePath("main.lua", "/tmp/example").c_str(), "/tmp/example/main.lua");
+  CHECK_TEXT(resolvePath("main.lua", "/tmp/example/").c_str(), "/tmp/example/main.lua");
+  CHECK_TEXT(resolvePath("sub/main.lua", "/tmp/example").c_str(), "/tmp/example/sub/main.lua");
+  CHECK_TEXT(resolvePath("main.lua", "/").c_str(), "/main.lua");
+  CHECK_TEXT(resolvePath("main.lua", "C:\\work").c_str(), "C:\\work\\main.lua");
+  CHECK_TEXT(resolvePath("/etc/hosts", "/tmp/example").c_str(), "/etc/hosts");
+  CHECK_TEXT(resolvePath("C:\\main.lua", "/tmp/example").c_str(), "C:\\main.lua");
+  CHECK_TEXT(resolvePath("main.lua", "").c_str(), "main.lua");
+  CHECK_TEXT(resolvePath("", "/tmp/example").c_str(), "");
+}
+
 static void testClearAndLoad()
 {
   TextEditor ed;
@@ -689,6 +720,7 @@ int main()
   testRandomDocumentModel();
   testRandomUndoRedo();
   testWordSelection();
+  testFileUtils();
   testClearAndLoad();
 
   if (g_failures > 0)

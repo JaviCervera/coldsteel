@@ -1,0 +1,17 @@
+#pragma once
+
+#include <irrString.h>
+
+namespace editor
+{
+
+// Returns the final component of a path using either '/' or '\\' separators.
+irr::core::stringc fileNamePart(const char *path);
+
+// Returns true if the path is absolute (POSIX root or Windows drive/UNC).
+bool isAbsolutePath(const char *path);
+
+// Resolves a relative path against cwd, preserving already-absolute paths.
+irr::core::stringc resolvePath(const char *path, const char *cwd);
+
+}
