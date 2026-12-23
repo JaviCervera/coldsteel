@@ -259,6 +259,21 @@ private:
     return 0;
   }
 
+  void removeCleanUntitledTabs()
+  {
+    for (int i = (int)m_tabs.size(); i >= 1; --i)
+    {
+      EditorTab *state = tabAt(i);
+      if (state->name == "" && !state->text.isDirty())
+      {
+        g_sdk->RemoveControlItem(m_tabbar, i);
+        delete m_tabs[(irr::u32)(i - 1)];
+        m_tabs.erase((irr::u32)(i - 1));
+      }
+    }
+    m_lastActive = -1;
+  }
+
   void updateTabLabel(int idx)
   {
     if (idx <= 0 || idx > (int)m_tabs.size())
@@ -669,7 +684,10 @@ private:
     int existing = findTabByPath(path);
     if (existing > 0)
     {
-      selectTab(existing);
+      removeCleanUntitledTabs();
+      existing = findTabByPath(path);
+      if (existing > 0)
+        selectTab(existing);
       setStatus(irr::core::stringc("Already open: ") + path);
       return;
     }
@@ -679,6 +697,7 @@ private:
       showError("Could not open file.");
       return;
     }
+    removeCleanUntitledTabs();
     addTab(path.c_str(), content.c_str(), (int)content.size());
     setStatus(irr::core::stringc("Opened ") + path);
   }
