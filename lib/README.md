@@ -85,6 +85,10 @@ Also, search for `styleMask:NSTitledWindowMask+NSClosableWindowMask+NSResizableW
 styleMask:NSTitledWindowMask+NSClosableWindowMask+NSMiniaturizableWindowMask
 ```
 
+### CGUISkin.cpp
+
+Window title bars are drawn as a flat color using the supplied title bar color instead of the original horizontal gradient (`CGUISkin::draw3DWindowBackground`).
+
 ### CIrrDeviceSDL.cpp
 
 To have a compressed data package added by default to the filesystem, add the following as line 11:

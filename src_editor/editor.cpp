@@ -1882,8 +1882,8 @@ extern "C"
     g_sdk->SetSkinColor(SKINCOLOR_INACTIVE_CAPTION, g_sdk->RGB(140, 140, 140));
     g_sdk->SetSkinColor(SKINCOLOR_TOOLTIP_BACKGROUND, g_sdk->RGB(70, 70, 70));
     g_sdk->SetSkinColor(SKINCOLOR_TOOLTIP, g_sdk->RGB(220, 220, 220));
-    g_sdk->SetSkinColor(SKINCOLOR_ACTIVE_BORDER, g_sdk->RGB(100, 100, 100));
-    g_sdk->SetSkinColor(SKINCOLOR_INACTIVE_BORDER, g_sdk->RGB(50, 50, 50));
+    g_sdk->SetSkinColor(SKINCOLOR_ACTIVE_BORDER, g_sdk->RGB(38, 38, 38));
+    g_sdk->SetSkinColor(SKINCOLOR_INACTIVE_BORDER, g_sdk->RGB(32, 32, 32));
     g_sdk->SetSkinColor(SKINCOLOR_APP_WORKSPACE, g_sdk->RGB(40, 40, 40));
     g_sdk->SetSkinColor(SKINCOLOR_ICON, g_sdk->RGB(200, 200, 200));
     g_sdk->SetSkinColor(SKINCOLOR_ICON_HIGH_LIGHT, g_sdk->RGB(255, 255, 255));
