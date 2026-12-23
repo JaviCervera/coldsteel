@@ -4,8 +4,16 @@
 #undef STB_TRUETYPE_IMPLEMENTATION
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cmath>
+
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#define Font X11Font
+#include <X11/Xlib.h>
+#include <X11/Xresource.h>
+#undef Font
+#endif
 
 using namespace irr;
 using namespace core;
@@ -35,7 +43,71 @@ static IGUIComboBox *g_bitmap_combo = NULL;
 static IGUIImage *g_preview = NULL;
 static ITexture *g_preview_tex = NULL;
 
+static const int LOGICAL_WIDTH = 530;
+static const int LOGICAL_HEIGHT = 420;
+
+static float g_uiScale = 1.0f;
+static int g_physicalWidth = LOGICAL_WIDTH;
+static int g_physicalHeight = LOGICAL_HEIGHT;
+static ITexture *g_frameTexture = NULL;
+
 static const rect<s32> PREVIEW_CONTAINER(8, 64, 522, 410);
+
+static float getDesktopScale()
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    Display *display = XOpenDisplay(NULL);
+    if (display)
+    {
+        float scale = 1.0f;
+        char *dpi = XGetDefault(display, "Xft", "dpi");
+        if (dpi)
+        {
+            double value = atof(dpi);
+            if (value > 0.0)
+                scale = (float)(value / 96.0);
+        }
+        XCloseDisplay(display);
+        if (scale < 1.0f)
+            scale = 1.0f;
+        if (scale > 4.0f)
+            scale = 4.0f;
+        return scale;
+    }
+#endif
+    return 1.0f;
+}
+
+static int scaleCoordinate(int value, float scale)
+{
+    if (scale <= 1.0f)
+        return value;
+    float scaled = (float)value / scale;
+    int result = (int)scaled;
+    if (scaled < 0.0f && (float)result != scaled)
+        --result;
+    return result;
+}
+
+static void drawScaledFrame()
+{
+    if (!g_frameTexture)
+        return;
+    SMaterial &material = g_driver->getMaterial2D();
+    const bool oldBilinear = material.TextureLayer[0].BilinearFilter;
+    const bool oldTrilinear = material.TextureLayer[0].TrilinearFilter;
+    material.TextureLayer[0].BilinearFilter = false;
+    material.TextureLayer[0].TrilinearFilter = false;
+    g_driver->enableMaterial2D(true);
+    g_driver->draw2DImage(
+        g_frameTexture,
+        recti(0, 0, g_physicalWidth, g_physicalHeight),
+        recti(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT),
+        NULL, NULL, false);
+    g_driver->enableMaterial2D(false);
+    material.TextureLayer[0].BilinearFilter = oldBilinear;
+    material.TextureLayer[0].TrilinearFilter = oldTrilinear;
+}
 
 static const wchar_t *toWide(const char *s)
 {
@@ -315,6 +387,18 @@ class EventReceiver : public IEventReceiver
 public:
     virtual bool OnEvent(const SEvent &e)
     {
+        if (g_frameTexture && e.EventType == EET_MOUSE_INPUT_EVENT)
+        {
+            SEvent scaled = e;
+            scaled.MouseInput.X = scaleCoordinate(e.MouseInput.X, g_uiScale);
+            scaled.MouseInput.Y = scaleCoordinate(e.MouseInput.Y, g_uiScale);
+            bool absorbed = false;
+            if (g_gui)
+                absorbed = g_gui->postEventFromUser(scaled);
+            if (!absorbed && g_device && g_device->getSceneManager())
+                absorbed = g_device->getSceneManager()->postEventFromUser(scaled);
+            return true;
+        }
         if (e.EventType == EET_GUI_EVENT)
         {
             s32 id = e.GUIEvent.Caller->getID();
@@ -459,9 +543,13 @@ static void buildGUI()
 int main(int argc, char *argv[])
 {
     EventReceiver receiver;
+    g_uiScale = getDesktopScale();
+    g_physicalWidth = (int)(LOGICAL_WIDTH * g_uiScale + 0.5f);
+    g_physicalHeight = (int)(LOGICAL_HEIGHT * g_uiScale + 0.5f);
+
     SIrrlichtCreationParameters params;
     params.DriverType = EDT_OPENGL;
-    params.WindowSize = dimension2du(530, 420);
+    params.WindowSize = dimension2du((u32)g_physicalWidth, (u32)g_physicalHeight);
     params.Bits = 32;
     params.Fullscreen = false;
     params.Vsync = false;
@@ -479,6 +567,16 @@ int main(int argc, char *argv[])
     g_device->setWindowCaption(L"Font Tool");
     g_driver = g_device->getVideoDriver();
     g_gui = g_device->getGUIEnvironment();
+
+    if (g_uiScale > 1.0f)
+    {
+        g_frameTexture = g_driver->addRenderTargetTexture(
+            dimension2du((u32)LOGICAL_WIDTH, (u32)LOGICAL_HEIGHT),
+            "__fonttool_frame", ECF_A8R8G8B8);
+        if (g_frameTexture && g_gui && g_gui->getRootGUIElement())
+            g_gui->getRootGUIElement()->setRelativePosition(
+                recti(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT));
+    }
 
     IGUISkin *skin = g_gui->createSkin(EGST_WINDOWS_CLASSIC);
     if (skin)
@@ -498,9 +596,22 @@ int main(int argc, char *argv[])
 
     while (g_device->run())
     {
-        g_driver->beginScene(true, true, SColor(255, 180, 180, 180));
+        if (g_frameTexture)
+        {
+            g_driver->beginScene(false, false, SColor(0, 0, 0, 0));
+            g_driver->setRenderTarget(g_frameTexture, true, true, SColor(255, 180, 180, 180));
+        }
+        else
+        {
+            g_driver->beginScene(true, true, SColor(255, 180, 180, 180));
+        }
         g_driver->draw2DRectangle(SColor(255, 0, 0, 0), PREVIEW_CONTAINER);
-        g_gui->drawAll();
+        g_gui->drawAll(g_frameTexture == NULL);
+        if (g_frameTexture)
+        {
+            g_driver->setRenderTarget((ITexture *)NULL, false, false, SColor(0, 0, 0, 0));
+            drawScaledFrame();
+        }
         g_driver->endScene();
     }
 
