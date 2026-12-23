@@ -27,6 +27,36 @@ irr::core::stringc fileNamePart(const char *path)
   return irr::core::stringc(path + lastSlash + 1);
 }
 
+irr::core::stringc directoryPart(const char *path)
+{
+  if (!path || !path[0])
+    return irr::core::stringc();
+  int lastSlash = -1;
+  int length = 0;
+  for (const char *p = path; *p; ++p, ++length)
+  {
+    if (*p == '/' || *p == '\\')
+      lastSlash = length;
+  }
+  if (lastSlash < 0)
+    return irr::core::stringc(".");
+  if (lastSlash == 0)
+  {
+    irr::core::stringc root;
+    root.append(path[0]);
+    return root;
+  }
+  if (lastSlash == 2 && path[1] == ':' && isDriveAbsolute(path))
+  {
+    irr::core::stringc root;
+    root.append(path[0]);
+    root.append(path[1]);
+    root.append(path[2]);
+    return root;
+  }
+  return irr::core::stringc(path, (irr::u32)lastSlash);
+}
+
 bool isAbsolutePath(const char *path)
 {
   if (!path || !path[0])

@@ -11,6 +11,7 @@
 #include "../src/gui.h"
 #include "../src/input.h"
 #include "file_utils.h"
+#include "process_runner.h"
 #include "text_search.h"
 #include "text_view.h"
 #undef EXPORT
@@ -42,7 +43,8 @@ enum PendingAction
   ACTION_CLOSE_TAB,
   ACTION_CLOSE_ALL,
   ACTION_EXIT,
-  ACTION_SAVE_ALL
+  ACTION_SAVE_ALL,
+  ACTION_RUN
 };
 
 enum DialogKind
@@ -52,6 +54,7 @@ enum DialogKind
   DIALOG_SAVE_AS,
   DIALOG_CONFIRM_CLOSE,
   DIALOG_CONFIRM_OVERWRITE,
+  DIALOG_CONFIRM_RUN,
   DIALOG_MESSAGE
 };
 
@@ -177,6 +180,45 @@ static void addMenuItem(Control *menu, Font *font, const char *label, const char
   g_sdk->AddControlItem(menu, text.c_str(), id);
 }
 
+static void addToolbarSeparator(Control *toolbar, Control *beforeButton)
+{
+  if (!toolbar || !beforeButton)
+    return;
+  int buttonX = g_sdk->ControlX(beforeButton);
+  int toolbarHeight = g_sdk->ControlHeight(toolbar);
+  int separatorHeight = toolbarHeight - 8;
+  if (separatorHeight < 4)
+    separatorHeight = 4;
+  int separatorY = (toolbarHeight - separatorHeight) / 2;
+  Control *separator = g_sdk->CreateText(
+      buttonX - 2, separatorY, 1, separatorHeight, "", false, toolbar);
+  g_sdk->SetControlBackgroundColor(separator, g_sdk->RGB(85, 85, 85));
+}
+
+static Texture *createDisabledIcon(const char *path)
+{
+  Pixmap *pixmap = g_sdk->LoadPixmap(path);
+  if (!pixmap)
+    return NULL;
+  int width = g_sdk->PixmapWidth(pixmap);
+  int height = g_sdk->PixmapHeight(pixmap);
+  for (int y = 0; y < height; ++y)
+  {
+    for (int x = 0; x < width; ++x)
+    {
+      int color = g_sdk->ReadPixel(pixmap, x, y);
+      int red = g_sdk->RedVal(color) * 40 / 100;
+      int green = g_sdk->GreenVal(color) * 40 / 100;
+      int blue = g_sdk->BlueVal(color) * 40 / 100;
+      int alpha = g_sdk->AlphaVal(color);
+      g_sdk->WritePixel(pixmap, x, y, g_sdk->RGBA(red, green, blue, alpha));
+    }
+  }
+  Texture *texture = g_sdk->CreateTextureFromPixmap(pixmap);
+  g_sdk->FreePixmap(pixmap);
+  return texture;
+}
+
 static void ensureSurface(irr::core::array<EditorTab *> &tabs)
 {
   int width = g_sdk->ScreenWidth();
@@ -199,9 +241,13 @@ static void ensureSurface(irr::core::array<EditorTab *> &tabs)
 class EditorApp
 {
 public:
-  EditorApp(Control *tabbar, Control *statusBar, Control *statusText, Control *statusCursor,
+  EditorApp(Control *tabbar, Control *programMenu, Control *runToolbarButton,
+            Texture *runIcon, Texture *runDisabledIcon,
+            Control *statusBar, Control *statusText, Control *statusCursor,
             Font *statusFont, int headerHeight)
-      : m_tabbar(tabbar), m_statusBar(statusBar), m_statusText(statusText),
+      : m_tabbar(tabbar), m_programMenu(programMenu), m_runToolbarButton(runToolbarButton),
+        m_runIcon(runIcon), m_runDisabledIcon(runDisabledIcon),
+        m_statusBar(statusBar), m_statusText(statusText),
         m_statusCursor(statusCursor), m_statusFont(statusFont), m_headerHeight(headerHeight),
         m_tabs(), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
         m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
@@ -210,10 +256,12 @@ public:
         m_findBar(NULL), m_findLabel(NULL), m_findEdit(NULL), m_replaceLabel(NULL),
         m_replaceEdit(NULL), m_findPrevButton(NULL), m_findNextButton(NULL),
         m_replaceButton(NULL), m_replaceAllButton(NULL), m_caseCheck(NULL),
-        m_findCloseButton(NULL), m_findBarOpen(false)
+        m_findCloseButton(NULL), m_findBarOpen(false),
+        m_runAvailableKnown(false), m_runAvailable(false), m_runProcess()
   {
     addTab(NULL, NULL);
     createFindBar();
+    updateRunAvailability();
   }
 
   ~EditorApp()
@@ -235,6 +283,7 @@ public:
           handleFileDialogOkTyped();
       }
       handleShortcuts();
+      pollRunProcess();
       if (m_findBarOpen && m_dialogKind == DIALOG_NONE)
       {
         if (g_sdk->KeyHit(KEY_ESC))
@@ -254,6 +303,10 @@ public:
 
 private:
   Control *m_tabbar;
+  Control *m_programMenu;
+  Control *m_runToolbarButton;
+  Texture *m_runIcon;
+  Texture *m_runDisabledIcon;
   Control *m_statusBar;
   Control *m_statusText;
   Control *m_statusCursor;
@@ -285,6 +338,9 @@ private:
   Control *m_caseCheck;
   Control *m_findCloseButton;
   bool m_findBarOpen;
+  bool m_runAvailableKnown;
+  bool m_runAvailable;
+  editor::ProcessRunner m_runProcess;
 
   EditorTab *tabAt(int idx) const
   {
@@ -443,6 +499,52 @@ private:
     layoutStatusBar();
     if (m_findBarOpen)
       layoutFindBar();
+    updateRunAvailability();
+  }
+
+  bool canRunActive() const
+  {
+    EditorTab *state = activeTab();
+    return state && state->name != "" && editor::isLuaFile(state->name.c_str());
+  }
+
+  bool hasDirtyLuaTabs() const
+  {
+    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
+    {
+      if (m_tabs[i]->text.isDirty() && editor::isLuaFile(m_tabs[i]->name.c_str()))
+        return true;
+    }
+    return false;
+  }
+
+  void updateRunAvailability()
+  {
+    bool canRun = canRunActive();
+    if (m_runAvailableKnown && m_runAvailable == canRun)
+      return;
+    m_runAvailableKnown = true;
+    m_runAvailable = canRun;
+    if (m_programMenu && g_sdk->ControlNumItems(m_programMenu) >= 1)
+      g_sdk->SetControlItemEnabled(m_programMenu, 1, canRun);
+    if (m_runToolbarButton)
+    {
+      g_sdk->SetControlEnabled(m_runToolbarButton, canRun);
+      Texture *icon = canRun ? m_runIcon : m_runDisabledIcon;
+      if (icon)
+        g_sdk->SetControlTexture(m_runToolbarButton, icon, 1);
+    }
+  }
+
+  void pollRunProcess()
+  {
+    int exitCode = 0;
+    if (m_runProcess.poll(exitCode))
+    {
+      char buffer[64];
+      sprintf(buffer, "Program exited (%d)", exitCode);
+      setStatus(buffer);
+    }
   }
 
   irr::core::stringc controlText(Control *control) const
@@ -841,6 +943,8 @@ private:
       actionNextTab();
     else if (control && g_sdk->KeyHit(KEY_Q))
       actionExit();
+    else if (control && g_sdk->KeyHit(KEY_R))
+      actionRun();
     else if (control && g_sdk->KeyHit(KEY_F))
       openFindBar(false);
     else if (control && g_sdk->KeyHit(KEY_H))
@@ -876,6 +980,94 @@ private:
     if (m_dialogKind != DIALOG_NONE)
       return;
     openFindBar(true);
+  }
+
+  void actionRun()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    if (!canRunActive())
+      return;
+    if (hasDirtyLuaTabs())
+    {
+      m_pendingAction = ACTION_RUN;
+      m_pendingTab = 0;
+      m_pendingPath = "";
+      m_dialogKind = DIALOG_CONFIRM_RUN;
+      m_messageBox = g_sdk->CreateMessageBox(
+          "ColdSteel", "Save changes before running?",
+          MESSAGEBOX_YES | MESSAGEBOX_NO | MESSAGEBOX_CANCEL);
+      if (!m_messageBox)
+      {
+        m_dialogKind = DIALOG_NONE;
+        cancelPendingAction();
+      }
+      return;
+    }
+    startRun();
+  }
+
+  void continueRunSave()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    for (int i = 1; i <= (int)m_tabs.size(); ++i)
+    {
+      EditorTab *state = tabAt(i);
+      if (!state->text.isDirty() || !editor::isLuaFile(state->name.c_str()))
+        continue;
+      if (state->name != "")
+      {
+        irr::core::stringc path = state->name;
+        if (!saveTab(i, path.c_str()))
+        {
+          showError("Could not save file.");
+          return;
+        }
+      }
+      else
+      {
+        m_pendingAction = ACTION_RUN;
+        m_pendingTab = i;
+        openSaveAsDialog(i);
+        return;
+      }
+    }
+    m_pendingAction = ACTION_NONE;
+    m_pendingTab = 0;
+    m_pendingPath = "";
+    startRun();
+  }
+
+  void startRun()
+  {
+    EditorTab *state = activeTab();
+    if (!state || !canRunActive())
+      return;
+    if (m_runProcess.running())
+    {
+      setStatus("Program is already running");
+      return;
+    }
+    irr::core::stringc projectDir = editor::directoryPart(state->name.c_str());
+    irr::core::stringc mainPath = editor::resolvePath("main.lua", projectDir.c_str());
+    if (!fileExists(mainPath.c_str()))
+    {
+      showError("Could not find main.lua in the project folder.");
+      return;
+    }
+    irr::core::stringc executable;
+#ifdef _WIN32
+    executable = g_bindir + "\\coldsteel.exe";
+#else
+    executable = g_bindir + "/coldsteel";
+#endif
+    if (!m_runProcess.start(executable.c_str(), projectDir.c_str()))
+    {
+      showError("Could not start ColdSteel.");
+      return;
+    }
+    setStatus(irr::core::stringc("Running ") + mainPath);
   }
 
   void resizeTabs()
@@ -1176,6 +1368,9 @@ private:
     case ACTION_SAVE_ALL:
       continueSaveAll();
       break;
+    case ACTION_RUN:
+      continueRunSave();
+      break;
     default:
       updateWindowTitle();
       break;
@@ -1351,6 +1546,22 @@ private:
         int tabIdx = m_pendingTab;
         irr::core::stringc path = m_pendingPath;
         openSaveAsDialog(tabIdx, path.c_str());
+      }
+      else
+      {
+        cancelPendingAction();
+      }
+    }
+    else if (kind == DIALOG_CONFIRM_RUN)
+    {
+      if (eventType == CONTROL_MESSAGEBOX_YES)
+      {
+        continueRunSave();
+      }
+      else if (eventType == CONTROL_MESSAGEBOX_NO)
+      {
+        cancelPendingAction();
+        startRun();
       }
       else
       {
@@ -1660,6 +1871,7 @@ private:
     case 206: actionSelectAll(); break;
     case 207: actionFind(); return;
     case 208: actionReplace(); return;
+    case 301: actionRun(); break;
     default: break;
     }
     if (m_dialogKind == DIALOG_NONE)
@@ -1676,6 +1888,7 @@ private:
     case 103: actionSave(); break;
     case 104: actionClose(); break;
     case 207: actionFind(); return;
+    case 301: actionRun(); break;
     default: break;
     }
     if (m_dialogKind == DIALOG_NONE)
@@ -1888,12 +2101,13 @@ extern "C"
     g_sdk->SetSkinColor(SKINCOLOR_ICON, g_sdk->RGB(200, 200, 200));
     g_sdk->SetSkinColor(SKINCOLOR_ICON_HIGH_LIGHT, g_sdk->RGB(255, 255, 255));
 
-    Texture *icons[5];
+    Texture *icons[6];
     icons[0] = g_sdk->LoadTexture((g_bindir + "/editor/new.png").c_str());
     icons[1] = g_sdk->LoadTexture((g_bindir + "/editor/open.png").c_str());
     icons[2] = g_sdk->LoadTexture((g_bindir + "/editor/save.png").c_str());
     icons[3] = g_sdk->LoadTexture((g_bindir + "/editor/close.png").c_str());
     icons[4] = g_sdk->LoadTexture((g_bindir + "/editor/find.png").c_str());
+    icons[5] = g_sdk->LoadTexture((g_bindir + "/editor/run.png").c_str());
 
     Control *mainMenu = g_sdk->CreateMenu("", NULL);
 
@@ -1943,7 +2157,12 @@ extern "C"
     addMenuItem(editMenu, liberationSans, "Replace...", "Ctrl+H",
                 editShortcutColumn, 208);
 
-    g_sdk->CreateMenu("Program", mainMenu);
+    static const char *const programLabels[] = {"Run"};
+    int programShortcutColumn =
+        maxMenuLabelWidth(liberationSans, programLabels, 1) + 20;
+    Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
+    addMenuItem(programMenu, liberationSans, "Run", "Ctrl+R",
+                programShortcutColumn, 301);
     g_sdk->CreateMenu("Help", mainMenu);
 
     Control *toolbar = g_sdk->CreateToolbar(NULL);
@@ -1962,16 +2181,19 @@ extern "C"
       if (icons[4])
         g_sdk->SetControlTexture(findButton, icons[4], 1);
       g_sdk->SetControlTooltip(findButton, "Find (Ctrl+F)");
-      int findX = g_sdk->ControlX(findButton);
-      int toolbarHeight = g_sdk->ControlHeight(toolbar);
-      int separatorHeight = toolbarHeight - 8;
-      if (separatorHeight < 4)
-        separatorHeight = 4;
-      int separatorY = (toolbarHeight - separatorHeight) / 2;
-      Control *separator = g_sdk->CreateText(
-          findX - 2, separatorY, 1, separatorHeight, "", false, toolbar);
-      g_sdk->SetControlBackgroundColor(separator, g_sdk->RGB(85, 85, 85));
     }
+
+    g_sdk->AddControlItem(toolbar, "   ", 301);
+    Control *runButton = g_sdk->ControlChild(toolbar, 6);
+    if (runButton)
+    {
+      if (icons[5])
+        g_sdk->SetControlTexture(runButton, icons[5], 1);
+      g_sdk->SetControlTooltip(runButton, "Run (Ctrl+R)");
+    }
+
+    addToolbarSeparator(toolbar, findButton);
+    addToolbarSeparator(toolbar, runButton);
 
     int headerHeight = g_sdk->ControlHeight(mainMenu) + g_sdk->ControlHeight(toolbar);
 
@@ -1991,8 +2213,12 @@ extern "C"
     Control *statusCursor = g_sdk->CreateText(0, statusTop + 3, 1, 1, "", false, NULL);
     g_sdk->SetControlColor(statusCursor, g_sdk->RGB(150, 180, 215));
 
+    Texture *runDisabledIcon =
+        createDisabledIcon((g_bindir + "/editor/run.png").c_str());
+
     {
-      EditorApp app(tabbar, statusBar, statusText, statusCursor, liberationSans, headerHeight);
+      EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon,
+                    statusBar, statusText, statusCursor, liberationSans, headerHeight);
       app.run();
     }
     g_sdk->CloseScreen();

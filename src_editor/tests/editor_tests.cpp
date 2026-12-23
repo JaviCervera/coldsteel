@@ -667,6 +667,14 @@ static void testFileUtils()
   CHECK_TEXT(fileNamePart("").c_str(), "");
   CHECK_TEXT(fileNamePart(NULL).c_str(), "");
 
+  CHECK_TEXT(directoryPart("/tmp/example/main.lua").c_str(), "/tmp/example");
+  CHECK_TEXT(directoryPart("/main.lua").c_str(), "/");
+  CHECK_TEXT(directoryPart("C:\\scripts\\main.lua").c_str(), "C:\\scripts");
+  CHECK_TEXT(directoryPart("C:\\main.lua").c_str(), "C:\\");
+  CHECK_TEXT(directoryPart("main.lua").c_str(), ".");
+  CHECK_TEXT(directoryPart("").c_str(), "");
+  CHECK_TEXT(directoryPart(NULL).c_str(), "");
+
   CHECK(isAbsolutePath("/tmp/main.lua"));
   CHECK(isAbsolutePath("C:\\main.lua"));
   CHECK(isAbsolutePath("C:/main.lua"));

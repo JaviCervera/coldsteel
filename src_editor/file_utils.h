@@ -8,6 +8,9 @@ namespace editor
 // Returns the final component of a path using either '/' or '\\' separators.
 irr::core::stringc fileNamePart(const char *path);
 
+// Returns the directory component of a path, or "." when no directory is present.
+irr::core::stringc directoryPart(const char *path);
+
 // Returns true if the path is absolute (POSIX root or Windows drive/UNC).
 bool isAbsolutePath(const char *path);
 
