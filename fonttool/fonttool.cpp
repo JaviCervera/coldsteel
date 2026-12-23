@@ -31,7 +31,8 @@ enum GUIId
     ID_FONT_PATH,
     ID_SIZE_COMBO,
     ID_BITMAP_SIZE_COMBO,
-    ID_PREVIEW_IMAGE
+    ID_PREVIEW_IMAGE,
+    ID_NO_ANTIALIAS
 };
 
 static IrrlichtDevice *g_device = NULL;
@@ -40,6 +41,7 @@ static IGUIEnvironment *g_gui = NULL;
 static IGUIEditBox *g_font_path = NULL;
 static IGUIComboBox *g_size_combo = NULL;
 static IGUIComboBox *g_bitmap_combo = NULL;
+static IGUICheckBox *g_no_antialias_check = NULL;
 static IGUIImage *g_preview = NULL;
 static ITexture *g_preview_tex = NULL;
 
@@ -153,9 +155,15 @@ struct CharInfo
     int underhang, overhang;
 };
 
+static bool isNoAntialiasEnabled()
+{
+    return g_no_antialias_check ? g_no_antialias_check->isChecked() : true;
+}
+
 static bool packFontAtlas(
     const char *ttf_path, int font_size, int atlas_w, int atlas_h,
-    unsigned char **alpha_out, CharInfo chars_out[94], int *line_height_out)
+    bool no_antialias, unsigned char **alpha_out, CharInfo chars_out[94],
+    int *line_height_out)
 {
     FILE *f = fopen(ttf_path, "rb");
     if (!f)
@@ -243,6 +251,13 @@ static bool packFontAtlas(
         cur_x += gw + 1;
     }
 
+    if (no_antialias)
+    {
+        int total = atlas_w * atlas_h;
+        for (c = 0; c < total; c++)
+            alpha[c] = alpha[c] >= 128 ? 255 : 0;
+    }
+
     delete[] ttf_data;
     return all_fit;
 }
@@ -252,7 +267,9 @@ static void updatePreview(const char *ttf_path, int font_size, int atlas_w, int 
     unsigned char *alpha = NULL;
     CharInfo chars[94];
     int line_h = 0;
-    if (!packFontAtlas(ttf_path, font_size, atlas_w, atlas_h, &alpha, chars, &line_h))
+    bool no_antialias = isNoAntialiasEnabled();
+    if (!packFontAtlas(ttf_path, font_size, atlas_w, atlas_h, no_antialias,
+                       &alpha, chars, &line_h))
     {
         if (alpha) delete[] alpha;
         return;
@@ -301,7 +318,9 @@ static bool saveFont(const char *ttf_path, int font_size, int atlas_w, int atlas
     unsigned char *alpha = NULL;
     CharInfo chars[94];
     int line_h = 0;
-    bool all_fit = packFontAtlas(ttf_path, font_size, atlas_w, atlas_h, &alpha, chars, &line_h);
+    bool no_antialias = isNoAntialiasEnabled();
+    bool all_fit = packFontAtlas(ttf_path, font_size, atlas_w, atlas_h, no_antialias,
+                                 &alpha, chars, &line_h);
     if (!alpha)
         return false;
 
@@ -428,6 +447,14 @@ public:
                     return true;
                 }
             }
+            if (e.GUIEvent.EventType == EGET_CHECKBOX_CHANGED)
+            {
+                if (id == ID_NO_ANTIALIAS)
+                {
+                    doPreview();
+                    return true;
+                }
+            }
             if (e.GUIEvent.EventType == EGET_FILE_SELECTED)
             {
                 IGUIFileOpenDialog *dlg = (IGUIFileOpenDialog *)e.GUIEvent.Caller;
@@ -483,7 +510,7 @@ private:
 
     int getSelectedSize()
     {
-        static const int sizes[] = {8, 10, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 48, 64};
+        static const int sizes[] = {8, 10, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36, 48, 64};
         s32 idx = g_size_combo->getSelected();
         if (idx < 0 || idx >= (s32)(sizeof(sizes) / sizeof(sizes[0])))
             return 16;
@@ -513,6 +540,7 @@ static void buildGUI()
     g_size_combo->addItem(L"8");
     g_size_combo->addItem(L"10");
     g_size_combo->addItem(L"12");
+    g_size_combo->addItem(L"13");
     g_size_combo->addItem(L"14");
     g_size_combo->addItem(L"16");
     g_size_combo->addItem(L"18");
@@ -524,7 +552,7 @@ static void buildGUI()
     g_size_combo->addItem(L"36");
     g_size_combo->addItem(L"48");
     g_size_combo->addItem(L"64");
-    g_size_combo->setSelected(4); /* default: 16px */
+    g_size_combo->setSelected(5); /* default: 16px */
 
     g_gui->addStaticText(L"Atlas:", rect<s32>(168, y + 2, 210, y + 18), false, false, NULL, -1, false);
     g_bitmap_combo = g_gui->addComboBox(rect<s32>(212, y, 300, y + 20), NULL, ID_BITMAP_SIZE_COMBO);
@@ -535,6 +563,7 @@ static void buildGUI()
 
     g_gui->addButton(rect<s32>(308, y, 378, y + 20), NULL, ID_SAVE, L"Save", L"Save font files");
     g_gui->addButton(rect<s32>(382, y, 452, y + 20), NULL, ID_ABOUT, L"About", L"About Font Tool");
+    g_no_antialias_check = g_gui->addCheckBox(true, rect<s32>(456, y, 522, y + 20), NULL, ID_NO_ANTIALIAS, L"No AA");
 
     g_preview = g_gui->addImage(PREVIEW_CONTAINER, NULL, ID_PREVIEW_IMAGE, L"", true);
     g_preview->setScaleImage(false);
