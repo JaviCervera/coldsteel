@@ -22,7 +22,7 @@ static int luaTokenColor(ColdSteelSDK *sdk, LuaTokenType type)
   switch (type)
   {
   case LUA_TOKEN_KEYWORD:
-    return sdk->RGB(80, 170, 255);
+    return sdk->RGB(255, 255, 255);
   case LUA_TOKEN_STRING:
     return sdk->RGB(240, 155, 95);
   case LUA_TOKEN_COMMENT:
