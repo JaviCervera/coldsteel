@@ -14,7 +14,7 @@ static const int DOUBLE_CLICK_MS = 350;
 
 static int plainTextColor(ColdSteelSDK *sdk)
 {
-  return sdk->RGB(238, 234, 196);
+  return sdk->RGB(238, 230, 165);
 }
 
 static int luaTokenColor(ColdSteelSDK *sdk, LuaTokenType type)
@@ -693,7 +693,7 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
   int textColor = plainTextColor(m_sdk);
   int selectionBackground = m_sdk->RGB(60, 90, 140);
   int selectionText = m_sdk->RGB(255, 255, 255);
-  int caretColor = m_sdk->RGB(250, 246, 210);
+  int caretColor = m_sdk->RGB(250, 242, 185);
   bool hasSelection = m_editor->hasSelection();
   TextPosition selectionStart = m_editor->selectionStart();
   TextPosition selectionEnd = m_editor->selectionEnd();
