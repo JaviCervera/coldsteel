@@ -74,6 +74,7 @@ if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 	add_executable(editor_tests
 		src_editor/tests/editor_tests.cpp
 		src_editor/file_utils.cpp
+		src_editor/lua_highlighter.cpp
 		src_editor/text_document.cpp
 		src_editor/text_editor.cpp)
 	add_test(NAME editor_tests COMMAND editor_tests)

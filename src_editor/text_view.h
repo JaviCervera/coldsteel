@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lua_highlighter.h"
 #include "text_editor.h"
 #include "../_build/sdk/sdk.h"
 
@@ -78,6 +79,8 @@ private:
   int m_lastClickY;
   int m_repeatKey;
   int m_nextRepeatTime;
+  LuaHighlighter m_highlighter;
+  unsigned int m_highlightRevision;
 
   int lineCapacity(int height) const;
   int columnCapacity(int width) const;

@@ -1,4 +1,5 @@
 #include "../file_utils.h"
+#include "../lua_highlighter.h"
 #include "../text_document.h"
 #include "../text_editor.h"
 
@@ -686,6 +687,157 @@ static void testFileUtils()
   CHECK_TEXT(resolvePath("", "/tmp/example").c_str(), "");
 }
 
+static void checkSpan(const LuaHighlighter &highlighter, int line, int index,
+                      int start, int end, LuaTokenType type, int sourceLine)
+{
+  ++g_checks;
+  const irr::core::array<LuaTokenSpan> &spans = highlighter.spansForLine(line);
+  if (index < 0 || index >= (int)spans.size())
+  {
+    ++g_failures;
+    printf("FAIL line %d: missing span %d on line %d (have %d)\n",
+           sourceLine, index, line, (int)spans.size());
+    return;
+  }
+  const LuaTokenSpan &span = spans[(irr::u32)index];
+  if (span.start != start || span.end != end || span.type != type)
+  {
+    ++g_failures;
+    printf("FAIL line %d: span %d on line %d: expected (%d,%d,%d), got (%d,%d,%d)\n",
+           sourceLine, index, line, start, end, (int)type,
+           span.start, span.end, (int)span.type);
+  }
+}
+
+#define CHECK_SPAN(highlighter, line, index, start, end, type) \
+  checkSpan((highlighter), (line), (index), (start), (end), (type), __LINE__)
+
+static void testLuaHighlighter()
+{
+  {
+    TextDocument doc;
+    doc.loadText("local x = 42 -- comment\nprint(\"hi\")");
+    LuaHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 3);
+    CHECK_SPAN(highlighter, 0, 0, 0, 5, LUA_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 1, 10, 12, LUA_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 2, 13, 23, LUA_TOKEN_COMMENT);
+    CHECK((int)highlighter.spansForLine(1).size() == 1);
+    CHECK_SPAN(highlighter, 1, 0, 6, 10, LUA_TOKEN_STRING);
+    CHECK(highlighter.spansForLine(99).empty());
+  }
+
+  {
+    TextDocument doc;
+    doc.loadText(
+        "local function end if then else elseif for while do repeat until "
+        "return break and or not in nil true false self localx");
+    LuaHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 21);
+    CHECK_SPAN(highlighter, 0, 0, 0, 5, LUA_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 1, 6, 14, LUA_TOKEN_KEYWORD);
+  }
+
+  {
+    TextDocument doc;
+    doc.loadText("x = 42 0x1F 3.14 1e9 2.5e-3 .5");
+    LuaHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 6);
+    CHECK_SPAN(highlighter, 0, 0, 4, 6, LUA_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 1, 7, 11, LUA_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 2, 12, 16, LUA_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 3, 17, 20, LUA_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 4, 21, 27, LUA_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 5, 28, 30, LUA_TOKEN_NUMBER);
+  }
+
+  {
+    TextDocument doc;
+    doc.loadText(
+        "local s = \"a--b\" -- c\n"
+        "local t = 'it\\'s' -- tail\n"
+        "--[[ first\n"
+        "second ]] local x = 5\n"
+        "--[=[ block ]=] local y = 6\n"
+        "local z = [==[a]]b]==] -- end");
+    LuaHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 3);
+    CHECK_SPAN(highlighter, 0, 0, 0, 5, LUA_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 1, 10, 16, LUA_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 0, 2, 17, 21, LUA_TOKEN_COMMENT);
+    CHECK((int)highlighter.spansForLine(1).size() == 3);
+    CHECK_SPAN(highlighter, 1, 1, 10, 17, LUA_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 1, 2, 18, 25, LUA_TOKEN_COMMENT);
+    CHECK((int)highlighter.spansForLine(2).size() == 1);
+    CHECK_SPAN(highlighter, 2, 0, 0, 10, LUA_TOKEN_COMMENT);
+    CHECK((int)highlighter.spansForLine(3).size() == 3);
+    CHECK_SPAN(highlighter, 3, 0, 0, 9, LUA_TOKEN_COMMENT);
+    CHECK_SPAN(highlighter, 3, 1, 10, 15, LUA_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 3, 2, 20, 21, LUA_TOKEN_NUMBER);
+    CHECK((int)highlighter.spansForLine(4).size() == 3);
+    CHECK_SPAN(highlighter, 4, 0, 0, 15, LUA_TOKEN_COMMENT);
+    CHECK_SPAN(highlighter, 4, 1, 16, 21, LUA_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 4, 2, 26, 27, LUA_TOKEN_NUMBER);
+    CHECK((int)highlighter.spansForLine(5).size() == 3);
+    CHECK_SPAN(highlighter, 5, 0, 0, 5, LUA_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 5, 1, 10, 22, LUA_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 5, 2, 23, 29, LUA_TOKEN_COMMENT);
+  }
+
+  {
+    TextDocument doc;
+    doc.loadText(
+        "local s = \"line\\\n"
+        "continued\" -- ok\n"
+        "local q = \"oops\n"
+        "local r = 1");
+    LuaHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 2);
+    CHECK_SPAN(highlighter, 0, 1, 10, 16, LUA_TOKEN_STRING);
+    CHECK((int)highlighter.spansForLine(1).size() == 2);
+    CHECK_SPAN(highlighter, 1, 0, 0, 10, LUA_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 1, 1, 11, 16, LUA_TOKEN_COMMENT);
+    CHECK((int)highlighter.spansForLine(2).size() == 2);
+    CHECK_SPAN(highlighter, 2, 1, 10, 15, LUA_TOKEN_STRING);
+    CHECK((int)highlighter.spansForLine(3).size() == 2);
+    CHECK_SPAN(highlighter, 3, 0, 0, 5, LUA_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 3, 1, 10, 11, LUA_TOKEN_NUMBER);
+  }
+
+  {
+    TextDocument doc;
+    doc.loadText("local x = 1");
+    LuaHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 2);
+    doc.insert(TextPosition(0, 11), "-- note");
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 3);
+    CHECK_SPAN(highlighter, 0, 2, 11, 18, LUA_TOKEN_COMMENT);
+    doc.insert(doc.endPosition(), "\n[[block");
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(1).size() == 1);
+    CHECK_SPAN(highlighter, 1, 0, 0, 7, LUA_TOKEN_STRING);
+    doc.clear();
+    highlighter.update(doc);
+    CHECK(highlighter.spansForLine(0).empty());
+  }
+
+  {
+    TextDocument doc;
+    doc.loadText("#!/usr/bin/env lua\nlocal x = 1");
+    LuaHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 1);
+    CHECK_SPAN(highlighter, 0, 0, 0, 18, LUA_TOKEN_COMMENT);
+  }
+}
+
 static void testClearAndLoad()
 {
   TextEditor ed;
@@ -721,6 +873,7 @@ int main()
   testRandomUndoRedo();
   testWordSelection();
   testFileUtils();
+  testLuaHighlighter();
   testClearAndLoad();
 
   if (g_failures > 0)

@@ -12,6 +12,23 @@ static const int REPEAT_DELAY_MS = 400;
 static const int REPEAT_RATE_MS = 40;
 static const int DOUBLE_CLICK_MS = 350;
 
+static int luaTokenColor(ColdSteelSDK *sdk, LuaTokenType type)
+{
+  switch (type)
+  {
+  case LUA_TOKEN_KEYWORD:
+    return sdk->RGB(80, 170, 255);
+  case LUA_TOKEN_STRING:
+    return sdk->RGB(235, 180, 80);
+  case LUA_TOKEN_COMMENT:
+    return sdk->RGB(115, 135, 115);
+  case LUA_TOKEN_NUMBER:
+    return sdk->RGB(210, 130, 235);
+  default:
+    return sdk->RGB(0, 200, 0);
+  }
+}
+
 TextView::TextView()
     : m_sdk(NULL), m_font(NULL), m_editor(NULL), m_image(NULL), m_scrollbar(NULL),
       m_hScrollbar(NULL), m_charWidth(8), m_lineHeight(16), m_screenX(0), m_screenY(0),
@@ -24,7 +41,8 @@ TextView::TextView()
       m_lastContentWidth(-1), m_lastContentHeight(-1), m_lastFocused(false),
       m_lastCaretVisible(false), m_lastScrollbarVisible(false), m_lastHScrollbarVisible(false),
       m_lastTabSize(-1), m_dragging(false), m_lastClickTime(-10000), m_lastClickX(0),
-      m_lastClickY(0), m_repeatKey(0), m_nextRepeatTime(0)
+      m_lastClickY(0), m_repeatKey(0), m_nextRepeatTime(0), m_highlighter(),
+      m_highlightRevision(0xFFFFFFFFu)
 {
 }
 
@@ -52,6 +70,7 @@ void TextView::init(ColdSteelSDK *sdk, Font *font, TextEditor *editor, Control *
   m_contentWidth = surfaceWidth;
   m_contentHeight = surfaceHeight;
   m_forceRender = true;
+  m_highlightRevision = 0xFFFFFFFFu;
 }
 
 TextEditor &TextView::editor()
@@ -145,6 +164,11 @@ void TextView::prepare()
   const TextDocument &doc = m_editor->document();
   int tabSize = m_editor->tabSize();
   unsigned int revision = doc.revision();
+  if (m_highlightRevision != revision)
+  {
+    m_highlighter.update(doc);
+    m_highlightRevision = revision;
+  }
   if (m_maxVisualRevision != revision || m_maxVisualTabSize != tabSize)
   {
     m_maxVisualColumns = doc.maxVisualColumn(tabSize);
@@ -687,14 +711,36 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
       int rectRight = x2 > m_contentWidth ? m_contentWidth : x2;
       if (rectRight > rectLeft)
         m_sdk->DrawRect(rectLeft, y, rectRight - rectLeft, m_lineHeight, selectionBackground);
-      drawSegment(expanded, 0, selectionVisualStart, textColor, y);
-      drawSegment(expanded, selectionVisualStart, selectionVisualEnd, selectionText, y);
-      drawSegment(expanded, selectionVisualEnd, lineVisualLength, textColor, y);
     }
-    else
+
+    const irr::core::array<LuaTokenSpan> &tokens = m_highlighter.spansForLine(lineIndex);
+    int textCursor = 0;
+    for (irr::u32 tokenIndex = 0; tokenIndex < tokens.size(); ++tokenIndex)
     {
-      drawSegment(expanded, 0, lineVisualLength, textColor, y);
+      const LuaTokenSpan &span = tokens[tokenIndex];
+      int start = doc.visualColumn(lineIndex, span.start, tabSize);
+      int end = doc.visualColumn(lineIndex, span.end, tabSize);
+      if (start < textCursor)
+        start = textCursor;
+      if (start > lineVisualLength)
+        start = lineVisualLength;
+      if (end < start)
+        end = start;
+      if (end > lineVisualLength)
+        end = lineVisualLength;
+      if (start > textCursor)
+        drawSegment(expanded, textCursor, start, textColor, y);
+      if (end > start)
+        drawSegment(expanded, start, end, luaTokenColor(m_sdk, span.type), y);
+      textCursor = end;
+      if (textCursor >= lineVisualLength)
+        break;
     }
+    if (textCursor < lineVisualLength)
+      drawSegment(expanded, textCursor, lineVisualLength, textColor, y);
+
+    if (selectedLine)
+      drawSegment(expanded, selectionVisualStart, selectionVisualEnd, selectionText, y);
   }
 
   if (focused && caretVisible)
