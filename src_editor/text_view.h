@@ -1,5 +1,6 @@
 #pragma once
 
+#include "help_document.h"
 #include "lua_highlighter.h"
 #include "text_editor.h"
 #include "../_build/sdk/sdk.h"
@@ -27,6 +28,8 @@ public:
   void handleMouse(int now);
   void renderIfNeeded(Texture *surface, bool focused, int now);
   void setLuaHighlighting(bool enabled);
+  void setHelpDocument(HelpDocument *document);
+  irr::core::stringc takeHelpLink();
   void invalidate();
   void ensureCursorVisible();
   void scrollTo(int topLine);
@@ -83,6 +86,8 @@ private:
   LuaHighlighter m_highlighter;
   unsigned int m_highlightRevision;
   bool m_luaHighlighting;
+  HelpDocument *m_helpDocument;
+  irr::core::stringc m_helpLink;
 
   int lineCapacity(int height) const;
   int columnCapacity(int width) const;
@@ -92,6 +97,7 @@ private:
   bool shiftDown() const;
   bool controlDown() const;
   void applyKey(int key, bool shift, bool control);
+  void handleHelpMouse(int now);
   void copySelection();
   void insertSpaces();
   bool hitTest(int relX, int relY, TextPosition &out) const;

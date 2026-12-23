@@ -1,17 +1,20 @@
 from dataclasses import dataclass
-from html import escape
 import os
-from typing import List
+import shutil
 import xml.etree.ElementTree as ET
+from typing import List
 
 DOCS_PATH = 'doc_out/xml'
 OUTPUT_PATH = '_build/help'
+PAGE_WIDTH = 78
+
 
 @dataclass(frozen=True)
 class Param:
   type: str
   name: str
   description: str
+
 
 @dataclass(frozen=True)
 class Function:
@@ -21,36 +24,21 @@ class Function:
   params: List[Param]
   return_desc: str
 
+
+@dataclass(frozen=True)
+class Constant:
+  name: str
+  value: str
+
+
 @dataclass(frozen=True)
 class File:
   description: str
-  definitions: List[str]
+  constants: List[Constant]
   functions: List[Function]
 
   def __bool__(self):
-    return bool(self.description) or bool(self.definitions) or bool(self.functions)
-
-
-def html_page(title, css_path, breadcrumbs_html, body_html):
-  return f"""<!DOCTYPE html>
-<html lang=\"en\">
-<head>
-  <meta charset=\"UTF-8\">
-  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">
-  <link rel=\"stylesheet\" href=\"{css_path}\">
-  <title>{escape(title)}</title>
-</head>
-<body>
-  {f'<p>{breadcrumbs_html}</p>' if breadcrumbs_html else ''}
-  {body_html}
-</body>
-</html>
-"""
-
-
-def write_html(path, content):
-  with open(path, mode='w', encoding='utf-8') as f:
-    f.write(content)
+    return bool(self.description) or bool(self.constants) or bool(self.functions)
 
 
 def function_signature(func):
@@ -58,79 +46,170 @@ def function_signature(func):
   return f'{func.type} {func.name}({params})'
 
 
-def module_page(module, file):
-  title = f'ColdSteel - {module.capitalize()}'
-  breadcrumbs = f'<a href="../index.html">Index</a> &gt; {escape(module.capitalize())}'
-  body = [f'<h1>{escape(module.capitalize())}</h1>']
+def constant_signature(constant):
+  if constant.value:
+    return f'{constant.name} = {constant.value}'
+  return constant.name
 
-  if file.description:
-    body.append(f'<p>{escape(file.description)}</p>')
 
-  if file.definitions:
-    body.append('<h2>Constants</h2>')
-    body.append('<ul>')
-    body.extend([f'<li>{escape(definition)}</li>' for definition in file.definitions])
-    body.append('</ul>')
+def normalize_whitespace(text):
+  return ' '.join((text or '').split())
+
+
+def tokenize_markup(text):
+  tokens = []
+  length = len(text)
+  i = 0
+  while i < length:
+    if text[i].isspace():
+      i += 1
+      continue
+    if text[i] == '[':
+      close_bracket = text.find('](', i + 1)
+      if close_bracket != -1:
+        close_paren = text.find(')', close_bracket + 2)
+        if close_paren != -1:
+          tokens.append(text[i:close_paren + 1])
+          i = close_paren + 1
+          continue
+    if text[i] == '`':
+      close_tick = text.find('`', i + 1)
+      if close_tick != -1:
+        tokens.append(text[i:close_tick + 1])
+        i = close_tick + 1
+        continue
+    start = i
+    while i < length and not text[i].isspace():
+      i += 1
+    tokens.append(text[start:i])
+  return tokens
+
+
+def wrap_markup(text, initial_indent='', subsequent_indent=''):
+  tokens = tokenize_markup(normalize_whitespace(text))
+  if not tokens:
+    return [initial_indent.rstrip()] if initial_indent else []
+  lines = []
+  line = initial_indent
+  has_content = False
+  for token in tokens:
+    separator = '' if (not line or line.endswith(' ')) else ' '
+    candidate = line + separator + token
+    if has_content and len(candidate) > PAGE_WIDTH:
+      lines.append(line.rstrip())
+      line = subsequent_indent + token
+    else:
+      line = candidate
+    has_content = True
+  lines.append(line.rstrip())
+  return lines
+
+
+def add_paragraph(lines, text):
+  normalized = normalize_whitespace(text)
+  if normalized:
+    lines.extend(wrap_markup(normalized))
+    lines.append('')
+
+
+def add_list_item(lines, text):
+  lines.extend(wrap_markup(text, '- ', '  '))
+
+
+def module_page(module, file, module_files, function_files):
+  module_name = module.capitalize()
+  lines = [f'# {module_name}', '']
+  lines.extend(wrap_markup(f'[Index](index.txt) > {module_name}', subsequent_indent='  '))
+  lines.append('')
+
+  add_paragraph(lines, file.description)
+
+  if file.constants:
+    lines.append('## Constants')
+    lines.append('')
+    for constant in file.constants:
+      add_list_item(lines, constant_signature(constant))
+    lines.append('')
 
   if file.functions:
-    body.append('<h2>Functions</h2>')
-    body.append('<ul>')
-    body.extend([
-      f'<li><a href="../functions/{func.name.lower()}.html">{escape(function_signature(func))}</a></li>'
-      for func in file.functions
-    ])
-    body.append('</ul>')
+    lines.append('## Functions')
+    lines.append('')
+    for func in file.functions:
+      target = function_files[(module, func.name)]
+      add_list_item(lines, f'[{function_signature(func)}]({target})')
+    lines.append('')
 
-  return html_page(title, '../styles.css', breadcrumbs, '\n  '.join(body))
+  return '\n'.join(lines).rstrip() + '\n'
 
 
-def function_page(module, func):
+def function_page(module, func, module_files, function_file):
   module_name = module.capitalize()
-  breadcrumbs = (
-    f'<a href="../index.html">Index</a> &gt; '
-    f'<a href="../modules/{module}.html">{escape(module_name)}</a> &gt; '
-    f'{escape(func.name)}'
+  lines = [f'# {func.name}', '']
+  breadcrumb = (
+    f'[Index](index.txt) > '
+    f'[{module_name}]({module_files[module]}) > '
+    f'{func.name}'
   )
-  body = [
-    f'<h1>{escape(func.name)}</h1>',
-    f'<pre><code>{escape(function_signature(func))}</code></pre>'
-  ]
+  lines.extend(wrap_markup(breadcrumb, subsequent_indent='  '))
+  lines.append('')
+  lines.append('```')
+  lines.append(function_signature(func))
+  lines.append('```')
+  lines.append('')
 
-  if func.description:
-    body.append(f'<p>{escape(func.description)}</p>')
+  add_paragraph(lines, func.description)
 
   if func.params:
-    body.append('<h2>Parameters</h2>')
-    body.append('<ul>')
-    body.extend([
-      f'<li><code>{escape(param.name)}</code> ({escape(param.type)}): {escape(param.description)}</li>'
-      for param in func.params
-    ])
-    body.append('</ul>')
+    lines.append('## Parameters')
+    lines.append('')
+    for param in func.params:
+      description = normalize_whitespace(param.description)
+      item = f'`{param.name}` ({param.type})'
+      if description:
+        item += f': {description}'
+      add_list_item(lines, item)
+    lines.append('')
 
   if func.type != 'void':
-    body.append('<h2>Returns</h2>')
-    return_desc = f' - {escape(func.return_desc)}' if func.return_desc else ''
-    body.append(f'<p>{escape(func.type)}{return_desc}</p>')
+    lines.append('## Returns')
+    lines.append('')
+    returns = func.type
+    if func.return_desc:
+      returns += f' - {normalize_whitespace(func.return_desc)}'
+    add_paragraph(lines, returns)
 
-  return html_page(f'ColdSteel - {module_name} - {func.name}', '../styles.css', breadcrumbs, '\n  '.join(body))
+  return '\n'.join(lines).rstrip() + '\n'
 
 
-def index_page(modules):
-  rows = ['<h1>ColdSteel Engine Documentation</h1>', '<ul>']
-  rows.extend([
-    f'<li><a href="modules/{module}.html">{escape(module.capitalize())}</a></li>'
-    for module, _ in modules
-  ])
-  rows.append('</ul>')
-  return html_page('ColdSteel Engine Documentation', 'styles.css', '', '\n  '.join(rows))
+def index_page(modules, module_files):
+  lines = ['# ColdSteel Engine Documentation', '']
+  add_paragraph(lines, 'Engine reference documentation. Use the links below to browse modules and functions.')
+  lines.append('## Modules')
+  lines.append('')
+  for module, _ in modules:
+    add_list_item(lines, f'[{module.capitalize()}]({module_files[module]})')
+  return '\n'.join(lines).rstrip() + '\n'
+
+
+def write_text(path, content):
+  with open(path, mode='w', encoding='utf-8', newline='\n') as f:
+    f.write(content)
+
+
+def clean_old_output():
+  if not os.path.isdir(OUTPUT_PATH):
+    os.makedirs(OUTPUT_PATH, exist_ok=True)
+    return
+  for name in os.listdir(OUTPUT_PATH):
+    path = os.path.join(OUTPUT_PATH, name)
+    if name in ('modules', 'functions') and os.path.isdir(path):
+      shutil.rmtree(path)
+    elif name.endswith('.html') and os.path.isfile(path):
+      os.remove(path)
 
 
 def main():
-  modules_path = os.path.join(OUTPUT_PATH, 'modules')
-  functions_path = os.path.join(OUTPUT_PATH, 'functions')
-  os.makedirs(modules_path, exist_ok=True)
-  os.makedirs(functions_path, exist_ok=True)
+  clean_old_output()
 
   modules = []
   for header in headers_to_parse():
@@ -138,13 +217,47 @@ def main():
     file = parse_file(header)
     if not file:
       continue
-
     modules.append((module, file))
-    write_html(os.path.join(modules_path, f'{module}.html'), module_page(module, file))
-    for func in file.functions:
-      write_html(os.path.join(functions_path, f'{func.name.lower()}.html'), function_page(module, func))
+  modules.sort(key=lambda item: item[0])
 
-  write_html(os.path.join(OUTPUT_PATH, 'index.html'), index_page(modules))
+  module_files = {}
+  for i, (module, _) in enumerate(modules, 1):
+    module_files[module] = f'm{i:07d}.txt'
+
+  all_functions = []
+  for module, file in modules:
+    for func in file.functions:
+      all_functions.append((module, func))
+  all_functions.sort(key=lambda item: item[1].name)
+
+  function_files = {}
+  for i, (module, func) in enumerate(all_functions, 1):
+    function_files[(module, func.name)] = f'f{i:07d}.txt'
+
+  write_text(os.path.join(OUTPUT_PATH, 'index.txt'), index_page(modules, module_files))
+  for module, file in modules:
+    write_text(
+      os.path.join(OUTPUT_PATH, module_files[module]),
+      module_page(module, file, module_files, function_files)
+    )
+    for func in file.functions:
+      filename = function_files[(module, func.name)]
+      write_text(
+        os.path.join(OUTPUT_PATH, filename),
+        function_page(module, func, module_files, filename)
+      )
+
+  symbols = []
+  for module, file in modules:
+    for constant in file.constants:
+      symbols.append((constant.name, constant_signature(constant), module_files[module]))
+    for func in file.functions:
+      symbols.append((func.name, function_signature(func), function_files[(module, func.name)]))
+  symbols.sort(key=lambda item: item[0])
+
+  symbol_lines = ['\t'.join(entry) for entry in symbols]
+  write_text(os.path.join(OUTPUT_PATH, 'symbols.txt'), '\n'.join(symbol_lines) + '\n')
+
 
 # -------------------------------------
 # XML Parsing
@@ -158,11 +271,24 @@ def parse_file(filename):
   root = ET.parse(filename).getroot()
   desc = ''
   desc_node = root.find('./compounddef/detaileddescription/para')
-  if desc_node is not None:
+  if desc_node is not None and desc_node.text:
     desc = desc_node.text.strip()
-  defs = sorted([d.text for d in root.findall('./compounddef/sectiondef/memberdef[@kind="define"]/name')])
-  funcs = sorted([parse_function(f) for f in root.findall('./compounddef/sectiondef/memberdef[@kind="function"]')], key=lambda x: x.name)
-  return File(description=desc, definitions=defs, functions=funcs)
+
+  constants = []
+  for definition in root.findall('./compounddef/sectiondef/memberdef[@kind="define"]'):
+    name_node = definition.find('./name')
+    if name_node is None or not name_node.text:
+      continue
+    initializer_node = definition.find('./initializer')
+    value = normalize_whitespace(initializer_node.text if initializer_node is not None else '')
+    constants.append(Constant(name=name_node.text.strip(), value=value))
+  constants.sort(key=lambda constant: constant.name)
+
+  funcs = sorted(
+    [parse_function(f) for f in root.findall('./compounddef/sectiondef/memberdef[@kind="function"]')],
+    key=lambda x: x.name
+  )
+  return File(description=desc, constants=constants, functions=funcs)
 
 
 def parse_function(func):
@@ -176,8 +302,8 @@ def parse_function(func):
 
 
 def parse_param(param, parameteritems):
-  name=param.find('./declname').text
-  description=''
+  name = param.find('./declname').text
+  description = ''
   for item in parameteritems:
     if item.find('./parameternamelist/parametername').text == name:
       description = item.find('./parameterdescription/para').text.strip()
@@ -187,6 +313,7 @@ def parse_param(param, parameteritems):
     name=name,
     description=description
   )
+
 
 def parse_type(type):
   if type is None:

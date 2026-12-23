@@ -34,6 +34,19 @@ static int luaTokenColor(ColdSteelSDK *sdk, LuaTokenType type)
   }
 }
 
+static int helpStyleColor(ColdSteelSDK *sdk, HelpStyle style)
+{
+  switch (style)
+  {
+  case HELP_STYLE_CODE:
+    return sdk->RGB(238, 230, 165);
+  case HELP_STYLE_LINK:
+    return sdk->RGB(100, 180, 255);
+  default:
+    return sdk->RGB(255, 255, 255);
+  }
+}
+
 TextView::TextView()
     : m_sdk(NULL), m_font(NULL), m_editor(NULL), m_image(NULL), m_scrollbar(NULL),
       m_hScrollbar(NULL), m_charWidth(8), m_lineHeight(16), m_screenX(0), m_screenY(0),
@@ -47,7 +60,8 @@ TextView::TextView()
       m_lastCaretVisible(false), m_lastScrollbarVisible(false), m_lastHScrollbarVisible(false),
       m_lastTabSize(-1), m_dragging(false), m_lastClickTime(-10000), m_lastClickX(0),
       m_lastClickY(0), m_repeatKey(0), m_nextRepeatTime(0), m_highlighter(),
-      m_highlightRevision(0xFFFFFFFFu), m_luaHighlighting(true)
+      m_highlightRevision(0xFFFFFFFFu), m_luaHighlighting(true),
+      m_helpDocument(NULL), m_helpLink()
 {
 }
 
@@ -77,6 +91,8 @@ void TextView::init(ColdSteelSDK *sdk, Font *font, TextEditor *editor, Control *
   m_forceRender = true;
   m_highlightRevision = 0xFFFFFFFFu;
   m_luaHighlighting = true;
+  m_helpDocument = NULL;
+  m_helpLink = "";
 }
 
 TextEditor &TextView::editor()
@@ -170,7 +186,7 @@ void TextView::prepare()
   const TextDocument &doc = m_editor->document();
   int tabSize = m_editor->tabSize();
   unsigned int revision = doc.revision();
-  if (m_luaHighlighting && m_highlightRevision != revision)
+  if (!m_helpDocument && m_luaHighlighting && m_highlightRevision != revision)
   {
     m_highlighter.update(doc);
     m_highlightRevision = revision;
@@ -331,6 +347,21 @@ void TextView::setLuaHighlighting(bool enabled)
     m_highlightRevision = 0xFFFFFFFFu;
 }
 
+void TextView::setHelpDocument(HelpDocument *document)
+{
+  m_helpDocument = document;
+  m_helpLink = "";
+  m_dragging = false;
+  m_forceRender = true;
+}
+
+irr::core::stringc TextView::takeHelpLink()
+{
+  irr::core::stringc result = m_helpLink;
+  m_helpLink = "";
+  return result;
+}
+
 void TextView::invalidate()
 {
   m_forceRender = true;
@@ -440,6 +471,28 @@ void TextView::handleKeyboard(bool focused, int now)
   if (!focused)
   {
     m_repeatKey = 0;
+    return;
+  }
+  if (m_helpDocument)
+  {
+    m_repeatKey = 0;
+    int page = visibleLineCount();
+    if (m_sdk->KeyHit(KEY_UP))
+      scrollTo(m_topLine - 1);
+    if (m_sdk->KeyHit(KEY_DOWN))
+      scrollTo(m_topLine + 1);
+    if (m_sdk->KeyHit(KEY_PRIOR))
+      scrollTo(m_topLine - page);
+    if (m_sdk->KeyHit(KEY_NEXT))
+      scrollTo(m_topLine + page);
+    if (m_sdk->KeyHit(KEY_HOME))
+      scrollTo(0);
+    if (m_sdk->KeyHit(KEY_END))
+      scrollTo(m_editor->document().lineCount() - 1);
+    if (m_sdk->KeyHit(KEY_LEFT))
+      scrollToColumn(m_leftVisual - 1);
+    if (m_sdk->KeyHit(KEY_RIGHT))
+      scrollToColumn(m_leftVisual + 1);
     return;
   }
   bool shift = shiftDown();
@@ -571,10 +624,48 @@ bool TextView::hitTest(int relX, int relY, TextPosition &out) const
   return true;
 }
 
+void TextView::handleHelpMouse(int now)
+{
+  if (!m_sdk || !m_editor || !m_helpDocument)
+    return;
+  int relX = m_sdk->CursorX() - m_screenX;
+  int relY = m_sdk->CursorY() - m_screenY;
+  bool inside = relX >= 0 && relY >= 0 && relX < m_contentWidth && relY < m_contentHeight;
+  bool shift = shiftDown();
+
+  if (m_sdk->ButtonHit(BUTTON_LEFT) && inside)
+  {
+    TextPosition pos;
+    if (hitTest(relX, relY, pos))
+    {
+      irr::core::stringc target;
+      if (m_helpDocument->linkAt(pos.line, pos.column, target))
+        m_helpLink = target;
+    }
+  }
+
+  int wheel = m_sdk->CursorZ();
+  if (wheel != 0 && inside)
+  {
+    int delta = (wheel > 0 ? -1 : 1) * 3;
+    if (wheel > 1 || wheel < -1)
+      delta = -wheel * 3;
+    if (shift)
+      scrollToColumn(m_leftVisual + delta);
+    else
+      scrollTo(m_topLine + delta);
+  }
+}
+
 void TextView::handleMouse(int now)
 {
   if (!m_sdk || !m_editor)
     return;
+  if (m_helpDocument)
+  {
+    handleHelpMouse(now);
+    return;
+  }
   int relX = m_sdk->CursorX() - m_screenX;
   int relY = m_sdk->CursorY() - m_screenY;
   bool inside = relX >= 0 && relY >= 0 && relX < m_contentWidth && relY < m_contentHeight;
@@ -694,11 +785,11 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
   int lineCount = doc.lineCount();
   int visibleLines = visibleLineCount();
   int background = m_sdk->RGB(0, 0, 0);
-  int textColor = plainTextColor(m_sdk);
+  int textColor = m_helpDocument ? m_sdk->RGB(255, 255, 255) : plainTextColor(m_sdk);
   int selectionBackground = m_sdk->RGB(60, 90, 140);
   int selectionText = m_sdk->RGB(255, 255, 255);
   int caretColor = m_sdk->RGB(250, 242, 185);
-  bool hasSelection = m_editor->hasSelection();
+  bool hasSelection = !m_helpDocument && m_editor->hasSelection();
   TextPosition selectionStart = m_editor->selectionStart();
   TextPosition selectionEnd = m_editor->selectionEnd();
 
@@ -733,7 +824,35 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         m_sdk->DrawRect(rectLeft, y, rectRight - rectLeft, m_lineHeight, selectionBackground);
     }
 
-    if (m_luaHighlighting)
+    if (m_helpDocument)
+    {
+      const irr::core::array<HelpSpan> &spans = m_helpDocument->spansForLine(lineIndex);
+      int textCursor = 0;
+      for (irr::u32 spanIndex = 0; spanIndex < spans.size(); ++spanIndex)
+      {
+        const HelpSpan &span = spans[spanIndex];
+        int start = doc.visualColumn(lineIndex, span.start, tabSize);
+        int end = doc.visualColumn(lineIndex, span.end, tabSize);
+        if (start < textCursor)
+          start = textCursor;
+        if (start > lineVisualLength)
+          start = lineVisualLength;
+        if (end < start)
+          end = start;
+        if (end > lineVisualLength)
+          end = lineVisualLength;
+        if (start > textCursor)
+          drawSegment(expanded, textCursor, start, textColor, y);
+        if (end > start)
+          drawSegment(expanded, start, end, helpStyleColor(m_sdk, span.style), y);
+        textCursor = end;
+        if (textCursor >= lineVisualLength)
+          break;
+      }
+      if (textCursor < lineVisualLength)
+        drawSegment(expanded, textCursor, lineVisualLength, textColor, y);
+    }
+    else if (m_luaHighlighting)
     {
       const irr::core::array<LuaTokenSpan> &tokens = m_highlighter.spansForLine(lineIndex);
       int textCursor = 0;
@@ -770,7 +889,7 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
       drawSegment(expanded, selectionVisualStart, selectionVisualEnd, selectionText, y);
   }
 
-  if (focused && caretVisible)
+  if (!m_helpDocument && focused && caretVisible)
   {
     TextPosition cursor = m_editor->cursor();
     if (cursor.line >= m_topLine && cursor.line < m_topLine + visibleLines)

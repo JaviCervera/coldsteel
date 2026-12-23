@@ -65,8 +65,27 @@ struct EditorTab
   irr::core::stringc name;
   bool shownDirty;
   bool discardAllowed;
+  bool isHelp;
 
-  EditorTab() : text(), view(), name(), shownDirty(false), discardAllowed(false) {}
+  EditorTab() : text(), view(), name(), shownDirty(false), discardAllowed(false), isHelp(false) {}
+};
+
+struct HelpUi
+{
+  Control *menu;
+  Control *homeButton;
+  Control *prevButton;
+  Control *nextButton;
+  Texture *prevIcon;
+  Texture *prevDisabledIcon;
+  Texture *nextIcon;
+  Texture *nextDisabledIcon;
+
+  HelpUi()
+      : menu(NULL), homeButton(NULL), prevButton(NULL), nextButton(NULL),
+        prevIcon(NULL), prevDisabledIcon(NULL), nextIcon(NULL), nextDisabledIcon(NULL)
+  {
+  }
 };
 
 static bool isDirectory(const char *path)
@@ -242,7 +261,7 @@ class EditorApp
 {
 public:
   EditorApp(Control *tabbar, Control *programMenu, Control *runToolbarButton,
-            Texture *runIcon, Texture *runDisabledIcon,
+            Texture *runIcon, Texture *runDisabledIcon, const HelpUi &helpUi,
             Control *statusBar, Control *statusText, Control *statusCursor,
             Font *statusFont, int headerHeight)
       : m_tabbar(tabbar), m_programMenu(programMenu), m_runToolbarButton(runToolbarButton),
@@ -257,10 +276,14 @@ public:
         m_replaceEdit(NULL), m_findPrevButton(NULL), m_findNextButton(NULL),
         m_replaceButton(NULL), m_replaceAllButton(NULL), m_caseCheck(NULL),
         m_findCloseButton(NULL), m_findBarOpen(false),
-        m_runAvailableKnown(false), m_runAvailable(false), m_runProcess()
+        m_runAvailableKnown(false), m_runAvailable(false), m_runProcess(),
+        m_helpDocument(), m_helpSymbols(), m_helpHistory(), m_helpHistoryIndex(-1),
+        m_helpCurrentPage(), m_helpUi(helpUi), m_helpPrevKnown(false),
+        m_helpPrevAvailable(false), m_helpNextKnown(false), m_helpNextAvailable(false)
   {
-    addTab(NULL, NULL);
     createFindBar();
+    loadHelpSymbols();
+    addHelpTab();
     updateRunAvailability();
   }
 
@@ -341,6 +364,16 @@ private:
   bool m_runAvailableKnown;
   bool m_runAvailable;
   editor::ProcessRunner m_runProcess;
+  editor::HelpDocument m_helpDocument;
+  editor::HelpSymbolTable m_helpSymbols;
+  irr::core::array<irr::core::stringc> m_helpHistory;
+  int m_helpHistoryIndex;
+  irr::core::stringc m_helpCurrentPage;
+  HelpUi m_helpUi;
+  bool m_helpPrevKnown;
+  bool m_helpPrevAvailable;
+  bool m_helpNextKnown;
+  bool m_helpNextAvailable;
 
   EditorTab *tabAt(int idx) const
   {
@@ -437,6 +470,192 @@ private:
     m_statusMessage = message;
   }
 
+  void loadHelpSymbols()
+  {
+    irr::core::stringc content;
+    if (readFile((g_bindir + "/help/symbols.txt").c_str(), content))
+      m_helpSymbols.parse(content);
+  }
+
+  int helpTabIndex() const
+  {
+    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
+    {
+      if (m_tabs[i]->isHelp)
+        return (int)i + 1;
+    }
+    return 0;
+  }
+
+  void updateHelpAvailability()
+  {
+    bool canPrev = m_helpHistoryIndex > 0;
+    bool canNext = m_helpHistoryIndex >= 0 &&
+                   m_helpHistoryIndex + 1 < (int)m_helpHistory.size();
+    if (!m_helpPrevKnown || canPrev != m_helpPrevAvailable)
+    {
+      m_helpPrevKnown = true;
+      m_helpPrevAvailable = canPrev;
+      if (m_helpUi.menu && g_sdk->ControlNumItems(m_helpUi.menu) >= 3)
+        g_sdk->SetControlItemEnabled(m_helpUi.menu, 2, canPrev);
+      if (m_helpUi.prevButton)
+      {
+        g_sdk->SetControlEnabled(m_helpUi.prevButton, canPrev);
+        Texture *icon = canPrev ? m_helpUi.prevIcon : m_helpUi.prevDisabledIcon;
+        if (icon)
+          g_sdk->SetControlTexture(m_helpUi.prevButton, icon, 1);
+      }
+    }
+    if (!m_helpNextKnown || canNext != m_helpNextAvailable)
+    {
+      m_helpNextKnown = true;
+      m_helpNextAvailable = canNext;
+      if (m_helpUi.menu && g_sdk->ControlNumItems(m_helpUi.menu) >= 3)
+        g_sdk->SetControlItemEnabled(m_helpUi.menu, 3, canNext);
+      if (m_helpUi.nextButton)
+      {
+        g_sdk->SetControlEnabled(m_helpUi.nextButton, canNext);
+        Texture *icon = canNext ? m_helpUi.nextIcon : m_helpUi.nextDisabledIcon;
+        if (icon)
+          g_sdk->SetControlTexture(m_helpUi.nextButton, icon, 1);
+      }
+    }
+  }
+
+  bool openHelpPage(const char *page, bool addHistory)
+  {
+    if (!page || !page[0])
+      return false;
+    irr::core::stringc pageName = editor::fileNamePart(page);
+    if (pageName.size() == 0)
+      return false;
+    irr::core::stringc path = g_bindir + "/help/" + pageName;
+    irr::core::stringc content;
+    if (!readFile(path.c_str(), content))
+    {
+      showError("Could not open help page.");
+      return false;
+    }
+
+    int helpIndex = helpTabIndex();
+    EditorTab *helpTab = tabAt(helpIndex);
+    if (!helpTab)
+      return false;
+
+    m_helpDocument.parse(content);
+    irr::core::stringc display = m_helpDocument.displayText();
+    helpTab->text.loadText(display.c_str(), (int)display.size());
+    helpTab->name = "Help";
+    helpTab->view.resetInput();
+    helpTab->view.setHelpDocument(&m_helpDocument);
+    helpTab->view.scrollTo(0);
+    helpTab->view.scrollToColumn(0);
+
+    bool pageChanged = pageName != m_helpCurrentPage;
+    m_helpCurrentPage = pageName;
+    if (addHistory && pageChanged)
+    {
+      if (m_helpHistoryIndex >= 0 && m_helpHistoryIndex + 1 < (int)m_helpHistory.size())
+      {
+        m_helpHistory.erase((irr::u32)(m_helpHistoryIndex + 1),
+                            (irr::s32)(m_helpHistory.size() -
+                                       (irr::u32)(m_helpHistoryIndex + 1)));
+      }
+      if (m_helpHistory.size() == 0 || m_helpHistory.getLast() != pageName)
+      {
+        m_helpHistory.push_back(pageName);
+        m_helpHistoryIndex = (int)m_helpHistory.size() - 1;
+      }
+      else if (m_helpHistoryIndex < 0)
+      {
+        m_helpHistoryIndex = (int)m_helpHistory.size() - 1;
+      }
+    }
+    if (m_helpHistoryIndex < 0 && m_helpHistory.size() > 0)
+      m_helpHistoryIndex = 0;
+
+    updateTabLabel(helpIndex);
+    if (activeIndex() == helpIndex)
+      updateWindowTitle();
+    updateHelpAvailability();
+    return true;
+  }
+
+  void selectHelpTab()
+  {
+    int idx = helpTabIndex();
+    if (idx > 0 && activeIndex() != idx)
+      selectTab(idx);
+  }
+
+  void actionHelpHome()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    selectHelpTab();
+    openHelpPage("index.txt", true);
+  }
+
+  void actionHelpPrevious()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    if (m_helpHistoryIndex <= 0)
+      return;
+    selectHelpTab();
+    --m_helpHistoryIndex;
+    openHelpPage(m_helpHistory[(irr::u32)m_helpHistoryIndex].c_str(), false);
+  }
+
+  void actionHelpNext()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    if (m_helpHistoryIndex < 0 ||
+        m_helpHistoryIndex + 1 >= (int)m_helpHistory.size())
+      return;
+    selectHelpTab();
+    ++m_helpHistoryIndex;
+    openHelpPage(m_helpHistory[(irr::u32)m_helpHistoryIndex].c_str(), false);
+  }
+
+  void actionQuickHelp()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    EditorTab *state = activeTab();
+    if (!state || state->isHelp)
+      return;
+    editor::TextPosition cursor = state->text.cursor();
+    irr::core::stringc symbol;
+    if (!editor::findIdentifierAt(state->text.document().line(cursor.line),
+                                  cursor.column, symbol))
+      return;
+    const editor::HelpSymbol *entry = m_helpSymbols.find(symbol.c_str());
+    if (entry)
+    {
+      setStatus(entry->signature);
+    }
+    else
+    {
+      irr::core::stringc message("No quick help for ");
+      message += symbol;
+      setStatus(message);
+    }
+  }
+
+  void actionAbout()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    cancelPendingAction();
+    m_dialogKind = DIALOG_MESSAGE;
+    m_messageBox = g_sdk->CreateMessageBox(
+        "About ColdSteel", "Made by Javi \"Jedive\" Cervera.", MESSAGEBOX_OK);
+    if (!m_messageBox)
+      m_dialogKind = DIALOG_NONE;
+  }
+
   void layoutStatusBar()
   {
     if (!m_statusBar)
@@ -500,6 +719,7 @@ private:
     if (m_findBarOpen)
       layoutFindBar();
     updateRunAvailability();
+    updateHelpAvailability();
   }
 
   bool canRunActive() const
@@ -722,7 +942,7 @@ private:
   void doFindNext()
   {
     EditorTab *state = activeTab();
-    if (!state)
+    if (!state || state->isHelp)
       return;
     irr::core::stringc query = controlText(m_findEdit);
     if (query.size() == 0)
@@ -747,7 +967,7 @@ private:
   void doFindPrevious()
   {
     EditorTab *state = activeTab();
-    if (!state)
+    if (!state || state->isHelp)
       return;
     irr::core::stringc query = controlText(m_findEdit);
     if (query.size() == 0)
@@ -772,7 +992,7 @@ private:
   void doReplaceOne()
   {
     EditorTab *state = activeTab();
-    if (!state)
+    if (!state || state->isHelp)
       return;
     irr::core::stringc query = controlText(m_findEdit);
     irr::core::stringc replacement = controlText(m_replaceEdit);
@@ -822,7 +1042,7 @@ private:
   void doReplaceAll()
   {
     EditorTab *state = activeTab();
-    if (!state)
+    if (!state || state->isHelp)
       return;
     irr::core::stringc query = controlText(m_findEdit);
     irr::core::stringc replacement = controlText(m_replaceEdit);
@@ -949,6 +1169,8 @@ private:
       openFindBar(false);
     else if (control && g_sdk->KeyHit(KEY_H))
       openFindBar(true);
+    else if (g_sdk->KeyHit(KEY_F1))
+      actionQuickHelp();
     else if (g_sdk->KeyHit(KEY_F3))
     {
       if (!m_findBarOpen)
@@ -1095,6 +1317,27 @@ private:
     ensureSurface(m_tabs);
   }
 
+  int addHelpTab()
+  {
+    int idx = g_sdk->AddControlItem(m_tabbar, "Help", 0);
+    Control *tab = g_sdk->ControlChild(m_tabbar, idx);
+    EditorTab *state = new EditorTab();
+    state->isHelp = true;
+    state->name = "Help";
+    ensureSurface(m_tabs);
+    state->view.init(g_sdk, g_fixedsys, &state->text, tab, g_surface,
+                     g_surfaceWidth, g_surfaceHeight);
+    state->view.setHelpDocument(&m_helpDocument);
+    m_tabs.push_back(state);
+    updateTabLabel(idx);
+    g_sdk->SelectControlItem(m_tabbar, idx);
+    g_sdk->SetFocusedControl(NULL);
+    state->view.invalidate();
+    m_lastActive = -1;
+    openHelpPage("index.txt", true);
+    return idx;
+  }
+
   int addTab(const char *filename, const char *content, int contentLength = -1)
   {
     int idx = g_sdk->AddControlItem(m_tabbar, "<untitled>", 0);
@@ -1143,26 +1386,19 @@ private:
   void removeTab(int idx)
   {
     EditorTab *state = tabAt(idx);
-    if (!state || idx > g_sdk->ControlNumItems(m_tabbar))
+    if (!state || state->isHelp || idx > g_sdk->ControlNumItems(m_tabbar))
       return;
     irr::core::stringc closedName = state->name != "" ? state->name : irr::core::stringc("<untitled>");
     g_sdk->RemoveControlItem(m_tabbar, idx);
     delete m_tabs[(irr::u32)(idx - 1)];
     m_tabs.erase((irr::u32)(idx - 1));
-    if (m_tabs.empty())
+    int active = activeIndex();
+    if (active < 1 || active > (int)m_tabs.size())
     {
-      addTab(NULL, NULL);
+      active = 1;
+      g_sdk->SelectControlItem(m_tabbar, active);
     }
-    else
-    {
-      int active = activeIndex();
-      if (active < 1 || active > (int)m_tabs.size())
-      {
-        active = 1;
-        g_sdk->SelectControlItem(m_tabbar, active);
-      }
-      focusActiveTab();
-    }
+    focusActiveTab();
     updateWindowTitle();
     setStatus(irr::core::stringc("Closed ") + closedName);
   }
@@ -1170,7 +1406,7 @@ private:
   bool saveTab(int idx, const char *rawPath)
   {
     EditorTab *state = tabAt(idx);
-    if (!state || !rawPath || !rawPath[0])
+    if (!state || state->isHelp || !rawPath || !rawPath[0])
       return false;
     irr::core::stringc path = editor::resolvePath(rawPath, g_sdk->CurrentDir());
     irr::core::stringc text = state->text.document().getText();
@@ -1581,6 +1817,8 @@ private:
     for (int i = 1; i <= (int)m_tabs.size(); ++i)
     {
       EditorTab *state = tabAt(i);
+      if (state->isHelp)
+        continue;
       if (state->text.isDirty() && !state->discardAllowed)
       {
         m_pendingAction = ACTION_CLOSE_ALL;
@@ -1589,15 +1827,23 @@ private:
         return;
       }
     }
-    g_sdk->RemoveControlItems(m_tabbar);
-    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
-      delete m_tabs[i];
-    m_tabs.clear();
+    for (int i = (int)m_tabs.size(); i >= 1; --i)
+    {
+      EditorTab *state = tabAt(i);
+      if (!state || state->isHelp)
+        continue;
+      g_sdk->RemoveControlItem(m_tabbar, i);
+      delete m_tabs[(irr::u32)(i - 1)];
+      m_tabs.erase((irr::u32)(i - 1));
+    }
     m_pendingAction = ACTION_NONE;
     m_pendingTab = 0;
     m_pendingPath = "";
     m_lastActive = -1;
-    addTab(NULL, NULL);
+    int helpIndex = helpTabIndex();
+    if (helpIndex > 0)
+      g_sdk->SelectControlItem(m_tabbar, helpIndex);
+    focusActiveTab();
     updateWindowTitle();
     setStatus("Closed all files");
   }
@@ -1609,6 +1855,8 @@ private:
     for (int i = 1; i <= (int)m_tabs.size(); ++i)
     {
       EditorTab *state = tabAt(i);
+      if (state->isHelp)
+        continue;
       if (state->text.isDirty() && !state->discardAllowed)
       {
         m_pendingAction = ACTION_EXIT;
@@ -1657,7 +1905,7 @@ private:
   void requestCloseTab(int idx, PendingAction action)
   {
     EditorTab *state = tabAt(idx);
-    if (!state)
+    if (!state || state->isHelp)
       return;
     if (state->text.isDirty() && !state->discardAllowed)
     {
@@ -1695,7 +1943,7 @@ private:
       return;
     int active = activeIndex();
     EditorTab *state = tabAt(active);
-    if (!state)
+    if (!state || state->isHelp)
       return;
     if (state->name != "")
     {
@@ -1718,7 +1966,8 @@ private:
     if (m_dialogKind != DIALOG_NONE)
       return;
     int active = activeIndex();
-    if (!tabAt(active))
+    EditorTab *state = tabAt(active);
+    if (!state || state->isHelp)
       return;
     m_pendingAction = ACTION_NONE;
     m_pendingTab = active;
@@ -1791,7 +2040,7 @@ private:
   void actionUndo()
   {
     EditorTab *state = activeTab();
-    if (!state || !state->text.canUndo())
+    if (!state || state->isHelp || !state->text.canUndo())
       return;
     state->text.undo();
     refreshAfterTextAction(state);
@@ -1800,7 +2049,7 @@ private:
   void actionRedo()
   {
     EditorTab *state = activeTab();
-    if (!state || !state->text.canRedo())
+    if (!state || state->isHelp || !state->text.canRedo())
       return;
     state->text.redo();
     refreshAfterTextAction(state);
@@ -1809,7 +2058,7 @@ private:
   void actionCut()
   {
     EditorTab *state = activeTab();
-    if (!state || !state->text.hasSelection())
+    if (!state || state->isHelp || !state->text.hasSelection())
       return;
     irr::core::stringc selected = state->text.selectedText();
     g_sdk->CopyToClipboard(selected.c_str());
@@ -1820,7 +2069,7 @@ private:
   void actionCopy()
   {
     EditorTab *state = activeTab();
-    if (!state || !state->text.hasSelection())
+    if (!state || state->isHelp || !state->text.hasSelection())
       return;
     irr::core::stringc selected = state->text.selectedText();
     g_sdk->CopyToClipboard(selected.c_str());
@@ -1830,7 +2079,7 @@ private:
   void actionPaste()
   {
     EditorTab *state = activeTab();
-    if (!state)
+    if (!state || state->isHelp)
       return;
     const char *clipboard = g_sdk->PasteFromClipboard();
     if (!clipboard || !clipboard[0])
@@ -1842,7 +2091,7 @@ private:
   void actionSelectAll()
   {
     EditorTab *state = activeTab();
-    if (!state)
+    if (!state || state->isHelp)
       return;
     state->text.selectAll();
     state->view.invalidate();
@@ -1872,6 +2121,11 @@ private:
     case 207: actionFind(); return;
     case 208: actionReplace(); return;
     case 301: actionRun(); break;
+    case 401: actionHelpHome(); break;
+    case 402: actionHelpPrevious(); break;
+    case 403: actionHelpNext(); break;
+    case 404: actionQuickHelp(); break;
+    case 405: actionAbout(); break;
     default: break;
     }
     if (m_dialogKind == DIALOG_NONE)
@@ -1889,6 +2143,9 @@ private:
     case 104: actionClose(); break;
     case 207: actionFind(); return;
     case 301: actionRun(); break;
+    case 401: actionHelpHome(); break;
+    case 402: actionHelpPrevious(); break;
+    case 403: actionHelpNext(); break;
     default: break;
     }
     if (m_dialogKind == DIALOG_NONE)
@@ -2026,7 +2283,8 @@ private:
         m_lastActive = activeIdx;
         active->view.resetInput();
         active->view.invalidate();
-        active->view.ensureCursorVisible();
+        if (!active->isHelp)
+          active->view.ensureCursorVisible();
         updateWindowTitle();
       }
       Control *focused = g_sdk->FocusedControl();
@@ -2034,16 +2292,22 @@ private:
       bool modalOpen = m_dialogKind != DIALOG_NONE;
       bool guiModalFocus = focusType == CONTROL_MENU || focusType == CONTROL_WINDOW || focusType == CONTROL_EDITBOX;
       bool editorInput = !modalOpen && !guiModalFocus && !m_suppressEditorInput && !m_findBarOpen;
-      bool keyboardFocus = editorInput && focusType != CONTROL_SCROLLBAR;
+      bool keyboardFocus = editorInput && (active->isHelp || focusType != CONTROL_SCROLLBAR);
       if (editorInput)
         active->view.handleMouse(now);
       else
         active->view.resetInput();
       active->view.handleKeyboard(keyboardFocus, now);
-      if (active->shownDirty != active->text.isDirty())
+      irr::core::stringc helpLink = active->view.takeHelpLink();
+      if (helpLink.size() > 0)
+      {
+        openHelpPage(helpLink.c_str(), true);
+        active->view.prepare();
+      }
+      if (!active->isHelp && active->shownDirty != active->text.isDirty())
         updateTabLabel(activeIdx);
       active->view.prepare();
-      active->view.renderIfNeeded(g_surface, keyboardFocus, now);
+      active->view.renderIfNeeded(g_surface, keyboardFocus && !active->isHelp, now);
     }
     m_suppressEditorInput = false;
     updateStatus();
@@ -2163,7 +2427,23 @@ extern "C"
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
     addMenuItem(programMenu, liberationSans, "Run", "Ctrl+R",
                 programShortcutColumn, 301);
-    g_sdk->CreateMenu("Help", mainMenu);
+
+    static const char *const helpLabels[] = {
+        "Home", "Previous Page", "Next Page", "Quick Help", "About ColdSteel..."};
+    int helpShortcutColumn =
+        maxMenuLabelWidth(liberationSans, helpLabels, 5) + 20;
+    Control *helpMenu = g_sdk->CreateMenu("Help", mainMenu);
+    addMenuItem(helpMenu, liberationSans, "Home", NULL, helpShortcutColumn, 401);
+    addMenuItem(helpMenu, liberationSans, "Previous Page", NULL,
+                helpShortcutColumn, 402);
+    addMenuItem(helpMenu, liberationSans, "Next Page", NULL,
+                helpShortcutColumn, 403);
+    g_sdk->AddMenuSeparator(helpMenu);
+    addMenuItem(helpMenu, liberationSans, "Quick Help", "F1",
+                helpShortcutColumn, 404);
+    g_sdk->AddMenuSeparator(helpMenu);
+    addMenuItem(helpMenu, liberationSans, "About ColdSteel...", NULL,
+                helpShortcutColumn, 405);
 
     Control *toolbar = g_sdk->CreateToolbar(NULL);
     for (int i = 0; i < 4; i++)
@@ -2192,8 +2472,40 @@ extern "C"
       g_sdk->SetControlTooltip(runButton, "Run (Ctrl+R)");
     }
 
+    Texture *homeIcon = g_sdk->LoadTexture((g_bindir + "/editor/home.png").c_str());
+    Texture *prevIcon = g_sdk->LoadTexture((g_bindir + "/editor/prev.png").c_str());
+    Texture *nextIcon = g_sdk->LoadTexture((g_bindir + "/editor/next.png").c_str());
+    Texture *prevDisabledIcon = createDisabledIcon((g_bindir + "/editor/prev.png").c_str());
+    Texture *nextDisabledIcon = createDisabledIcon((g_bindir + "/editor/next.png").c_str());
+
+    g_sdk->AddControlItem(toolbar, "   ", 401);
+    Control *helpHomeButton = g_sdk->ControlChild(toolbar, 7);
+    if (helpHomeButton)
+    {
+      if (homeIcon)
+        g_sdk->SetControlTexture(helpHomeButton, homeIcon, 1);
+      g_sdk->SetControlTooltip(helpHomeButton, "Home");
+    }
+    g_sdk->AddControlItem(toolbar, "   ", 402);
+    Control *helpPrevButton = g_sdk->ControlChild(toolbar, 8);
+    if (helpPrevButton)
+    {
+      if (prevIcon)
+        g_sdk->SetControlTexture(helpPrevButton, prevIcon, 1);
+      g_sdk->SetControlTooltip(helpPrevButton, "Previous Page");
+    }
+    g_sdk->AddControlItem(toolbar, "   ", 403);
+    Control *helpNextButton = g_sdk->ControlChild(toolbar, 9);
+    if (helpNextButton)
+    {
+      if (nextIcon)
+        g_sdk->SetControlTexture(helpNextButton, nextIcon, 1);
+      g_sdk->SetControlTooltip(helpNextButton, "Next Page");
+    }
+
     addToolbarSeparator(toolbar, findButton);
     addToolbarSeparator(toolbar, runButton);
+    addToolbarSeparator(toolbar, helpHomeButton);
 
     int headerHeight = g_sdk->ControlHeight(mainMenu) + g_sdk->ControlHeight(toolbar);
 
@@ -2216,8 +2528,18 @@ extern "C"
     Texture *runDisabledIcon =
         createDisabledIcon((g_bindir + "/editor/run.png").c_str());
 
+    HelpUi helpUi;
+    helpUi.menu = helpMenu;
+    helpUi.homeButton = helpHomeButton;
+    helpUi.prevButton = helpPrevButton;
+    helpUi.nextButton = helpNextButton;
+    helpUi.prevIcon = prevIcon;
+    helpUi.prevDisabledIcon = prevDisabledIcon;
+    helpUi.nextIcon = nextIcon;
+    helpUi.nextDisabledIcon = nextDisabledIcon;
+
     {
-      EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon,
+      EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon, helpUi,
                     statusBar, statusText, statusCursor, liberationSans, headerHeight);
       app.run();
     }
