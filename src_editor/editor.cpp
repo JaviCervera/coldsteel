@@ -395,6 +395,7 @@ private:
       state->name = filename;
     ensureSurface(m_tabs);
     state->view.init(g_sdk, g_fixedsys, &state->text, tab, g_surface, g_surfaceWidth, g_surfaceHeight);
+    state->view.setLuaHighlighting(editor::isLuaFile(state->name.c_str()));
     m_tabs.push_back(state);
     updateTabLabel(idx);
     g_sdk->SelectControlItem(m_tabbar, idx);
@@ -463,6 +464,7 @@ private:
     if (!writeFile(path.c_str(), text))
       return false;
     state->name = path;
+    state->view.setLuaHighlighting(editor::isLuaFile(state->name.c_str()));
     state->text.markSaved();
     updateTabLabel(idx);
     updateWindowTitle();

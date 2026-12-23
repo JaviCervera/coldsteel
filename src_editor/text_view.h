@@ -26,6 +26,7 @@ public:
   void handleKeyboard(bool focused, int now);
   void handleMouse(int now);
   void renderIfNeeded(Texture *surface, bool focused, int now);
+  void setLuaHighlighting(bool enabled);
   void invalidate();
   void ensureCursorVisible();
   void scrollTo(int topLine);
@@ -81,6 +82,7 @@ private:
   int m_nextRepeatTime;
   LuaHighlighter m_highlighter;
   unsigned int m_highlightRevision;
+  bool m_luaHighlighting;
 
   int lineCapacity(int height) const;
   int columnCapacity(int width) const;

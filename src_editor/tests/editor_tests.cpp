@@ -676,6 +676,16 @@ static void testFileUtils()
   CHECK(!isAbsolutePath(""));
   CHECK(!isAbsolutePath(NULL));
 
+  CHECK(isLuaFile("script.lua"));
+  CHECK(isLuaFile("/tmp/example/MAIN.LUA"));
+  CHECK(isLuaFile("C:\\scripts\\test.Lua"));
+  CHECK(isLuaFile(""));
+  CHECK(isLuaFile(NULL));
+  CHECK(!isLuaFile("readme.txt"));
+  CHECK(!isLuaFile("script.luac"));
+  CHECK(!isLuaFile("lua"));
+  CHECK(!isLuaFile("dir.lua/file.txt"));
+
   CHECK_TEXT(resolvePath("main.lua", "/tmp/example").c_str(), "/tmp/example/main.lua");
   CHECK_TEXT(resolvePath("main.lua", "/tmp/example/").c_str(), "/tmp/example/main.lua");
   CHECK_TEXT(resolvePath("sub/main.lua", "/tmp/example").c_str(), "/tmp/example/sub/main.lua");
