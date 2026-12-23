@@ -1584,6 +1584,7 @@ private:
     case 102: actionOpen(); break;
     case 103: actionSave(); break;
     case 104: actionClose(); break;
+    case 207: actionFind(); return;
     default: break;
     }
     if (m_dialogKind == DIALOG_NONE)
@@ -1797,11 +1798,12 @@ extern "C"
     g_sdk->SetSkinColor(SKINCOLOR_ICON, g_sdk->RGB(200, 200, 200));
     g_sdk->SetSkinColor(SKINCOLOR_ICON_HIGH_LIGHT, g_sdk->RGB(255, 255, 255));
 
-    Texture *icons[4];
+    Texture *icons[5];
     icons[0] = g_sdk->LoadTexture((g_bindir + "/editor/new.png").c_str());
     icons[1] = g_sdk->LoadTexture((g_bindir + "/editor/open.png").c_str());
     icons[2] = g_sdk->LoadTexture((g_bindir + "/editor/save.png").c_str());
     icons[3] = g_sdk->LoadTexture((g_bindir + "/editor/close.png").c_str());
+    icons[4] = g_sdk->LoadTexture((g_bindir + "/editor/find.png").c_str());
 
     Control *mainMenu = g_sdk->CreateMenu("", NULL);
 
@@ -1843,6 +1845,24 @@ extern "C"
       Control *btn = g_sdk->ControlChild(toolbar, i + 1);
       if (btn && icons[i])
         g_sdk->SetControlTexture(btn, icons[i], 1);
+    }
+
+    g_sdk->AddControlItem(toolbar, "   ", 207);
+    Control *findButton = g_sdk->ControlChild(toolbar, 5);
+    if (findButton)
+    {
+      if (icons[4])
+        g_sdk->SetControlTexture(findButton, icons[4], 1);
+      g_sdk->SetControlTooltip(findButton, "Find (Ctrl+F)");
+      int findX = g_sdk->ControlX(findButton);
+      int toolbarHeight = g_sdk->ControlHeight(toolbar);
+      int separatorHeight = toolbarHeight - 8;
+      if (separatorHeight < 4)
+        separatorHeight = 4;
+      int separatorY = (toolbarHeight - separatorHeight) / 2;
+      Control *separator = g_sdk->CreateText(
+          findX - 2, separatorY, 1, separatorHeight, "", false, toolbar);
+      g_sdk->SetControlBackgroundColor(separator, g_sdk->RGB(85, 85, 85));
     }
 
     int headerHeight = g_sdk->ControlHeight(mainMenu) + g_sdk->ControlHeight(toolbar);
