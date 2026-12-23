@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <font type="bitmap">
-<Texture index="0" filename="ms_sans_serif.png" hasAlpha="true" />
+<Texture index="0" filename="mssans.png" hasAlpha="true" />
 <c c=" " u="0" o="3" i="0" r="0, 0, 0, 13" />
 <c c="!" u="1" o="1" i="0" r="1, 0, 2, 13" />
 <c c="&quot;" u="1" o="1" i="0" r="3, 0, 6, 13" />
