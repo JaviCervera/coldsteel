@@ -32,6 +32,7 @@ static irr::core::stringc g_bindir;
 static Texture *g_surface = NULL;
 static int g_surfaceWidth = 0;
 static int g_surfaceHeight = 0;
+static const int STATUS_BAR_HEIGHT = 20;
 
 enum PendingAction
 {
@@ -151,11 +152,14 @@ static void ensureSurface(irr::core::array<EditorTab *> &tabs)
 class EditorApp
 {
 public:
-  EditorApp(Control *tabbar, int headerHeight)
-      : m_tabbar(tabbar), m_headerHeight(headerHeight), m_tabs(), m_lastActive(-1),
-        m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE), m_pendingTab(0),
-        m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL), m_messageBox(NULL),
-        m_shouldExit(false), m_suppressEditorInput(false)
+  EditorApp(Control *tabbar, Control *statusBar, Control *statusText, Control *statusCursor,
+            Font *statusFont, int headerHeight)
+      : m_tabbar(tabbar), m_statusBar(statusBar), m_statusText(statusText),
+        m_statusCursor(statusCursor), m_statusFont(statusFont), m_headerHeight(headerHeight),
+        m_tabs(), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
+        m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
+        m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false),
+        m_statusMessage("Ready"), m_shownStatusMessage(), m_shownStatusCursor()
   {
     addTab(NULL, NULL);
   }
@@ -192,6 +196,10 @@ public:
 
 private:
   Control *m_tabbar;
+  Control *m_statusBar;
+  Control *m_statusText;
+  Control *m_statusCursor;
+  Font *m_statusFont;
   int m_headerHeight;
   irr::core::array<EditorTab *> m_tabs;
   int m_lastActive;
@@ -204,6 +212,9 @@ private:
   Control *m_messageBox;
   bool m_shouldExit;
   bool m_suppressEditorInput;
+  irr::core::stringc m_statusMessage;
+  irr::core::stringc m_shownStatusMessage;
+  irr::core::stringc m_shownStatusCursor;
 
   EditorTab *tabAt(int idx) const
   {
@@ -280,10 +291,77 @@ private:
     g_sdk->SetScreenTitle(title.c_str());
   }
 
+  void setStatus(const irr::core::stringc &message)
+  {
+    m_statusMessage = message;
+  }
+
+  void layoutStatusBar()
+  {
+    if (!m_statusBar)
+      return;
+    int w = g_sdk->ScreenWidth();
+    int h = g_sdk->ScreenHeight();
+    int top = h - STATUS_BAR_HEIGHT;
+    if (top < 0)
+      top = 0;
+    int textTop = top + 3;
+    int textHeight = STATUS_BAR_HEIGHT - 3;
+    if (textHeight < 1)
+      textHeight = 1;
+    g_sdk->SetControlShape(m_statusBar, 0, top, w, STATUS_BAR_HEIGHT);
+
+    int cursorWidth = 0;
+    if (m_statusCursor && m_statusFont)
+      cursorWidth = g_sdk->TextWidth(m_statusFont, m_shownStatusCursor.c_str());
+    int cursorX = w - cursorWidth - 8;
+    if (cursorX < 40)
+      cursorX = 40;
+    if (cursorX > w - 1)
+      cursorX = w - 1;
+    if (m_statusCursor)
+      g_sdk->SetControlShape(m_statusCursor, cursorX, textTop, w - cursorX - 4, textHeight);
+    if (m_statusText)
+    {
+      int messageWidth = cursorX - 12;
+      if (messageWidth < 1)
+        messageWidth = 1;
+      g_sdk->SetControlShape(m_statusText, 6, textTop, messageWidth, textHeight);
+    }
+  }
+
+  void updateStatus()
+  {
+    int line = 1;
+    int column = 1;
+    EditorTab *state = activeTab();
+    if (state)
+    {
+      editor::TextPosition pos = state->text.cursor();
+      line = pos.line + 1;
+      column = pos.column + 1;
+    }
+    char buffer[64];
+    sprintf(buffer, "Ln %d, Col %d", line, column);
+    if (m_shownStatusCursor != buffer)
+    {
+      m_shownStatusCursor = buffer;
+      if (m_statusCursor)
+        g_sdk->SetControlText(m_statusCursor, buffer);
+    }
+    if (m_shownStatusMessage != m_statusMessage)
+    {
+      m_shownStatusMessage = m_statusMessage;
+      if (m_statusText)
+        g_sdk->SetControlText(m_statusText, m_statusMessage.c_str());
+    }
+    layoutStatusBar();
+  }
+
   void resizeTabs()
   {
     int w = g_sdk->ScreenWidth();
-    int h = g_sdk->ScreenHeight() - m_headerHeight - 20;
+    int h = g_sdk->ScreenHeight() - m_headerHeight - STATUS_BAR_HEIGHT;
     if (h < 1)
       h = 1;
     g_sdk->SetControlShape(m_tabbar, 0, m_headerHeight, w, h);
@@ -350,8 +428,10 @@ private:
 
   void removeTab(int idx)
   {
-    if (!tabAt(idx) || idx > g_sdk->ControlNumItems(m_tabbar))
+    EditorTab *state = tabAt(idx);
+    if (!state || idx > g_sdk->ControlNumItems(m_tabbar))
       return;
+    irr::core::stringc closedName = state->name != "" ? state->name : irr::core::stringc("<untitled>");
     g_sdk->RemoveControlItem(m_tabbar, idx);
     delete m_tabs[(irr::u32)(idx - 1)];
     m_tabs.erase((irr::u32)(idx - 1));
@@ -370,6 +450,7 @@ private:
       focusActiveTab();
     }
     updateWindowTitle();
+    setStatus(irr::core::stringc("Closed ") + closedName);
   }
 
   bool saveTab(int idx, const char *rawPath)
@@ -385,6 +466,7 @@ private:
     state->text.markSaved();
     updateTabLabel(idx);
     updateWindowTitle();
+    setStatus(irr::core::stringc("Saved ") + path);
     return true;
   }
 
@@ -400,6 +482,8 @@ private:
   void showError(const char *message)
   {
     cancelPendingAction();
+    if (message)
+      setStatus(message);
     m_dialogKind = DIALOG_MESSAGE;
     m_messageBox = g_sdk->CreateMessageBox("ColdSteel", message, MESSAGEBOX_OK);
     if (!m_messageBox)
@@ -584,6 +668,7 @@ private:
     if (existing > 0)
     {
       selectTab(existing);
+      setStatus(irr::core::stringc("Already open: ") + path);
       return;
     }
     irr::core::stringc content;
@@ -593,6 +678,7 @@ private:
       return;
     }
     addTab(path.c_str(), content.c_str(), (int)content.size());
+    setStatus(irr::core::stringc("Opened ") + path);
   }
 
   void handleFileSelected(Control *control, const char *path)
@@ -775,6 +861,7 @@ private:
     m_lastActive = -1;
     addTab(NULL, NULL);
     updateWindowTitle();
+    setStatus("Closed all files");
   }
 
   void continueExit()
@@ -826,6 +913,7 @@ private:
     m_pendingAction = ACTION_NONE;
     m_pendingTab = 0;
     updateWindowTitle();
+    setStatus("All files saved");
   }
 
   void requestCloseTab(int idx, PendingAction action)
@@ -853,6 +941,7 @@ private:
     if (m_dialogKind != DIALOG_NONE)
       return;
     addTab(NULL, NULL);
+    setStatus("New file");
   }
 
   void actionOpen()
@@ -1204,6 +1293,7 @@ private:
       active->view.renderIfNeeded(g_surface, keyboardFocus, now);
     }
     m_suppressEditorInput = false;
+    updateStatus();
 
     g_sdk->ClearScreen(g_sdk->RGB(40, 40, 40));
     g_sdk->DrawGUI();
@@ -1307,13 +1397,22 @@ extern "C"
 
     Control *tabbar = g_sdk->CreateTabbar(
         0, headerHeight,
-        g_sdk->ScreenWidth(), g_sdk->ScreenHeight() - headerHeight - 20,
+        g_sdk->ScreenWidth(), g_sdk->ScreenHeight() - headerHeight - STATUS_BAR_HEIGHT,
         NULL);
     g_sdk->SetTabBarHeight(tabbar, 20);
     g_sdk->SetTabFocusNavigation(0);
 
+    int statusTop = g_sdk->ScreenHeight() - STATUS_BAR_HEIGHT;
+    Control *statusBar = g_sdk->CreateText(
+        0, statusTop, g_sdk->ScreenWidth(), STATUS_BAR_HEIGHT, "", false, NULL);
+    g_sdk->SetControlBackgroundColor(statusBar, g_sdk->RGB(30, 30, 30));
+    Control *statusText = g_sdk->CreateText(6, statusTop + 3, 1, 1, "", false, NULL);
+    g_sdk->SetControlColor(statusText, g_sdk->RGB(200, 200, 200));
+    Control *statusCursor = g_sdk->CreateText(0, statusTop + 3, 1, 1, "", false, NULL);
+    g_sdk->SetControlColor(statusCursor, g_sdk->RGB(150, 180, 215));
+
     {
-      EditorApp app(tabbar, headerHeight);
+      EditorApp app(tabbar, statusBar, statusText, statusCursor, liberationSans, headerHeight);
       app.run();
     }
     g_sdk->CloseScreen();
