@@ -30,6 +30,7 @@
 
 static ColdSteelSDK *g_sdk = NULL;
 static Font *g_fixedsys = NULL;
+static Font *g_helpFont = NULL;
 static irr::core::stringc g_bindir;
 static Texture *g_surface = NULL;
 static int g_surfaceWidth = 0;
@@ -1342,8 +1343,8 @@ private:
     state->isHelp = true;
     state->name = "Help";
     ensureSurface(m_tabs);
-    state->view.init(g_sdk, g_fixedsys, &state->text, tab, g_surface,
-                     g_surfaceWidth, g_surfaceHeight);
+    state->view.init(g_sdk, g_helpFont ? g_helpFont : g_fixedsys, &state->text, tab,
+                     g_surface, g_surfaceWidth, g_surfaceHeight);
     state->view.setHelpDocument(&m_helpDocument);
     m_tabs.push_back(state);
     updateTabLabel(idx);
@@ -2352,9 +2353,10 @@ extern "C"
     g_sdk->SetScreenFPS(60);
     g_sdk->SetScreenTitle("ColdSteel - <untitled>");
 
-    Font *liberationSans = g_sdk->LoadFont((g_bindir + "/editor/segoe_ui.xml").c_str());
+    Font *uiFont = g_sdk->LoadFont((g_bindir + "/editor/tahoma.xml").c_str());
     g_fixedsys = g_sdk->LoadFont((g_bindir + "/editor/fixedsys.xml").c_str());
-    g_sdk->SetControlFont(NULL, liberationSans);
+    g_helpFont = g_sdk->LoadFont((g_bindir + "/editor/verdana.xml").c_str());
+    g_sdk->SetControlFont(NULL, uiFont);
 
     g_sdk->SetSkinColor(SKINCOLOR_WINDOW, g_sdk->RGB(60, 60, 60));
     g_sdk->SetSkinColor(SKINCOLOR_3D_FACE, g_sdk->RGB(50, 50, 50));
@@ -2396,70 +2398,70 @@ extern "C"
         "New", "Open", "Save", "Save As...", "Save All", "Close",
         "Close All", "Next File", "Previous File", "Exit"};
     int fileShortcutColumn =
-        maxMenuLabelWidth(liberationSans, fileLabels, 10) + 20;
+        maxMenuLabelWidth(uiFont, fileLabels, 10) + 20;
 
     Control *fileMenu = g_sdk->CreateMenu("File", mainMenu);
-    addMenuItem(fileMenu, liberationSans, "New", "Ctrl+N", fileShortcutColumn, 101);
-    addMenuItem(fileMenu, liberationSans, "Open", "Ctrl+O", fileShortcutColumn, 102);
-    addMenuItem(fileMenu, liberationSans, "Save", "Ctrl+S", fileShortcutColumn, 103);
-    addMenuItem(fileMenu, liberationSans, "Save As...", "Ctrl+Shift+S",
+    addMenuItem(fileMenu, uiFont, "New", "Ctrl+N", fileShortcutColumn, 101);
+    addMenuItem(fileMenu, uiFont, "Open", "Ctrl+O", fileShortcutColumn, 102);
+    addMenuItem(fileMenu, uiFont, "Save", "Ctrl+S", fileShortcutColumn, 103);
+    addMenuItem(fileMenu, uiFont, "Save As...", "Ctrl+Shift+S",
                 fileShortcutColumn, 104);
-    addMenuItem(fileMenu, liberationSans, "Save All", "Ctrl+Alt+S",
+    addMenuItem(fileMenu, uiFont, "Save All", "Ctrl+Alt+S",
                 fileShortcutColumn, 105);
     g_sdk->AddMenuSeparator(fileMenu);
-    addMenuItem(fileMenu, liberationSans, "Close", "Ctrl+W", fileShortcutColumn, 106);
-    addMenuItem(fileMenu, liberationSans, "Close All", "Ctrl+Shift+W",
+    addMenuItem(fileMenu, uiFont, "Close", "Ctrl+W", fileShortcutColumn, 106);
+    addMenuItem(fileMenu, uiFont, "Close All", "Ctrl+Shift+W",
                 fileShortcutColumn, 107);
     g_sdk->AddMenuSeparator(fileMenu);
-    addMenuItem(fileMenu, liberationSans, "Next File", "Ctrl+Tab",
+    addMenuItem(fileMenu, uiFont, "Next File", "Ctrl+Tab",
                 fileShortcutColumn, 108);
-    addMenuItem(fileMenu, liberationSans, "Previous File", "Ctrl+Shift+Tab",
+    addMenuItem(fileMenu, uiFont, "Previous File", "Ctrl+Shift+Tab",
                 fileShortcutColumn, 109);
     g_sdk->AddMenuSeparator(fileMenu);
-    addMenuItem(fileMenu, liberationSans, "Exit", "Ctrl+Q", fileShortcutColumn, 110);
+    addMenuItem(fileMenu, uiFont, "Exit", "Ctrl+Q", fileShortcutColumn, 110);
 
     static const char *const editLabels[] = {
         "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Find...", "Replace..."};
     int editShortcutColumn =
-        maxMenuLabelWidth(liberationSans, editLabels, 8) + 20;
+        maxMenuLabelWidth(uiFont, editLabels, 8) + 20;
 
     Control *editMenu = g_sdk->CreateMenu("Edit", mainMenu);
-    addMenuItem(editMenu, liberationSans, "Undo", "Ctrl+Z", editShortcutColumn, 201);
-    addMenuItem(editMenu, liberationSans, "Redo", "Ctrl+Y", editShortcutColumn, 202);
+    addMenuItem(editMenu, uiFont, "Undo", "Ctrl+Z", editShortcutColumn, 201);
+    addMenuItem(editMenu, uiFont, "Redo", "Ctrl+Y", editShortcutColumn, 202);
     g_sdk->AddMenuSeparator(editMenu);
-    addMenuItem(editMenu, liberationSans, "Cut", "Ctrl+X", editShortcutColumn, 203);
-    addMenuItem(editMenu, liberationSans, "Copy", "Ctrl+C", editShortcutColumn, 204);
-    addMenuItem(editMenu, liberationSans, "Paste", "Ctrl+V", editShortcutColumn, 205);
+    addMenuItem(editMenu, uiFont, "Cut", "Ctrl+X", editShortcutColumn, 203);
+    addMenuItem(editMenu, uiFont, "Copy", "Ctrl+C", editShortcutColumn, 204);
+    addMenuItem(editMenu, uiFont, "Paste", "Ctrl+V", editShortcutColumn, 205);
     g_sdk->AddMenuSeparator(editMenu);
-    addMenuItem(editMenu, liberationSans, "Select All", "Ctrl+A",
+    addMenuItem(editMenu, uiFont, "Select All", "Ctrl+A",
                 editShortcutColumn, 206);
     g_sdk->AddMenuSeparator(editMenu);
-    addMenuItem(editMenu, liberationSans, "Find...", "Ctrl+F", editShortcutColumn, 207);
-    addMenuItem(editMenu, liberationSans, "Replace...", "Ctrl+H",
+    addMenuItem(editMenu, uiFont, "Find...", "Ctrl+F", editShortcutColumn, 207);
+    addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H",
                 editShortcutColumn, 208);
 
     static const char *const programLabels[] = {"Run"};
     int programShortcutColumn =
-        maxMenuLabelWidth(liberationSans, programLabels, 1) + 20;
+        maxMenuLabelWidth(uiFont, programLabels, 1) + 20;
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
-    addMenuItem(programMenu, liberationSans, "Run", "Ctrl+R",
+    addMenuItem(programMenu, uiFont, "Run", "Ctrl+R",
                 programShortcutColumn, 301);
 
     static const char *const helpLabels[] = {
         "Home", "Previous Page", "Next Page", "Quick Help", "About ColdSteel..."};
     int helpShortcutColumn =
-        maxMenuLabelWidth(liberationSans, helpLabels, 5) + 20;
+        maxMenuLabelWidth(uiFont, helpLabels, 5) + 20;
     Control *helpMenu = g_sdk->CreateMenu("Help", mainMenu);
-    addMenuItem(helpMenu, liberationSans, "Home", NULL, helpShortcutColumn, 401);
-    addMenuItem(helpMenu, liberationSans, "Previous Page", NULL,
+    addMenuItem(helpMenu, uiFont, "Home", NULL, helpShortcutColumn, 401);
+    addMenuItem(helpMenu, uiFont, "Previous Page", NULL,
                 helpShortcutColumn, 402);
-    addMenuItem(helpMenu, liberationSans, "Next Page", NULL,
+    addMenuItem(helpMenu, uiFont, "Next Page", NULL,
                 helpShortcutColumn, 403);
     g_sdk->AddMenuSeparator(helpMenu);
-    addMenuItem(helpMenu, liberationSans, "Quick Help", "F1",
+    addMenuItem(helpMenu, uiFont, "Quick Help", "F1",
                 helpShortcutColumn, 404);
     g_sdk->AddMenuSeparator(helpMenu);
-    addMenuItem(helpMenu, liberationSans, "About ColdSteel...", NULL,
+    addMenuItem(helpMenu, uiFont, "About ColdSteel...", NULL,
                 helpShortcutColumn, 405);
 
     Control *toolbar = g_sdk->CreateToolbar(NULL);
@@ -2557,7 +2559,7 @@ extern "C"
 
     {
       EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon, helpUi,
-                    statusBar, statusText, statusCursor, liberationSans, headerHeight);
+                    statusBar, statusText, statusCursor, uiFont, headerHeight);
       app.run();
     }
     g_sdk->CloseScreen();

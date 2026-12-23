@@ -66,7 +66,7 @@ TextView::TextView()
       m_lastTabSize(-1), m_dragging(false), m_lastClickTime(-10000), m_lastClickX(0),
       m_lastClickY(0), m_repeatKey(0), m_nextRepeatTime(0), m_highlighter(),
       m_highlightRevision(0xFFFFFFFFu), m_luaHighlighting(true),
-      m_helpDocument(NULL), m_helpLink(), m_helpHoverLink(-1)
+      m_helpDocument(NULL), m_helpLink(), m_helpHoverLink(-1), m_helpMaxLineWidth(0)
 {
 }
 
@@ -99,6 +99,7 @@ void TextView::init(ColdSteelSDK *sdk, Font *font, TextEditor *editor, Control *
   m_helpDocument = NULL;
   m_helpLink = "";
   m_helpHoverLink = -1;
+  m_helpMaxLineWidth = 0;
 }
 
 TextEditor &TextView::editor()
@@ -179,6 +180,14 @@ int TextView::visibleColumnCount() const
 
 int TextView::maxLeftVisual() const
 {
+  if (m_helpDocument)
+  {
+    int visiblePixels = m_contentWidth - 2 * VIEW_PADDING_X;
+    if (visiblePixels < 1)
+      visiblePixels = 1;
+    int maxLeft = m_helpMaxLineWidth - visiblePixels;
+    return maxLeft > 0 ? maxLeft : 0;
+  }
   int maxLeft = m_maxVisualColumns - visibleColumnCount();
   if (maxLeft < 0)
     maxLeft = 0;
@@ -199,7 +208,19 @@ void TextView::prepare()
   }
   if (m_maxVisualRevision != revision || m_maxVisualTabSize != tabSize)
   {
-    m_maxVisualColumns = doc.maxVisualColumn(tabSize);
+    if (m_helpDocument)
+    {
+      m_helpMaxLineWidth = 0;
+      for (int line = 0; line < doc.lineCount(); ++line)
+      {
+        int width = m_sdk->TextWidth(m_font, doc.line(line).c_str());
+        if (width > m_helpMaxLineWidth)
+          m_helpMaxLineWidth = width;
+      }
+      m_maxVisualColumns = 0;
+    }
+    else
+      m_maxVisualColumns = doc.maxVisualColumn(tabSize);
     m_maxVisualRevision = revision;
     m_maxVisualTabSize = tabSize;
   }
@@ -216,7 +237,16 @@ void TextView::prepare()
     if (candidateHeight < 1)
       candidateHeight = 1;
     bool nextScrollbar = lineCount > lineCapacity(candidateHeight);
-    bool nextHScrollbar = m_maxVisualColumns > columnCapacity(candidateWidth);
+    bool nextHScrollbar = false;
+    if (m_helpDocument)
+    {
+      int visiblePixels = candidateWidth - 2 * VIEW_PADDING_X;
+      if (visiblePixels < 1)
+        visiblePixels = 1;
+      nextHScrollbar = m_helpMaxLineWidth > visiblePixels;
+    }
+    else
+      nextHScrollbar = m_maxVisualColumns > columnCapacity(candidateWidth);
     if (nextScrollbar == needScrollbar && nextHScrollbar == needHScrollbar)
       break;
     needScrollbar = nextScrollbar;
@@ -233,7 +263,22 @@ void TextView::prepare()
   m_contentHeight = rowsHeight;
 
   int visibleLines = lineCapacity(m_contentHeight);
-  int visibleColumns = columnCapacity(m_contentWidth);
+  int maxLeft = 0;
+  int horizontalLargeStep = 1;
+  if (m_helpDocument)
+  {
+    int visiblePixels = m_contentWidth - 2 * VIEW_PADDING_X;
+    if (visiblePixels < 1)
+      visiblePixels = 1;
+    maxLeft = m_helpMaxLineWidth > visiblePixels ? m_helpMaxLineWidth - visiblePixels : 0;
+    horizontalLargeStep = visiblePixels > 1 ? visiblePixels - 1 : 1;
+  }
+  else
+  {
+    int visibleColumns = columnCapacity(m_contentWidth);
+    maxLeft = m_maxVisualColumns > visibleColumns ? m_maxVisualColumns - visibleColumns : 0;
+    horizontalLargeStep = visibleColumns > 1 ? visibleColumns - 1 : 1;
+  }
   int maxScroll = lineCount - visibleLines;
   if (maxScroll < 0)
     maxScroll = 0;
@@ -241,9 +286,6 @@ void TextView::prepare()
     m_topLine = maxScroll;
   if (m_topLine < 0)
     m_topLine = 0;
-  int maxLeft = m_maxVisualColumns - visibleColumns;
-  if (maxLeft < 0)
-    maxLeft = 0;
   if (m_leftVisual > maxLeft)
     m_leftVisual = maxLeft;
   if (m_leftVisual < 0)
@@ -290,11 +332,10 @@ void TextView::prepare()
         m_sdk->SetScrollbarMax(m_hScrollbar, maxLeft);
         m_lastHScrollbarMax = maxLeft;
       }
-      int largeStep = visibleColumns > 1 ? visibleColumns - 1 : 1;
-      if (m_lastHScrollbarLargeStep != largeStep)
+      if (m_lastHScrollbarLargeStep != horizontalLargeStep)
       {
-        m_sdk->SetScrollbarLargeStep(m_hScrollbar, largeStep);
-        m_lastHScrollbarLargeStep = largeStep;
+        m_sdk->SetScrollbarLargeStep(m_hScrollbar, horizontalLargeStep);
+        m_lastHScrollbarLargeStep = horizontalLargeStep;
       }
       if (m_sdk->ControlValue(m_hScrollbar) != m_leftVisual)
         m_sdk->SetControlValue(m_hScrollbar, m_leftVisual);
@@ -358,6 +399,8 @@ void TextView::setHelpDocument(HelpDocument *document)
   m_helpDocument = document;
   m_helpLink = "";
   m_helpHoverLink = -1;
+  m_helpMaxLineWidth = 0;
+  m_maxVisualRevision = 0xFFFFFFFFu;
   m_dragging = false;
   m_forceRender = true;
 }
@@ -489,6 +532,7 @@ void TextView::handleKeyboard(bool focused, int now)
   {
     m_repeatKey = 0;
     int page = visibleLineCount();
+    int step = m_charWidth > 0 ? m_charWidth : 1;
     if (m_sdk->KeyHit(KEY_UP))
       scrollTo(m_topLine - 1);
     if (m_sdk->KeyHit(KEY_DOWN))
@@ -502,9 +546,9 @@ void TextView::handleKeyboard(bool focused, int now)
     if (m_sdk->KeyHit(KEY_END))
       scrollTo(m_editor->document().lineCount() - 1);
     if (m_sdk->KeyHit(KEY_LEFT))
-      scrollToColumn(m_leftVisual - 1);
+      scrollToColumn(m_leftVisual - step);
     if (m_sdk->KeyHit(KEY_RIGHT))
-      scrollToColumn(m_leftVisual + 1);
+      scrollToColumn(m_leftVisual + step);
     return;
   }
   bool shift = shiftDown();
@@ -630,6 +674,25 @@ bool TextView::hitTest(int relX, int relY, TextPosition &out) const
   int visualOffset = (x - VIEW_PADDING_X) / m_charWidth;
   if (visualOffset < 0)
     visualOffset = 0;
+  if (m_helpDocument)
+  {
+    const irr::core::stringc &lineText = doc.line(line);
+    int textX = x - VIEW_PADDING_X + m_leftVisual;
+    int column = 0;
+    int accumulated = 0;
+    int length = (int)lineText.size();
+    while (column < length)
+    {
+      char buffer[2] = {lineText[(irr::u32)column], '\0'};
+      int charWidth = m_sdk->TextWidth(m_font, buffer);
+      if (textX < accumulated + charWidth)
+        break;
+      accumulated += charWidth;
+      ++column;
+    }
+    out = TextPosition(line, column);
+    return true;
+  }
   int visual = m_leftVisual + visualOffset;
   int column = doc.columnAtVisualColumn(line, visual, m_editor->tabSize());
   out = TextPosition(line, column);
@@ -672,7 +735,7 @@ void TextView::handleHelpMouse(int now)
     if (wheel > 1 || wheel < -1)
       delta = -wheel * 3;
     if (shift)
-      scrollToColumn(m_leftVisual + delta);
+      scrollToColumn(m_leftVisual + delta * (m_charWidth > 0 ? m_charWidth : 1));
     else
       scrollTo(m_topLine + delta);
   }
@@ -799,6 +862,35 @@ void TextView::drawSegment(const irr::core::stringc &expanded, int segmentStart,
   m_sdk->DrawText(m_font, slice.c_str(), x, y, color);
 }
 
+void TextView::drawProportionalSegment(const irr::core::stringc &expanded,
+                                       int segmentStart, int segmentEnd,
+                                       int &x, int y, int color,
+                                       bool underline, int underlineColor)
+{
+  if (segmentEnd <= segmentStart)
+    return;
+  irr::core::stringc slice = expanded.subString((irr::u32)segmentStart,
+                                                (irr::s32)(segmentEnd - segmentStart));
+  if (slice.size() == 0)
+    return;
+  int width = m_sdk->TextWidth(m_font, slice.c_str());
+  if (width <= 0)
+    return;
+  if (x + width > 0 && x < m_contentWidth)
+    m_sdk->DrawText(m_font, slice.c_str(), x, y, color);
+  if (underline)
+  {
+    int left = x < 0 ? 0 : x;
+    int right = x + width;
+    if (right > m_contentWidth)
+      right = m_contentWidth;
+    int underlineY = y + m_lineHeight - 2;
+    if (right > left && underlineY >= y)
+      m_sdk->DrawRect(left, underlineY, right - left, 1, underlineColor);
+  }
+  x += width;
+}
+
 void TextView::render(Texture *surface, bool focused, bool caretVisible)
 {
   const TextDocument &doc = m_editor->document();
@@ -861,11 +953,12 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         }
       }
       int textCursor = 0;
+      int drawX = VIEW_PADDING_X - m_leftVisual;
       for (irr::u32 spanIndex = 0; spanIndex < spans.size(); ++spanIndex)
       {
         const HelpSpan &span = spans[spanIndex];
-        int start = doc.visualColumn(lineIndex, span.start, tabSize);
-        int end = doc.visualColumn(lineIndex, span.end, tabSize);
+        int start = span.start;
+        int end = span.end;
         if (start < textCursor)
           start = textCursor;
         if (start > lineVisualLength)
@@ -875,31 +968,24 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         if (end > lineVisualLength)
           end = lineVisualLength;
         if (start > textCursor)
-          drawSegment(expanded, textCursor, start, textColor, y);
+          drawProportionalSegment(expanded, textCursor, start, drawX, y, textColor,
+                                  false, textColor);
         if (end > start)
         {
           bool hovered = span.style == HELP_STYLE_LINK &&
                          span.start == hoverStart && span.end == hoverEnd;
           int color = hovered ? helpHoverLinkColor(m_sdk)
                               : helpStyleColor(m_sdk, span.style);
-          drawSegment(expanded, start, end, color, y);
-          if (hovered)
-          {
-            int x1 = VIEW_PADDING_X + (start - m_leftVisual) * m_charWidth;
-            int x2 = VIEW_PADDING_X + (end - m_leftVisual) * m_charWidth;
-            int left = x1 < 0 ? 0 : x1;
-            int right = x2 > m_contentWidth ? m_contentWidth : x2;
-            int underlineY = y + m_lineHeight - 2;
-            if (right > left && underlineY >= y)
-              m_sdk->DrawRect(left, underlineY, right - left, 1, color);
-          }
+          drawProportionalSegment(expanded, start, end, drawX, y, color,
+                                  hovered, color);
         }
         textCursor = end;
         if (textCursor >= lineVisualLength)
           break;
       }
       if (textCursor < lineVisualLength)
-        drawSegment(expanded, textCursor, lineVisualLength, textColor, y);
+        drawProportionalSegment(expanded, textCursor, lineVisualLength, drawX, y,
+                                textColor, false, textColor);
     }
     else if (m_luaHighlighting)
     {

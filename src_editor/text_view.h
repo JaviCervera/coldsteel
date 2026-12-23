@@ -89,6 +89,7 @@ private:
   HelpDocument *m_helpDocument;
   irr::core::stringc m_helpLink;
   int m_helpHoverLink;
+  int m_helpMaxLineWidth;
 
   int lineCapacity(int height) const;
   int columnCapacity(int width) const;
@@ -105,6 +106,9 @@ private:
   void expandLine(int lineIndex, irr::core::stringc &out) const;
   void drawSegment(const irr::core::stringc &expanded, int segmentStart, int segmentEnd,
                    int color, int y);
+  void drawProportionalSegment(const irr::core::stringc &expanded, int segmentStart,
+                               int segmentEnd, int &x, int y, int color,
+                               bool underline, int underlineColor);
   void render(Texture *surface, bool focused, bool caretVisible);
 };
 
