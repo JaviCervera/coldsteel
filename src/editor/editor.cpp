@@ -138,8 +138,8 @@ static irr::core::stringc g_pendingStatus;
 static irr::core::stringc g_pendingError;
 static irr::core::stringc g_runDir;
 static bool g_editorFullscreen = false;
-static bool g_fullscreenOverrideActive = false;
-static bool g_fullscreenOverrideValue = false;
+static bool g_sessionFullscreenSet = false;
+static bool g_sessionFullscreen = false;
 
 struct HelpUi
 {
@@ -1329,8 +1329,8 @@ private:
   {
     if (m_dialogKind != DIALOG_NONE)
       return;
-    g_fullscreenOverrideActive = true;
-    g_fullscreenOverrideValue = !g_editorFullscreen;
+    g_sessionFullscreenSet = true;
+    g_sessionFullscreen = !g_editorFullscreen;
     m_reopenRequested = true;
   }
 
@@ -2481,6 +2481,8 @@ static void clearEditorSession()
   g_session.helpHistoryIndex = -1;
   g_session.helpCurrentPage = "";
   g_session.statusMessage = "";
+  g_sessionFullscreenSet = false;
+  g_sessionFullscreen = false;
 }
 
 extern "C"
@@ -2524,11 +2526,8 @@ extern "C"
     const irr::core::stringc configPath = g_bindir + "/editor/config.ini";
     g_sdk->LoadIni(configPath.c_str());
     bool fullscreen = parseConfigBool(g_sdk->IniGet("display", "fullscreen"), false);
-    if (g_fullscreenOverrideActive)
-    {
-      fullscreen = g_fullscreenOverrideValue;
-      g_fullscreenOverrideActive = false;
-    }
+    if (g_sessionFullscreenSet)
+      fullscreen = g_sessionFullscreen;
     int width = parseConfigInt(g_sdk->IniGet("display", "width"), 640);
     int height = parseConfigInt(g_sdk->IniGet("display", "height"), 480);
     int depth = parseConfigInt(g_sdk->IniGet("display", "depth"), 0);

@@ -384,6 +384,10 @@ extern "C"
    */
   EXPORT float CALL EntitySquareDistance(ISceneNode *entity, float x, float y, float z);
 
+#ifndef SWIG
+  void _ResetEntities();
+#endif
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

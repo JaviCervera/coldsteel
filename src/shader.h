@@ -134,6 +134,10 @@ extern "C"
    */
   EXPORT void CALL ClearShaderUniforms(Shader *shader);
 
+#ifndef SWIG
+  void _ResetShaders();
+#endif
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

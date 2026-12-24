@@ -309,4 +309,9 @@ extern "C"
     shader->Uniforms.clear();
   }
 
+  void _ResetShaders()
+  {
+    _shaders.clear();
+  }
+
 } // extern "C"

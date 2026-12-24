@@ -138,6 +138,7 @@ extern "C"
   void _AddCamera(ICameraSceneNode *camera);
   void _RemoveCamera(ICameraSceneNode *camera);
   CameraData *_CameraData(ICameraSceneNode *camera);
+  void _ResetWorld();
 
 #endif
 

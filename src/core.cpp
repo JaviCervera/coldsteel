@@ -12,9 +12,12 @@
 #include "internal/audio.h"
 #include "core.h"
 #include "dir.h"
+#include "entity.h"
 #include "gui.h"
 #include "input.h"
 #include "screen.h"
+#include "shader.h"
+#include "world.h"
 
 #if defined(__APPLE__) && TARGET_OS_OSX
 __attribute__((constructor)) static void MacOSAppActivationSetup()
@@ -112,6 +115,9 @@ extern "C"
       _device->closeDevice();
       _device->run();
       _device->drop();
+      _ResetWorld();
+      _ResetEntities();
+      _ResetShaders();
     }
     _device = device;
     if (!_device)

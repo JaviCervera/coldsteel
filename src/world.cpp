@@ -235,4 +235,13 @@ extern "C"
     return node ? &node->getValue() : NULL;
   }
 
+  void _ResetWorld()
+  {
+    _skybox = NULL;
+    _skydome = NULL;
+    _hasSetAmbient = false;
+    _cameras.clear();
+    _cameraDatas.clear();
+  }
+
 } // extern "C"

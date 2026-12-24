@@ -307,6 +307,11 @@ extern "C"
     }
   }
 
+  void _ResetEntities()
+  {
+    _colliders.clear();
+  }
+
   EXPORT bool_t CALL EntityCollision(ISceneNode *entity)
   {
     return entity->getTriangleSelector() != NULL;
