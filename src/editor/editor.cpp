@@ -86,17 +86,6 @@ static int parseConfigInt(const char *value, int defaultValue)
   return (int)parsed;
 }
 
-static irr::core::stringc trimConfigText(const irr::core::stringc &text)
-{
-  irr::u32 start = 0;
-  irr::u32 end = text.size();
-  while (start < end && isConfigSpace(text[start]))
-    ++start;
-  while (end > start && isConfigSpace(text[end - 1]))
-    --end;
-  return text.subString(start, end - start);
-}
-
 enum PendingAction
 {
   ACTION_NONE,
@@ -226,80 +215,6 @@ static bool writeFile(const char *path, const irr::core::stringc &text)
   if (fclose(file) != 0)
     ok = false;
   return ok;
-}
-
-static void saveFullscreenSetting(const char *path, bool fullscreen)
-{
-  const irr::core::stringc value = fullscreen ? "1" : "0";
-  irr::core::stringc content;
-  if (!readFile(path, content))
-  {
-    irr::core::stringc output = "[display]\nfullscreen=";
-    output += value;
-    output += "\n";
-    writeFile(path, output);
-    return;
-  }
-
-  irr::core::stringc output;
-  irr::core::stringc currentSection;
-  bool updated = false;
-  bool hasDisplaySection = false;
-  irr::u32 pos = 0;
-  while (pos < content.size())
-  {
-    irr::u32 end = pos;
-    while (end < content.size() && content[end] != '\n')
-      ++end;
-    irr::core::stringc line = content.subString(pos, end - pos);
-    irr::core::stringc trimmed = trimConfigText(line);
-    if (trimmed.size() > 0 && trimmed[0] == '[')
-    {
-      irr::s32 close = trimmed.findLast(']');
-      if (close > 0)
-      {
-        currentSection = trimConfigText(trimmed.subString(1, (irr::u32)close - 1));
-        if (equalsIgnoreCase(currentSection.c_str(), "display"))
-          hasDisplaySection = true;
-      }
-    }
-    else if (equalsIgnoreCase(currentSection.c_str(), "display"))
-    {
-      irr::s32 equals = trimmed.findFirst('=');
-      if (equals > 0)
-      {
-        irr::core::stringc key = trimConfigText(trimmed.subString(0, (irr::u32)equals));
-        if (equalsIgnoreCase(key.c_str(), "fullscreen"))
-        {
-          line = "fullscreen=";
-          line += value;
-          updated = true;
-        }
-      }
-    }
-    output += line;
-    if (end < content.size())
-      output += "\n";
-    pos = end + 1;
-  }
-
-  if (!updated)
-  {
-    if (!hasDisplaySection)
-    {
-      if (output.size() > 0 && output[output.size() - 1] != '\n')
-        output += "\n";
-      output += "[display]\n";
-    }
-    else if (output.size() > 0 && output[output.size() - 1] != '\n')
-    {
-      output += "\n";
-    }
-    output += "fullscreen=";
-    output += value;
-    output += "\n";
-  }
-  writeFile(path, output);
 }
 
 static bool fileExists(const char *path)
@@ -2613,7 +2528,6 @@ extern "C"
     {
       fullscreen = g_fullscreenOverrideValue;
       g_fullscreenOverrideActive = false;
-      saveFullscreenSetting(configPath.c_str(), fullscreen);
     }
     int width = parseConfigInt(g_sdk->IniGet("display", "width"), 640);
     int height = parseConfigInt(g_sdk->IniGet("display", "height"), 480);
