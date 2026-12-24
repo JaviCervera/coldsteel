@@ -975,53 +975,67 @@ static void testHelpDocument()
       "void OpenScreen(int width)\n"
       "```\n");
 
-  CHECK(doc.lineCount() == 8);
+  CHECK(doc.lineCount() == 9);
   CHECK_TEXT(doc.line(0).c_str(), "Title");
-  CHECK_TEXT(doc.line(2).c_str(), "Index > Screen > OpenScreen");
-  CHECK_TEXT(doc.line(4).c_str(), "Use OpenScreen with this link.");
-  CHECK_TEXT(doc.line(6).c_str(), "void OpenScreen(int width)");
+  CHECK_TEXT(doc.line(1).c_str(), "=====");
+  CHECK_TEXT(doc.line(2).c_str(), "");
+  CHECK_TEXT(doc.line(3).c_str(), "Index > Screen > OpenScreen");
+  CHECK_TEXT(doc.line(5).c_str(), "Use OpenScreen with this link.");
+  CHECK_TEXT(doc.line(7).c_str(), "void OpenScreen(int width)");
 
-  const irr::core::array<HelpSpan> &breadcrumbSpans = doc.spansForLine(2);
+  const irr::core::array<HelpSpan> &breadcrumbSpans = doc.spansForLine(3);
   CHECK(breadcrumbSpans.size() == 2);
   CHECK(breadcrumbSpans[0].start == 0 && breadcrumbSpans[0].end == 5 &&
         breadcrumbSpans[0].style == HELP_STYLE_LINK);
   CHECK(breadcrumbSpans[1].start == 8 && breadcrumbSpans[1].end == 14 &&
         breadcrumbSpans[1].style == HELP_STYLE_LINK);
 
-  const irr::core::array<HelpSpan> &inlineSpans = doc.spansForLine(4);
+  const irr::core::array<HelpSpan> &inlineSpans = doc.spansForLine(5);
   CHECK(inlineSpans.size() == 2);
   CHECK(inlineSpans[0].start == 4 && inlineSpans[0].end == 14 &&
         inlineSpans[0].style == HELP_STYLE_CODE);
   CHECK(inlineSpans[1].start == 20 && inlineSpans[1].end == 29 &&
         inlineSpans[1].style == HELP_STYLE_LINK);
 
-  const irr::core::array<HelpSpan> &codeSpans = doc.spansForLine(6);
+  const irr::core::array<HelpSpan> &codeSpans = doc.spansForLine(7);
   CHECK(codeSpans.size() == 1);
   CHECK(codeSpans[0].start == 0 && codeSpans[0].end == 26 &&
         codeSpans[0].style == HELP_STYLE_CODE);
 
   CHECK(doc.links().size() == 3);
-  CHECK(doc.linkIndexAt(2, 1) == 0);
-  CHECK(doc.linkIndexAt(2, 10) == 1);
-  CHECK(doc.linkIndexAt(4, 22) == 2);
-  CHECK(doc.linkIndexAt(4, 0) == -1);
+  CHECK(doc.linkIndexAt(3, 1) == 0);
+  CHECK(doc.linkIndexAt(3, 10) == 1);
+  CHECK(doc.linkIndexAt(5, 22) == 2);
+  CHECK(doc.linkIndexAt(5, 0) == -1);
   CHECK(doc.linkIndexAt(99, 0) == -1);
   irr::core::stringc target;
-  CHECK(doc.linkAt(2, 1, target));
+  CHECK(doc.linkAt(3, 1, target));
   CHECK_TEXT(target.c_str(), "index.md");
-  CHECK(doc.linkAt(2, 10, target));
+  CHECK(doc.linkAt(3, 10, target));
   CHECK_TEXT(target.c_str(), "m0000001.md");
-  CHECK(doc.linkAt(4, 22, target));
+  CHECK(doc.linkAt(5, 22, target));
   CHECK_TEXT(target.c_str(), "f0000001.md");
-  CHECK(!doc.linkAt(4, 0, target));
+  CHECK(!doc.linkAt(5, 0, target));
   CHECK(!doc.linkAt(99, 0, target));
   CHECK(doc.line(99).size() == 0);
   CHECK(doc.spansForLine(99).size() == 0);
-  CHECK_TEXT(doc.line(1).c_str(), "");
   CHECK_TEXT(doc.displayText().c_str(),
-             "Title\n\nIndex > Screen > OpenScreen\n\n"
+             "Title\n=====\n\nIndex > Screen > OpenScreen\n\n"
              "Use OpenScreen with this link.\n\n"
              "void OpenScreen(int width)\n");
+
+  HelpDocument headings;
+  headings.parse("# One\n\n## Two\n\n### Three\n\n#NotAHeading\n");
+  CHECK(headings.lineCount() == 11);
+  CHECK_TEXT(headings.line(0).c_str(), "One");
+  CHECK_TEXT(headings.line(1).c_str(), "===");
+  CHECK_TEXT(headings.line(2).c_str(), "");
+  CHECK_TEXT(headings.line(3).c_str(), "Two");
+  CHECK_TEXT(headings.line(4).c_str(), "---");
+  CHECK_TEXT(headings.line(5).c_str(), "");
+  CHECK_TEXT(headings.line(6).c_str(), "Three");
+  CHECK_TEXT(headings.line(7).c_str(), "~~~~~");
+  CHECK_TEXT(headings.line(9).c_str(), "#NotAHeading");
 
   HelpSymbolTable symbols;
   symbols.parse(

@@ -192,6 +192,7 @@ void HelpDocument::parse(const irr::core::stringc &source)
     }
 
     HelpLine out;
+    int headingLevel = 0;
     if (inCode)
     {
       out.text = raw;
@@ -200,13 +201,33 @@ void HelpDocument::parse(const irr::core::stringc &source)
     else
     {
       int contentStart = 0;
-      if (raw.size() >= 2 && raw[0] == '#' && raw[1] == ' ')
-        contentStart = 2;
+      if (raw.size() >= 4 && raw[0] == '#' && raw[1] == '#' && raw[2] == '#' &&
+          raw[3] == ' ')
+      {
+        headingLevel = 3;
+        contentStart = 4;
+      }
       else if (raw.size() >= 3 && raw[0] == '#' && raw[1] == '#' && raw[2] == ' ')
+      {
+        headingLevel = 2;
         contentStart = 3;
+      }
+      else if (raw.size() >= 2 && raw[0] == '#' && raw[1] == ' ')
+      {
+        headingLevel = 1;
+        contentStart = 2;
+      }
       parseInline(raw, contentStart, (int)m_lines.size(), out, m_links);
     }
     m_lines.push_back(out);
+    if (headingLevel > 0 && out.text.size() > 0)
+    {
+      HelpLine underline;
+      const char marker = headingLevel == 1 ? '=' : (headingLevel == 2 ? '-' : '~');
+      for (irr::u32 i = 0; i < out.text.size(); ++i)
+        underline.text.append(marker);
+      m_lines.push_back(underline);
+    }
   }
 }
 
