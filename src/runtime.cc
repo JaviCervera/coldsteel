@@ -192,8 +192,10 @@ static void RunEditorInteractive()
   for (;;)
   {
     const int result = editor_run();
-    if (result != EDITOR_RESULT_RUN)
+    if (result == EDITOR_RESULT_EXIT)
       break;
+    if (result == EDITOR_RESULT_REOPEN)
+      continue;
     const stringc projectDir = editor_current_run_dir();
     RunScriptFromEditor(projectDir);
   }

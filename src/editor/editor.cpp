@@ -86,6 +86,17 @@ static int parseConfigInt(const char *value, int defaultValue)
   return (int)parsed;
 }
 
+static irr::core::stringc trimConfigText(const irr::core::stringc &text)
+{
+  irr::u32 start = 0;
+  irr::u32 end = text.size();
+  while (start < end && isConfigSpace(text[start]))
+    ++start;
+  while (end > start && isConfigSpace(text[end - 1]))
+    --end;
+  return text.subString(start, end - start);
+}
+
 enum PendingAction
 {
   ACTION_NONE,
@@ -138,6 +149,8 @@ static irr::core::stringc g_pendingStatus;
 static irr::core::stringc g_pendingError;
 static irr::core::stringc g_runDir;
 static bool g_editorFullscreen = false;
+static bool g_fullscreenOverrideActive = false;
+static bool g_fullscreenOverrideValue = false;
 
 struct HelpUi
 {
@@ -213,6 +226,80 @@ static bool writeFile(const char *path, const irr::core::stringc &text)
   if (fclose(file) != 0)
     ok = false;
   return ok;
+}
+
+static void saveFullscreenSetting(const char *path, bool fullscreen)
+{
+  const irr::core::stringc value = fullscreen ? "1" : "0";
+  irr::core::stringc content;
+  if (!readFile(path, content))
+  {
+    irr::core::stringc output = "[display]\nfullscreen=";
+    output += value;
+    output += "\n";
+    writeFile(path, output);
+    return;
+  }
+
+  irr::core::stringc output;
+  irr::core::stringc currentSection;
+  bool updated = false;
+  bool hasDisplaySection = false;
+  irr::u32 pos = 0;
+  while (pos < content.size())
+  {
+    irr::u32 end = pos;
+    while (end < content.size() && content[end] != '\n')
+      ++end;
+    irr::core::stringc line = content.subString(pos, end - pos);
+    irr::core::stringc trimmed = trimConfigText(line);
+    if (trimmed.size() > 0 && trimmed[0] == '[')
+    {
+      irr::s32 close = trimmed.findLast(']');
+      if (close > 0)
+      {
+        currentSection = trimConfigText(trimmed.subString(1, (irr::u32)close - 1));
+        if (equalsIgnoreCase(currentSection.c_str(), "display"))
+          hasDisplaySection = true;
+      }
+    }
+    else if (equalsIgnoreCase(currentSection.c_str(), "display"))
+    {
+      irr::s32 equals = trimmed.findFirst('=');
+      if (equals > 0)
+      {
+        irr::core::stringc key = trimConfigText(trimmed.subString(0, (irr::u32)equals));
+        if (equalsIgnoreCase(key.c_str(), "fullscreen"))
+        {
+          line = "fullscreen=";
+          line += value;
+          updated = true;
+        }
+      }
+    }
+    output += line;
+    if (end < content.size())
+      output += "\n";
+    pos = end + 1;
+  }
+
+  if (!updated)
+  {
+    if (!hasDisplaySection)
+    {
+      if (output.size() > 0 && output[output.size() - 1] != '\n')
+        output += "\n";
+      output += "[display]\n";
+    }
+    else if (output.size() > 0 && output[output.size() - 1] != '\n')
+    {
+      output += "\n";
+    }
+    output += "fullscreen=";
+    output += value;
+    output += "\n";
+  }
+  writeFile(path, output);
 }
 
 static bool fileExists(const char *path)
@@ -353,6 +440,7 @@ public:
         m_tabs(g_session.tabs), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
         m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
         m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false), m_runRequested(false),
+        m_reopenRequested(false),
         m_statusMessage(g_pendingStatus.size() > 0 ? g_pendingStatus : (g_session.statusMessage.size() > 0 ? g_session.statusMessage : irr::core::stringc("Ready"))),
         m_shownStatusMessage(), m_shownStatusCursor(),
         m_findBar(NULL), m_findLabel(NULL), m_findEdit(NULL), m_replaceLabel(NULL),
@@ -391,6 +479,11 @@ public:
     return m_runRequested;
   }
 
+  bool reopenRequested() const
+  {
+    return m_reopenRequested;
+  }
+
   void saveToSession()
   {
     g_session.activeIndex = activeIndex();
@@ -402,7 +495,7 @@ public:
 
   void run()
   {
-    while (!g_sdk->ScreenShouldClose() && !m_shouldExit && !m_runRequested)
+    while (!g_sdk->ScreenShouldClose() && !m_shouldExit && !m_runRequested && !m_reopenRequested)
     {
       DialogKind dialogBefore = m_dialogKind;
       processEvents();
@@ -452,6 +545,7 @@ private:
   bool m_shouldExit;
   bool m_suppressEditorInput;
   bool m_runRequested;
+  bool m_reopenRequested;
   irr::core::stringc m_statusMessage;
   irr::core::stringc m_shownStatusMessage;
   irr::core::stringc m_shownStatusCursor;
@@ -1253,7 +1347,9 @@ private:
     bool shift = shiftDown();
     bool alt = altDown();
     bool handled = true;
-    if (control && g_sdk->KeyHit(KEY_N))
+    if (alt && g_sdk->KeyHit(KEY_RETURN))
+      actionToggleFullscreen();
+    else if (control && g_sdk->KeyHit(KEY_N))
       actionNew();
     else if (control && g_sdk->KeyHit(KEY_O))
       actionOpen();
@@ -1312,6 +1408,15 @@ private:
     if (m_dialogKind != DIALOG_NONE)
       return;
     openFindBar(true);
+  }
+
+  void actionToggleFullscreen()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    g_fullscreenOverrideActive = true;
+    g_fullscreenOverrideValue = !g_editorFullscreen;
+    m_reopenRequested = true;
   }
 
   void actionRun()
@@ -2503,7 +2608,13 @@ extern "C"
 
     const irr::core::stringc configPath = g_bindir + "/editor/config.ini";
     g_sdk->LoadIni(configPath.c_str());
-    const bool fullscreen = parseConfigBool(g_sdk->IniGet("display", "fullscreen"), false);
+    bool fullscreen = parseConfigBool(g_sdk->IniGet("display", "fullscreen"), false);
+    if (g_fullscreenOverrideActive)
+    {
+      fullscreen = g_fullscreenOverrideValue;
+      g_fullscreenOverrideActive = false;
+      saveFullscreenSetting(configPath.c_str(), fullscreen);
+    }
     int width = parseConfigInt(g_sdk->IniGet("display", "width"), 640);
     int height = parseConfigInt(g_sdk->IniGet("display", "height"), 480);
     int depth = parseConfigInt(g_sdk->IniGet("display", "depth"), 0);
@@ -2735,7 +2846,12 @@ extern "C"
                     statusBar, statusText, statusCursor, uiFont, headerHeight);
       app.run();
       app.saveToSession();
-      result = app.runRequested() ? EDITOR_RESULT_RUN : EDITOR_RESULT_EXIT;
+      if (app.reopenRequested())
+        result = EDITOR_RESULT_REOPEN;
+      else if (app.runRequested())
+        result = EDITOR_RESULT_RUN;
+      else
+        result = EDITOR_RESULT_EXIT;
     }
     g_sdk->CloseScreen();
     if (result == EDITOR_RESULT_EXIT)

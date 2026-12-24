@@ -5,7 +5,8 @@
 enum EditorRunResult
 {
   EDITOR_RESULT_EXIT = 0,
-  EDITOR_RESULT_RUN = 1
+  EDITOR_RESULT_RUN = 1,
+  EDITOR_RESULT_REOPEN = 2
 };
 
 #ifdef __cplusplus
