@@ -2445,7 +2445,7 @@ extern "C"
     g_surfaceWidth = 0;
     g_surfaceHeight = 0;
 
-    g_sdk->SetDriver(DRIVER_SOFTWAREFAST);
+    g_sdk->SetDriver(DRIVER_OPENGL);
     g_sdk->OpenScreen(640, 480, g_sdk->DesktopDepth(), SCREEN_RESIZABLE);
     g_sdk->SetScreenFPS(60);
     g_sdk->SetScreenTitle("ColdSteel - <untitled>");

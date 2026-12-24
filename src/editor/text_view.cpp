@@ -14,7 +14,7 @@ static const int DOUBLE_CLICK_MS = 350;
 
 static int plainTextColor(ColdSteelSDK *sdk)
 {
-  return sdk->RGB(238, 230, 165);
+  return sdk->RGB(255, 255, 255);
 }
 
 static int luaTokenColor(ColdSteelSDK *sdk, LuaTokenType type)
@@ -22,7 +22,7 @@ static int luaTokenColor(ColdSteelSDK *sdk, LuaTokenType type)
   switch (type)
   {
   case LUA_TOKEN_KEYWORD:
-    return sdk->RGB(255, 255, 255);
+    return sdk->RGB(238, 230, 165);
   case LUA_TOKEN_STRING:
     return sdk->RGB(240, 155, 95);
   case LUA_TOKEN_COMMENT:
