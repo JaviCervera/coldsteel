@@ -137,6 +137,7 @@ static EditorSession g_session;
 static irr::core::stringc g_pendingStatus;
 static irr::core::stringc g_pendingError;
 static irr::core::stringc g_runDir;
+static irr::core::array<irr::core::stringc> g_startupPaths;
 static bool g_editorFullscreen = false;
 static bool g_sessionFullscreenSet = false;
 static bool g_sessionFullscreen = false;
@@ -376,6 +377,7 @@ public:
       addHelpTab();
     else
       restoreTabs();
+    openStartupPaths();
     updateRunAvailability();
     if (g_pendingError.size() > 0)
     {
@@ -1470,6 +1472,20 @@ private:
     focusActiveTab();
   }
 
+  void openStartupPaths()
+  {
+    if (g_startupPaths.size() == 0)
+      return;
+    irr::core::array<irr::core::stringc> paths = g_startupPaths;
+    g_startupPaths.clear();
+    const irr::core::stringc firstPath = editor::resolvePath(paths[0].c_str(), g_sdk->CurrentDir());
+    for (irr::u32 i = 0; i < paths.size(); ++i)
+      openFilePath(paths[i].c_str());
+    const int firstIndex = findTabByPath(firstPath);
+    if (firstIndex > 0)
+      selectTab(firstIndex);
+  }
+
   int addHelpTab()
   {
     int idx = g_sdk->AddControlItem(m_tabbar, "Help", 0);
@@ -2493,6 +2509,12 @@ extern "C"
     g_sdk = sdk;
     g_bindir = bindir ? bindir : "";
     return COLDSTEEL_SDK_VERSION;
+  }
+
+  void editor_queue_open_path(const char *path)
+  {
+    if (path && path[0])
+      g_startupPaths.push_back(irr::core::stringc(path));
   }
 
   const char *editor_current_run_dir()

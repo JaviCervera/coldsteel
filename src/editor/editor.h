@@ -15,6 +15,7 @@ extern "C"
 #endif
 
 int editor_load(ColdSteelSDK *sdk, const char *bindir);
+void editor_queue_open_path(const char *path);
 int editor_run();
 const char *editor_current_run_dir();
 void editor_set_status_message(const char *message);

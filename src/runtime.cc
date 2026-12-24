@@ -14,6 +14,7 @@
 #include "internal/audio.h"
 #endif
 #include <stdio.h>
+#include <string.h>
 #ifdef _WIN32
 #include <Windows.h>
 #endif
@@ -43,6 +44,7 @@ static void Error(const char *msg)
 enum Mode
 {
   MODE_RUN,
+  MODE_EDIT,
   MODE_BUILD,
   MODE_BUILD_WEB
 };
@@ -51,44 +53,160 @@ struct Options
 {
   Mode mode;
   stringc dir;
+  irr::core::array<stringc> editPaths;
   bool precompile;
   bool no_args;
 
-  Options(Mode mode, const stringc &dir, bool precompile, bool no_args)
-      : mode(mode), dir(dir), precompile(precompile), no_args(no_args) {}
+  Options()
+      : mode(MODE_RUN), dir(), editPaths(), precompile(true), no_args(false) {}
 
-  static Options Parse(int argc, char *argv[])
-  {
-    if (argc != 1 && argc != 3)
-      Error("Usage: coldsteel mode project_dir (mode=run,build,build_web)");
-    const Mode mode = (argc > 1) ? ParseMode(argv[1]) : MODE_RUN;
-    stringc dir = (argc > 2) ? argv[2] : "";
-    if (dir != "")
-    {
-      dir = RealDir(IsDir(dir) ? dir : core::stringc(ExtractDir(dir.c_str())));
-    }
-    if (dir.findLast('\\') == dir.size() - 1 || dir.findLast('/') == dir.size() - 1)
-      dir = dir.subString(0, dir.size() - 1);
-#ifdef __APPLE__
-    if (dir == "")
-      dir = BinDir().c_str();
-#endif
-    return Options(mode, dir, true, argc == 1);
-  }
-
-private:
-  static Mode ParseMode(const stringc &mode_name)
-  {
-    if (mode_name == "run")
-      return MODE_RUN;
-    if (mode_name == "build")
-      return MODE_BUILD;
-    if (mode_name == "build_web")
-      return MODE_BUILD_WEB;
-    Error((stringc("Invalid mode ") + mode_name + ". Accepted values: run, build, build_web").c_str());
-    return MODE_RUN;
-  }
+  static Options Parse(int argc, char *argv[]);
 };
+
+static void Usage()
+{
+  Error("Usage: coldsteel [run [project_dir] | edit [path ...] | build [project_dir] | build-web [project_dir] | path ...]");
+}
+
+static stringc TrimTrailingSlash(const stringc &dir)
+{
+  if (dir.size() <= 1)
+    return dir;
+  const char last = dir[dir.size() - 1];
+  if (last == '/' || last == '\\')
+  {
+    if (dir.size() == 3 && dir[1] == ':')
+      return dir;
+    return dir.subString(0, dir.size() - 1);
+  }
+  return dir;
+}
+
+static stringc ResolveProjectDir(const char *path)
+{
+  if (!path || !path[0])
+    return "";
+  stringc dir;
+  if (IsDir(path))
+    dir = RealDir(path);
+  else
+  {
+    stringc parent = ExtractDir(path);
+    if (parent == "")
+      parent = ".";
+    dir = RealDir(parent.c_str());
+  }
+  return TrimTrailingSlash(dir);
+}
+
+static stringc ResolveExistingOrOriginal(const char *path)
+{
+  if (!path || !path[0])
+    return "";
+  if (IsDir(path))
+    return TrimTrailingSlash(RealDir(path));
+  FILE *file = fopen(path, "rb");
+  if (file)
+  {
+    fclose(file);
+    return TrimTrailingSlash(RealDir(path));
+  }
+  return stringc(path);
+}
+
+static void AddEditorArgument(Options &opts, const char *arg)
+{
+  if (!arg || !arg[0])
+    return;
+  if (IsDir(arg))
+  {
+    const stringc dir = TrimTrailingSlash(RealDir(arg));
+    if (opts.dir == "")
+      opts.dir = dir;
+    const stringc mainPath = dir + "/main.lua";
+    FILE *file = fopen(mainPath.c_str(), "rb");
+    if (file)
+    {
+      fclose(file);
+      opts.editPaths.push_back(mainPath);
+    }
+    return;
+  }
+  const stringc path = ResolveExistingOrOriginal(arg);
+  if (path == "")
+    return;
+  opts.editPaths.push_back(path);
+  if (opts.dir == "")
+  {
+    stringc parent = ExtractDir(path.c_str());
+    if (parent == "")
+      parent = ".";
+    if (IsDir(parent.c_str()))
+      opts.dir = TrimTrailingSlash(RealDir(parent.c_str()));
+    else
+      opts.dir = RealDir(".");
+  }
+}
+
+Options Options::Parse(int argc, char *argv[])
+{
+  Options opts;
+  if (argc <= 1)
+  {
+    opts.no_args = true;
+#ifdef __APPLE__
+    opts.dir = BinDir().c_str();
+#endif
+    return opts;
+  }
+
+  const char *command = argv[1];
+  if (strcmp(command, "run") == 0)
+  {
+    if (argc > 3)
+      Usage();
+    opts.mode = MODE_RUN;
+    if (argc == 3)
+      opts.dir = ResolveProjectDir(argv[2]);
+#ifdef __APPLE__
+    if (opts.dir == "")
+      opts.dir = BinDir().c_str();
+#endif
+    return opts;
+  }
+
+  if (strcmp(command, "build") == 0 || strcmp(command, "build-web") == 0)
+  {
+    if (argc > 3)
+      Usage();
+    opts.mode = (strcmp(command, "build") == 0) ? MODE_BUILD : MODE_BUILD_WEB;
+    opts.dir = (argc == 3) ? ResolveProjectDir(argv[2]) : TrimTrailingSlash(RealDir("."));
+    if (opts.dir == "")
+      opts.dir = TrimTrailingSlash(RealDir("."));
+    return opts;
+  }
+
+  if (strcmp(command, "edit") == 0)
+  {
+    opts.mode = MODE_EDIT;
+    for (int i = 2; i < argc; ++i)
+      AddEditorArgument(opts, argv[i]);
+#ifdef __APPLE__
+    if (opts.dir == "")
+      opts.dir = BinDir().c_str();
+#endif
+    return opts;
+  }
+
+  opts.mode = MODE_EDIT;
+  for (int i = 1; i < argc; ++i)
+    AddEditorArgument(opts, argv[i]);
+#ifdef __APPLE__
+  if (opts.dir == "")
+    opts.dir = BinDir().c_str();
+#endif
+  return opts;
+}
 
 // ====================================
 // Main program
@@ -185,10 +303,12 @@ static void RunScriptFromEditor(const stringc &projectDir)
   }
 }
 
-static void RunEditorInteractive()
+static void RunEditorInteractive(const Options &opts)
 {
   const stringc bindir = BinDir();
   editor_load((ColdSteelSDK *)Scripting::Get().GetSDKPtr(), bindir.c_str());
+  for (irr::u32 i = 0; i < opts.editPaths.size(); ++i)
+    editor_queue_open_path(opts.editPaths[i].c_str());
   for (;;)
   {
     const int result = editor_run();
@@ -203,11 +323,11 @@ static void RunEditorInteractive()
 
 #endif // !__EMSCRIPTEN__
 
-static void Run(bool no_args)
+static void Run(const Options &opts)
 {
   if (!Scripting::Get().Load("main.lua"))
   {
-    if (no_args)
+    if (opts.no_args)
     {
 #ifdef __EMSCRIPTEN__
       Editor editor(BinDir().c_str());
@@ -221,7 +341,7 @@ static void Run(bool no_args)
       }
       puts((stringc("ColdSteel: ") + editor.LastError()).c_str());
 #else
-      RunEditorInteractive();
+      RunEditorInteractive(opts);
       return;
 #endif
     }
@@ -269,7 +389,12 @@ int main(
   switch (opts.mode)
   {
   case MODE_RUN:
-    Run(opts.no_args);
+    Run(opts);
+    break;
+  case MODE_EDIT:
+#ifndef __EMSCRIPTEN__
+    RunEditorInteractive(opts);
+#endif
     break;
   case MODE_BUILD:
     Build(opts.dir, opts.precompile);
