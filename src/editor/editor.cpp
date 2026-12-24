@@ -15,6 +15,8 @@
 #include "editor.h"
 #include "file_utils.h"
 #include "lua_completion.h"
+#include "project_package.h"
+#include "project_packager.h"
 #include "text_search.h"
 #include "text_view.h"
 #ifdef _WIN32
@@ -95,7 +97,8 @@ enum PendingAction
   ACTION_CLOSE_ALL,
   ACTION_EXIT,
   ACTION_SAVE_ALL,
-  ACTION_RUN
+  ACTION_RUN,
+  ACTION_PACKAGE
 };
 
 enum DialogKind
@@ -103,9 +106,11 @@ enum DialogKind
   DIALOG_NONE,
   DIALOG_OPEN,
   DIALOG_SAVE_AS,
+  DIALOG_PACKAGE,
   DIALOG_CONFIRM_CLOSE,
   DIALOG_CONFIRM_OVERWRITE,
   DIALOG_CONFIRM_RUN,
+  DIALOG_CONFIRM_PACKAGE,
   DIALOG_MESSAGE
 };
 
@@ -348,11 +353,14 @@ class EditorApp
 {
 public:
   EditorApp(Control *tabbar, Control *programMenu, Control *runToolbarButton,
-            Texture *runIcon, Texture *runDisabledIcon, const HelpUi &helpUi,
+            Texture *runIcon, Texture *runDisabledIcon, Control *packageToolbarButton,
+            Texture *packageIcon, Texture *packageDisabledIcon, const HelpUi &helpUi,
             Control *statusBar, Control *statusText, Control *statusCursor,
             Font *statusFont, int headerHeight, Control *completionList)
       : m_tabbar(tabbar), m_programMenu(programMenu), m_runToolbarButton(runToolbarButton),
         m_runIcon(runIcon), m_runDisabledIcon(runDisabledIcon),
+        m_packageToolbarButton(packageToolbarButton), m_packageIcon(packageIcon),
+        m_packageDisabledIcon(packageDisabledIcon),
         m_statusBar(statusBar), m_statusText(statusText),
         m_statusCursor(statusCursor), m_statusFont(statusFont), m_headerHeight(headerHeight),
         m_completionList(completionList), m_completionBuiltinNames(), m_completionCandidates(),
@@ -425,7 +433,8 @@ public:
     {
       DialogKind dialogBefore = m_dialogKind;
       processEvents();
-      if (m_dialogKind == DIALOG_SAVE_AS || m_dialogKind == DIALOG_OPEN)
+      if (m_dialogKind == DIALOG_SAVE_AS || m_dialogKind == DIALOG_OPEN ||
+          m_dialogKind == DIALOG_PACKAGE)
       {
         if (g_sdk->KeyHit(KEY_RETURN) && m_fileEdit && g_sdk->FocusedControl() == m_fileEdit)
           handleFileDialogOkTyped();
@@ -444,7 +453,8 @@ public:
           closeCompletion();
           m_suppressEditorInput = true;
         }
-        else if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS)
+        else if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS ||
+                 m_dialogKind == DIALOG_PACKAGE)
           handleEscape();
         else if (m_dialogKind == DIALOG_NONE && dialogBefore == DIALOG_NONE)
           handleEscape();
@@ -459,6 +469,9 @@ private:
   Control *m_runToolbarButton;
   Texture *m_runIcon;
   Texture *m_runDisabledIcon;
+  Control *m_packageToolbarButton;
+  Texture *m_packageIcon;
+  Texture *m_packageDisabledIcon;
   Control *m_statusBar;
   Control *m_statusText;
   Control *m_statusCursor;
@@ -536,6 +549,15 @@ private:
   EditorTab *activeTab() const
   {
     return tabAt(activeIndex());
+  }
+
+  bool activeProjectRoot(irr::core::stringc &projectRoot) const
+  {
+    projectRoot = "";
+    const EditorTab *active = activeTab();
+    if (!active || active->isHelp || active->name == "")
+      return false;
+    return editor::findProjectRoot(active->name, projectRoot);
   }
 
   Control *findChildOfType(Control *parent, int type) const
@@ -636,13 +658,8 @@ private:
 
   void ensureProjectCompletionIndex()
   {
-    const EditorTab *active = activeTab();
     irr::core::stringc root;
-    if (active && !active->isHelp && active->name != "")
-    {
-      if (!editor::findProjectRoot(active->name, root))
-        root = "";
-    }
+    activeProjectRoot(root);
     if (root != m_completionProjectRoot)
     {
       m_completionProjectRoot = root;
@@ -1247,12 +1264,21 @@ private:
     m_runAvailable = canRun;
     if (m_programMenu && g_sdk->ControlNumItems(m_programMenu) >= 1)
       g_sdk->SetControlItemEnabled(m_programMenu, 1, canRun);
+    if (m_programMenu && g_sdk->ControlNumItems(m_programMenu) >= 2)
+      g_sdk->SetControlItemEnabled(m_programMenu, 2, canRun);
     if (m_runToolbarButton)
     {
       g_sdk->SetControlEnabled(m_runToolbarButton, canRun);
       Texture *icon = canRun ? m_runIcon : m_runDisabledIcon;
       if (icon)
         g_sdk->SetControlTexture(m_runToolbarButton, icon, 1);
+    }
+    if (m_packageToolbarButton)
+    {
+      g_sdk->SetControlEnabled(m_packageToolbarButton, canRun);
+      Texture *icon = canRun ? m_packageIcon : m_packageDisabledIcon;
+      if (icon)
+        g_sdk->SetControlTexture(m_packageToolbarButton, icon, 1);
     }
   }
 
@@ -1732,10 +1758,40 @@ private:
     startRun();
   }
 
-  void continueRunSave()
+  void actionPackage()
   {
     if (m_dialogKind != DIALOG_NONE)
       return;
+    if (!canRunActive())
+      return;
+    closeCompletion();
+    irr::core::stringc projectRoot;
+    if (!activeProjectRoot(projectRoot))
+    {
+      showError("Could not find main.lua in the project folder.");
+      return;
+    }
+    if (hasDirtyLuaTabs())
+    {
+      m_pendingAction = ACTION_PACKAGE;
+      m_pendingTab = 0;
+      m_pendingPath = "";
+      m_dialogKind = DIALOG_CONFIRM_PACKAGE;
+      m_messageBox = g_sdk->CreateMessageBox(
+          "ColdSteel", "Save changes before packaging?",
+          MESSAGEBOX_YES | MESSAGEBOX_NO | MESSAGEBOX_CANCEL);
+      if (!m_messageBox)
+      {
+        m_dialogKind = DIALOG_NONE;
+        cancelPendingAction();
+      }
+      return;
+    }
+    startPackage();
+  }
+
+  bool saveDirtyLuaTabs(PendingAction action)
+  {
     for (int i = 1; i <= (int)m_tabs.size(); ++i)
     {
       EditorTab *state = tabAt(i);
@@ -1747,21 +1803,37 @@ private:
         if (!saveTab(i, path.c_str()))
         {
           showError("Could not save file.");
-          return;
+          return false;
         }
       }
       else
       {
-        m_pendingAction = ACTION_RUN;
+        m_pendingAction = action;
         m_pendingTab = i;
         openSaveAsDialog(i);
-        return;
+        return false;
       }
     }
     m_pendingAction = ACTION_NONE;
     m_pendingTab = 0;
     m_pendingPath = "";
-    startRun();
+    return true;
+  }
+
+  void continueRunSave()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    if (saveDirtyLuaTabs(ACTION_RUN))
+      startRun();
+  }
+
+  void continuePackageSave()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    if (saveDirtyLuaTabs(ACTION_PACKAGE))
+      startPackage();
   }
 
   void startRun()
@@ -1778,6 +1850,70 @@ private:
     }
     g_runDir = projectDir;
     m_runRequested = true;
+  }
+
+  void startPackage()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    EditorTab *state = activeTab();
+    if (!state || !canRunActive())
+      return;
+    irr::core::stringc projectDir;
+    if (!activeProjectRoot(projectDir))
+    {
+      showError("Could not find main.lua in the project folder.");
+      return;
+    }
+    const irr::core::stringc initial = editor::defaultPackagePath(projectDir);
+    m_dialogKind = DIALOG_PACKAGE;
+    m_fileDialog = g_sdk->CreateFileOpenDialog("Package Project", NULL);
+    if (!m_fileDialog)
+    {
+      m_dialogKind = DIALOG_NONE;
+      cancelPendingAction();
+      return;
+    }
+    m_fileEdit = findChildOfType(m_fileDialog, CONTROL_EDITBOX);
+    if (m_fileEdit)
+    {
+      g_sdk->SetControlText(m_fileEdit, initial.c_str());
+      g_sdk->SetEditBoxCursorPos(m_fileEdit, (int)initial.size());
+      g_sdk->SetFocusedControl(m_fileEdit);
+    }
+  }
+
+  void doPackage(const char *rawPath)
+  {
+    irr::core::stringc projectDir;
+    if (!activeProjectRoot(projectDir))
+    {
+      showError("Could not find main.lua in the project folder.");
+      return;
+    }
+    irr::core::stringc outputPath = editor::resolvePath(rawPath, g_sdk->CurrentDir());
+    if (outputPath == "")
+    {
+      showError("Invalid package destination.");
+      return;
+    }
+#if !(defined(__APPLE__) && defined(__MACH__))
+    if (isDirectory(outputPath.c_str()))
+    {
+      showError("Package destination is a directory.");
+      return;
+    }
+#endif
+    outputPath = editor::ensurePackageExtension(outputPath);
+    irr::core::stringc error;
+    if (!editor::packageProject(projectDir, outputPath, error))
+    {
+      showError(error.size() > 0 ? error.c_str() : "Could not package project.");
+      return;
+    }
+    setStatus(irr::core::stringc("Packaged ") + outputPath);
+    g_sdk->SetFocusedControl(NULL);
+    m_suppressEditorInput = true;
   }
 
   void resizeTabs()
@@ -2053,7 +2189,9 @@ private:
 
   void handleFileDialogOkTyped()
   {
-    if ((m_dialogKind != DIALOG_SAVE_AS && m_dialogKind != DIALOG_OPEN) || !m_fileEdit)
+    if ((m_dialogKind != DIALOG_SAVE_AS && m_dialogKind != DIALOG_OPEN &&
+         m_dialogKind != DIALOG_PACKAGE) ||
+        !m_fileEdit)
       return;
     const char *editText = g_sdk->ControlText(m_fileEdit);
     if (!editText || !editText[0])
@@ -2061,10 +2199,12 @@ private:
     irr::core::stringc path = editor::resolvePath(editText, g_sdk->CurrentDir());
     if (path.size() == 0)
       return;
-    char last = path[path.size() - 1];
-    if (last == '/' || last == '\\' || isDirectory(path.c_str()))
-      return;
     DialogKind kind = m_dialogKind;
+    char last = path[path.size() - 1];
+    if (last == '/' || last == '\\')
+      return;
+    if (kind != DIALOG_PACKAGE && isDirectory(path.c_str()))
+      return;
     Control *dialog = m_fileDialog;
     m_dialogKind = DIALOG_NONE;
     m_suppressEditorInput = true;
@@ -2075,6 +2215,8 @@ private:
       g_sdk->FreeControl(dialog);
     if (kind == DIALOG_SAVE_AS)
       handleSaveAsPath(path.c_str());
+    else if (kind == DIALOG_PACKAGE)
+      doPackage(path.c_str());
     else
     {
       cancelPendingAction();
@@ -2148,6 +2290,9 @@ private:
     case ACTION_RUN:
       continueRunSave();
       break;
+    case ACTION_PACKAGE:
+      continuePackageSave();
+      break;
     default:
       updateWindowTitle();
       break;
@@ -2203,6 +2348,10 @@ private:
     else if (kind == DIALOG_SAVE_AS)
     {
       handleSaveAsPath(path);
+    }
+    else if (kind == DIALOG_PACKAGE)
+    {
+      doPackage(path);
     }
     else
       cancelPendingAction();
@@ -2339,6 +2488,22 @@ private:
       {
         cancelPendingAction();
         startRun();
+      }
+      else
+      {
+        cancelPendingAction();
+      }
+    }
+    else if (kind == DIALOG_CONFIRM_PACKAGE)
+    {
+      if (eventType == CONTROL_MESSAGEBOX_YES)
+      {
+        continuePackageSave();
+      }
+      else if (eventType == CONTROL_MESSAGEBOX_NO)
+      {
+        cancelPendingAction();
+        startPackage();
       }
       else
       {
@@ -2662,6 +2827,7 @@ private:
     case 207: actionFind(); return;
     case 208: actionReplace(); return;
     case 301: actionRun(); break;
+    case 302: actionPackage(); break;
     case 401: actionHelpHome(); break;
     case 402: actionHelpPrevious(); break;
     case 403: actionHelpNext(); break;
@@ -2684,6 +2850,7 @@ private:
     case 104: actionClose(); break;
     case 207: actionFind(); return;
     case 301: actionRun(); break;
+    case 302: actionPackage(); break;
     case 401: actionHelpHome(); break;
     case 402: actionHelpPrevious(); break;
     case 403: actionHelpNext(); break;
@@ -2753,7 +2920,8 @@ private:
             {
               if (m_fileDialog && g_sdk->ControlParent(eventCtrl) == m_fileDialog)
               {
-                if (m_dialogKind == DIALOG_SAVE_AS || m_dialogKind == DIALOG_OPEN)
+                if (m_dialogKind == DIALOG_SAVE_AS || m_dialogKind == DIALOG_OPEN ||
+                    m_dialogKind == DIALOG_PACKAGE)
                   handleFileDialogOkTyped();
               }
               else
@@ -2784,7 +2952,8 @@ private:
 
   void handleEscape()
   {
-    if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS)
+    if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS ||
+        m_dialogKind == DIALOG_PACKAGE)
     {
       cancelActiveDialog();
       return;
@@ -3107,12 +3276,14 @@ extern "C"
     addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H",
                 editShortcutColumn, 208);
 
-    static const char *const programLabels[] = {"Run"};
+    static const char *const programLabels[] = {"Run", "Package Project"};
     int programShortcutColumn =
-        maxMenuLabelWidth(uiFont, programLabels, 1) + 20;
+        maxMenuLabelWidth(uiFont, programLabels, 2) + 20;
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
     addMenuItem(programMenu, uiFont, "Run", "Ctrl+R",
                 programShortcutColumn, 301);
+    addMenuItem(programMenu, uiFont, "Package Project", NULL,
+                programShortcutColumn, 302);
 
     static const char *const helpLabels[] = {
         "Home", "Previous Page", "Next Page", "Quick Help", "About ColdSteel..."};
@@ -3157,6 +3328,15 @@ extern "C"
         g_sdk->SetControlTexture(runButton, icons[5], 1);
       g_sdk->SetControlTooltip(runButton, "Run (Ctrl+R)");
     }
+    Texture *packageIcon = g_sdk->LoadTexture((g_bindir + "/editor/package.png").c_str());
+    g_sdk->AddControlItem(toolbar, "   ", 302);
+    Control *packageButton = g_sdk->ControlChild(toolbar, 7);
+    if (packageButton)
+    {
+      if (packageIcon)
+        g_sdk->SetControlTexture(packageButton, packageIcon, 1);
+      g_sdk->SetControlTooltip(packageButton, "Package Project");
+    }
 
     Texture *homeIcon = g_sdk->LoadTexture((g_bindir + "/editor/home.png").c_str());
     Texture *prevIcon = g_sdk->LoadTexture((g_bindir + "/editor/prev.png").c_str());
@@ -3165,7 +3345,7 @@ extern "C"
     Texture *nextDisabledIcon = createDisabledIcon((g_bindir + "/editor/next.png").c_str());
 
     g_sdk->AddControlItem(toolbar, "   ", 401);
-    Control *helpHomeButton = g_sdk->ControlChild(toolbar, 7);
+    Control *helpHomeButton = g_sdk->ControlChild(toolbar, 8);
     if (helpHomeButton)
     {
       if (homeIcon)
@@ -3173,7 +3353,7 @@ extern "C"
       g_sdk->SetControlTooltip(helpHomeButton, "Home");
     }
     g_sdk->AddControlItem(toolbar, "   ", 402);
-    Control *helpPrevButton = g_sdk->ControlChild(toolbar, 8);
+    Control *helpPrevButton = g_sdk->ControlChild(toolbar, 9);
     if (helpPrevButton)
     {
       if (prevIcon)
@@ -3181,7 +3361,7 @@ extern "C"
       g_sdk->SetControlTooltip(helpPrevButton, "Previous Page");
     }
     g_sdk->AddControlItem(toolbar, "   ", 403);
-    Control *helpNextButton = g_sdk->ControlChild(toolbar, 9);
+    Control *helpNextButton = g_sdk->ControlChild(toolbar, 10);
     if (helpNextButton)
     {
       if (nextIcon)
@@ -3213,6 +3393,8 @@ extern "C"
 
     Texture *runDisabledIcon =
         createDisabledIcon((g_bindir + "/editor/run.png").c_str());
+    Texture *packageDisabledIcon =
+        createDisabledIcon((g_bindir + "/editor/package.png").c_str());
 
     Control *completionList = g_sdk->CreateListBox(0, 0, 10, 10, NULL);
     if (completionList)
@@ -3235,7 +3417,8 @@ extern "C"
 
     int result = EDITOR_RESULT_EXIT;
     {
-      EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon, helpUi,
+      EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon,
+                    packageButton, packageIcon, packageDisabledIcon, helpUi,
                     statusBar, statusText, statusCursor, uiFont, headerHeight, completionList);
       app.run();
       app.saveToSession();

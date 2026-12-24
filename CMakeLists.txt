@@ -71,6 +71,7 @@ if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 		src/editor/lua_completion.cpp
 		src/editor/lua_highlighter.cpp
 		src/editor/lua_symbols.cpp
+		src/editor/project_package.cpp
 		src/editor/text_document.cpp
 		src/editor/text_editor.cpp
 		src/editor/text_search.cpp)

@@ -4,6 +4,7 @@
 #include "../lua_completion.h"
 #include "../lua_highlighter.h"
 #include "../lua_symbols.h"
+#include "../project_package.h"
 #include "../text_document.h"
 #include "../text_editor.h"
 #include "../text_search.h"
@@ -1374,6 +1375,40 @@ static void testCompletionProjectScan()
   TEST_RMDIR(base.c_str());
 }
 
+static void testProjectPackagePaths()
+{
+  const irr::core::stringc extension = platformPackageExtension();
+#if defined(_WIN32)
+  CHECK_TEXT(extension.c_str(), ".exe");
+#elif defined(__APPLE__) && defined(__MACH__)
+  CHECK_TEXT(extension.c_str(), ".app");
+#else
+  CHECK_TEXT(extension.c_str(), "");
+#endif
+
+  const irr::core::stringc defaultPath = defaultPackagePath("/tmp/game");
+  CHECK_TEXT(defaultPath.c_str(), (irr::core::stringc("/tmp/game/game") + extension).c_str());
+  CHECK_TEXT(defaultPackagePath("/tmp/game/").c_str(),
+             (irr::core::stringc("/tmp/game/game") + extension).c_str());
+
+  const irr::core::stringc windowsPath = defaultPackagePath("C:\\work\\game");
+  CHECK_TEXT(windowsPath.c_str(),
+             (irr::core::stringc("C:\\work\\game\\game") + extension).c_str());
+
+  const irr::core::stringc withoutExtension = ensurePackageExtension("/tmp/output");
+  CHECK_TEXT(withoutExtension.c_str(), (irr::core::stringc("/tmp/output") + extension).c_str());
+  const irr::core::stringc withExtension = ensurePackageExtension(withoutExtension);
+  CHECK_TEXT(withExtension.c_str(), withoutExtension.c_str());
+  if (extension.size() > 0)
+  {
+    irr::core::stringc upperExtension = extension;
+    upperExtension.make_upper();
+    const irr::core::stringc upperPath = ensurePackageExtension(
+        irr::core::stringc("/tmp/output") + upperExtension);
+    CHECK_TEXT(upperPath.c_str(), (irr::core::stringc("/tmp/output") + upperExtension).c_str());
+  }
+}
+
 static void testDisplayConfig()
 {
   DisplayConfig config = resolveDisplayConfig(0, 0, true, 1920, 1080);
@@ -1432,6 +1467,7 @@ int main()
   testLuaSymbols();
   testLuaCompletionNames();
   testCompletionProjectScan();
+  testProjectPackagePaths();
   testDisplayConfig();
   testClearAndLoad();
 

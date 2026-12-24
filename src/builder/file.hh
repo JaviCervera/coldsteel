@@ -42,13 +42,13 @@ inline size_t filesize(const char *filename)
     return statbuf.st_size;
 }
 
-static void filecopy(const char *src, const char *dst)
+static bool filecopy(const char *src, const char *dst)
 {
 #ifdef _WIN32
-  CopyFileA(src, dst, false);
+  return CopyFileA(src, dst, false) != 0;
 #else
   const irr::core::stringc cmd = irr::core::stringc("cp \"") + src + "\" \"" + dst + "\"";
-  system(cmd.c_str());
+  return system(cmd.c_str()) == 0;
 #endif
 }
 
