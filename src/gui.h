@@ -86,6 +86,7 @@
 #define EDITBOX_SIMPLE 0
 #define EDITBOX_PASSWORD 1
 #define EDITBOX_MULTILINE 2
+#define EDITBOX_MULTILINE_READONLY 3
 /**@}*/
 
 #ifdef __cplusplus

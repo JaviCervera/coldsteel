@@ -9,7 +9,33 @@
 struct CursorAccess : CGUIEditBox
 {
   static s32 get(CGUIEditBox *box) { return static_cast<CursorAccess*>(box)->CursorPos; }
-  static void set(CGUIEditBox *box, s32 pos) { static_cast<CursorAccess*>(box)->CursorPos = pos; }
+  static void set(CGUIEditBox *box, s32 pos)
+  {
+    static_cast<CursorAccess*>(box)->CursorPos = pos;
+    static_cast<CursorAccess*>(box)->calculateScrollPos();
+  }
+};
+
+struct ReadOnlyEditBox : CGUIEditBox
+{
+  ReadOnlyEditBox(const wchar_t *text, bool border, IGUIEnvironment *environment,
+                  IGUIElement *parent, s32 id, const core::rect<s32> &rectangle)
+      : CGUIEditBox(text, border, environment, parent, id, rectangle) {}
+
+  virtual bool OnEvent(const SEvent &event)
+  {
+    if (event.EventType == EET_KEY_INPUT_EVENT && event.KeyInput.PressedDown)
+    {
+      const SEvent::SKeyInput &key = event.KeyInput;
+      if (key.Key == KEY_RETURN || key.Key == KEY_BACK || key.Key == KEY_DELETE)
+        return true;
+      if (key.Control && (key.Key == KEY_KEY_V || key.Key == KEY_KEY_X))
+        return true;
+      if (key.Char != 0 && !(key.Control && (key.Key == KEY_KEY_C || key.Key == KEY_KEY_A)))
+        return true;
+    }
+    return CGUIEditBox::OnEvent(event);
+  }
 };
 
 extern "C"
@@ -69,11 +95,22 @@ extern "C"
 
   EXPORT IGUIElement *CALL CreateEditBox(int x, int y, int width, int height, int type, IGUIElement *parent)
   {
-    IGUIEditBox *box = _asGUI()->addEditBox(L"", recti(x, y, x + width, y + height), true, _asResolveParent(parent));
+    IGUIEditBox *box;
+    if (type == EDITBOX_MULTILINE_READONLY)
+    {
+      ReadOnlyEditBox *readOnly = new ReadOnlyEditBox(L"", true, _asGUI(), _asResolveParent(parent),
+                                                      -1, recti(x, y, x + width, y + height));
+      readOnly->drop();
+      box = readOnly;
+    }
+    else
+    {
+      box = _asGUI()->addEditBox(L"", recti(x, y, x + width, y + height), true, _asResolveParent(parent));
+    }
     box->setTextAlignment(EGUIA_UPPERLEFT, EGUIA_UPPERLEFT);
     if (type == EDITBOX_PASSWORD)
       box->setPasswordBox(true, L'*');
-    else if (type == EDITBOX_MULTILINE)
+    else if (type == EDITBOX_MULTILINE || type == EDITBOX_MULTILINE_READONLY)
       box->setMultiLine(true);
     return box;
   }

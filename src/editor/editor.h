@@ -19,6 +19,10 @@ int editor_run();
 const char *editor_current_run_dir();
 void editor_set_status_message(const char *message);
 void editor_set_error_message(const char *message);
+void editor_clear_output();
+void editor_append_output(const char *text);
+void editor_set_output_visible(bool visible);
+bool editor_has_output();
 bool editor_is_fullscreen();
 
 #ifdef __cplusplus

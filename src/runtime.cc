@@ -136,8 +136,11 @@ static void RunScriptFromEditor(const stringc &projectDir)
   SetOsCwd(projectDir.c_str());
   ChangeDir(projectDir.c_str());
 
+  editor_clear_output();
+
   Scripting &scripting = Scripting::Get();
   scripting.Reset();
+  _SetOutputCallback(editor_append_output);
   _SetEditorFullscreen(editor_is_fullscreen());
   g_editorScriptExitActive = true;
   g_editorScriptExitCode = 0;
@@ -158,6 +161,7 @@ static void RunScriptFromEditor(const stringc &projectDir)
   }
   g_editorScriptExitActive = false;
   _SetEditorFullscreen(false);
+  _SetOutputCallback(NULL);
 
   CloseScreen();
 
@@ -171,6 +175,8 @@ static void RunScriptFromEditor(const stringc &projectDir)
 
   if (!ok)
   {
+    editor_append_output(error.c_str());
+    editor_append_output("\n");
     editor_set_error_message(error.c_str());
   }
   else if (exited)
@@ -183,6 +189,8 @@ static void RunScriptFromEditor(const stringc &projectDir)
   {
     editor_set_status_message("Program finished");
   }
+  if (editor_has_output())
+    editor_set_output_visible(true);
 }
 
 static void RunEditorInteractive()

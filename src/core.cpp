@@ -38,6 +38,7 @@ static IrrlichtDevice *_device = NULL;
 static u32 _initMillisecs;
 static int _lastMillisecs;
 static float _delta = 0.0f;
+static OutputCallback _outputCallback = NULL;
 
 extern "C"
 {
@@ -143,6 +144,17 @@ extern "C"
   IrrlichtDevice *_Device()
   {
     return _device;
+  }
+
+  void _SetOutputCallback(OutputCallback callback)
+  {
+    _outputCallback = callback;
+  }
+
+  void _WriteOutput(const char *text)
+  {
+    if (_outputCallback && text)
+      _outputCallback(text);
   }
 
 } // extern "C"

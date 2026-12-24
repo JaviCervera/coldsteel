@@ -1,3 +1,4 @@
+#include <stdio.h>
 extern "C"
 {
 #include "lua.h"
@@ -53,6 +54,7 @@ public:
     m_state = luaL_newstate();
     luaL_openlibs(m_state);
     luaopen_coldsteel(m_state);
+    lua_register(m_state, "print", LuaPrint);
     lua_register(m_state, "import", LuaImport);
     lua_register(m_state, "load", LuaLoad);
 
@@ -94,6 +96,31 @@ private:
   lua_State *m_state;
   stringc m_error;
   ColdSteelSDK m_sdk;
+
+  static int LuaPrint(lua_State *L)
+  {
+    const int count = lua_gettop(L);
+    stringc line;
+    lua_getglobal(L, "tostring");
+    for (int i = 1; i <= count; ++i)
+    {
+      lua_pushvalue(L, -1);
+      lua_pushvalue(L, i);
+      lua_call(L, 1, 1);
+      const char *text = lua_tostring(L, -1);
+      if (!text)
+        return luaL_error(L, "'tostring' must return a string to 'print'");
+      if (i > 1)
+        line += "\t";
+      line += text;
+      lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    line += "\n";
+    fputs(line.c_str(), stdout);
+    _WriteOutput(line.c_str());
+    return 0;
+  }
 
   static int LuaImport(lua_State *L)
   {

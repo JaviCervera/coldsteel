@@ -151,6 +151,11 @@ static irr::core::stringc g_runDir;
 static bool g_editorFullscreen = false;
 static bool g_fullscreenOverrideActive = false;
 static bool g_fullscreenOverrideValue = false;
+static const int OUTPUT_PANEL_HEIGHT = 120;
+static irr::core::stringc g_outputLog;
+static bool g_outputVisible = false;
+class EditorApp;
+static EditorApp *g_activeEditor = NULL;
 
 struct HelpUi
 {
@@ -432,11 +437,12 @@ public:
   EditorApp(Control *tabbar, Control *programMenu, Control *runToolbarButton,
             Texture *runIcon, Texture *runDisabledIcon, const HelpUi &helpUi,
             Control *statusBar, Control *statusText, Control *statusCursor,
-            Font *statusFont, int headerHeight)
+            Font *statusFont, int headerHeight, Control *outputEdit, Control *viewMenu)
       : m_tabbar(tabbar), m_programMenu(programMenu), m_runToolbarButton(runToolbarButton),
         m_runIcon(runIcon), m_runDisabledIcon(runDisabledIcon),
         m_statusBar(statusBar), m_statusText(statusText),
         m_statusCursor(statusCursor), m_statusFont(statusFont), m_headerHeight(headerHeight),
+        m_outputEdit(outputEdit), m_viewMenu(viewMenu), m_outputVisible(g_outputVisible),
         m_tabs(g_session.tabs), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
         m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
         m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false), m_runRequested(false),
@@ -454,6 +460,7 @@ public:
         m_helpPrevAvailable(false), m_helpNextKnown(false), m_helpNextAvailable(false),
         m_lastQuickHelpSymbol()
   {
+    g_activeEditor = this;
     g_pendingStatus = "";
     createFindBar();
     loadHelpSymbols();
@@ -462,6 +469,14 @@ public:
     else
       restoreTabs();
     updateRunAvailability();
+    if (m_outputEdit)
+    {
+      g_sdk->SetControlVisible(m_outputEdit, m_outputVisible);
+      layoutOutputPanel();
+      refreshOutput();
+    }
+    if (m_viewMenu)
+      g_sdk->SetControlItemChecked(m_viewMenu, 1, m_outputVisible);
     if (g_pendingError.size() > 0)
     {
       irr::core::stringc error = g_pendingError;
@@ -472,6 +487,8 @@ public:
 
   ~EditorApp()
   {
+    if (g_activeEditor == this)
+      g_activeEditor = NULL;
   }
 
   bool runRequested() const
@@ -482,6 +499,27 @@ public:
   bool reopenRequested() const
   {
     return m_reopenRequested;
+  }
+
+  void refreshOutput()
+  {
+    if (!m_outputEdit)
+      return;
+    g_sdk->SetControlText(m_outputEdit, g_outputLog.c_str());
+    g_sdk->SetEditBoxCursorPos(m_outputEdit, (int)g_outputLog.size());
+  }
+
+  void setOutputVisible(bool visible)
+  {
+    g_outputVisible = visible;
+    m_outputVisible = visible;
+    if (m_outputEdit)
+      g_sdk->SetControlVisible(m_outputEdit, visible);
+    if (m_viewMenu)
+      g_sdk->SetControlItemChecked(m_viewMenu, 1, visible);
+    resizeTabs();
+    if (m_findBarOpen)
+      layoutFindBar();
   }
 
   void saveToSession()
@@ -533,6 +571,9 @@ private:
   Control *m_statusCursor;
   Font *m_statusFont;
   int m_headerHeight;
+  Control *m_outputEdit;
+  Control *m_viewMenu;
+  bool m_outputVisible;
   irr::core::array<EditorTab *> &m_tabs;
   int m_lastActive;
   DialogKind m_dialogKind;
@@ -1017,7 +1058,8 @@ private:
       return;
     int w = g_sdk->ScreenWidth();
     int h = g_sdk->ScreenHeight();
-    int top = h - STATUS_BAR_HEIGHT - FIND_BAR_HEIGHT;
+    int top = h - STATUS_BAR_HEIGHT - FIND_BAR_HEIGHT -
+              (m_outputVisible ? OUTPUT_PANEL_HEIGHT : 0);
     if (top < 0)
       top = 0;
     g_sdk->SetControlShape(m_findBar, 0, top, w, FIND_BAR_HEIGHT);
@@ -1351,6 +1393,8 @@ private:
       actionToggleFullscreen();
     else if (control && g_sdk->KeyHit(KEY_N))
       actionNew();
+    else if (control && alt && g_sdk->KeyHit(KEY_O))
+      actionToggleOutputPanel();
     else if (control && g_sdk->KeyHit(KEY_O))
       actionOpen();
     else if (control && alt && g_sdk->KeyHit(KEY_S))
@@ -1417,6 +1461,13 @@ private:
     g_fullscreenOverrideActive = true;
     g_fullscreenOverrideValue = !g_editorFullscreen;
     m_reopenRequested = true;
+  }
+
+  void actionToggleOutputPanel()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    setOutputVisible(!g_outputVisible);
   }
 
   void actionRun()
@@ -1489,17 +1540,37 @@ private:
       return;
     }
     g_runDir = projectDir;
+    editor_clear_output();
     m_runRequested = true;
+  }
+
+  void layoutOutputPanel()
+  {
+    if (!m_outputEdit)
+      return;
+    int w = g_sdk->ScreenWidth();
+    int h = g_sdk->ScreenHeight();
+    if (w < 1)
+      w = 1;
+    int top = h - STATUS_BAR_HEIGHT - (m_outputVisible ? OUTPUT_PANEL_HEIGHT : 0);
+    if (top < m_headerHeight)
+      top = m_headerHeight;
+    int height = h - STATUS_BAR_HEIGHT - top;
+    if (height < 1)
+      height = 1;
+    g_sdk->SetControlShape(m_outputEdit, 0, top, w, height);
   }
 
   void resizeTabs()
   {
     int w = g_sdk->ScreenWidth();
     int h = g_sdk->ScreenHeight() - m_headerHeight - STATUS_BAR_HEIGHT -
-            (m_findBarOpen ? FIND_BAR_HEIGHT : 0);
+            (m_findBarOpen ? FIND_BAR_HEIGHT : 0) -
+            (m_outputVisible ? OUTPUT_PANEL_HEIGHT : 0);
     if (h < 1)
       h = 1;
     g_sdk->SetControlShape(m_tabbar, 0, m_headerHeight, w, h);
+    layoutOutputPanel();
     int tabbarX = g_sdk->ControlX(m_tabbar);
     int tabbarY = g_sdk->ControlY(m_tabbar);
     int n = g_sdk->ControlNumItems(m_tabbar);
@@ -2359,6 +2430,7 @@ private:
     case 207: actionFind(); return;
     case 208: actionReplace(); return;
     case 301: actionRun(); break;
+    case 501: actionToggleOutputPanel(); break;
     case 401: actionHelpHome(); break;
     case 402: actionHelpPrevious(); break;
     case 403: actionHelpNext(); break;
@@ -2598,6 +2670,34 @@ extern "C"
     return g_editorFullscreen;
   }
 
+  void editor_clear_output()
+  {
+    g_outputLog = "";
+    if (g_activeEditor)
+      g_activeEditor->refreshOutput();
+  }
+
+  void editor_append_output(const char *text)
+  {
+    if (!text || !text[0])
+      return;
+    g_outputLog += text;
+    if (g_activeEditor)
+      g_activeEditor->refreshOutput();
+  }
+
+  void editor_set_output_visible(bool visible)
+  {
+    g_outputVisible = visible;
+    if (g_activeEditor)
+      g_activeEditor->setOutputVisible(visible);
+  }
+
+  bool editor_has_output()
+  {
+    return g_outputLog.size() > 0;
+  }
+
   int editor_run()
   {
     g_fixedsys = NULL;
@@ -2723,6 +2823,13 @@ extern "C"
     addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H",
                 editShortcutColumn, 208);
 
+    static const char *const viewLabels[] = {"Output Panel"};
+    int viewShortcutColumn =
+        maxMenuLabelWidth(uiFont, viewLabels, 1) + 20;
+    Control *viewMenu = g_sdk->CreateMenu("View", mainMenu);
+    addMenuItem(viewMenu, uiFont, "Output Panel", "Ctrl+Alt+O",
+                viewShortcutColumn, 501);
+
     static const char *const programLabels[] = {"Run"};
     int programShortcutColumn =
         maxMenuLabelWidth(uiFont, programLabels, 1) + 20;
@@ -2827,6 +2934,10 @@ extern "C"
     Control *statusCursor = g_sdk->CreateText(0, statusTop + 3, 1, 1, "", false, NULL);
     g_sdk->SetControlColor(statusCursor, g_sdk->RGB(150, 180, 215));
 
+    Control *outputEdit = g_sdk->CreateEditBox(0, 0, 10, 10, EDITBOX_MULTILINE_READONLY, NULL);
+    g_sdk->SetControlFont(outputEdit, g_fixedsys);
+    g_sdk->SetControlColor(outputEdit, g_sdk->RGB(210, 210, 210));
+
     Texture *runDisabledIcon =
         createDisabledIcon((g_bindir + "/editor/run.png").c_str());
 
@@ -2843,7 +2954,7 @@ extern "C"
     int result = EDITOR_RESULT_EXIT;
     {
       EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon, helpUi,
-                    statusBar, statusText, statusCursor, uiFont, headerHeight);
+                    statusBar, statusText, statusCursor, uiFont, headerHeight, outputEdit, viewMenu);
       app.run();
       app.saveToSession();
       if (app.reopenRequested())
@@ -2860,6 +2971,8 @@ extern "C"
       g_pendingStatus = "";
       g_pendingError = "";
       g_runDir = "";
+      g_outputLog = "";
+      g_outputVisible = false;
     }
     return result;
   }
