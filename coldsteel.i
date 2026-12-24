@@ -26,6 +26,7 @@ class Shader { protected: Shader(); };
 %include "src/font.h"
 %include "src/graphics.h"
 %include "src/gui.h"
+%include "src/ini.h"
 %include "src/input.h"
 %include "src/light.h"
 %include "src/lightmap.h"

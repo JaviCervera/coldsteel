@@ -11,6 +11,7 @@
 #include "font.h"
 #include "graphics.h"
 #include "gui.h"
+#include "ini.h"
 #include "input.h"
 #include "light.h"
 #include "lightmap.h"

@@ -1,5 +1,6 @@
 #include "../../_build/sdk/sdk.h"
 
+#include <ctype.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -29,6 +30,61 @@ static int g_surfaceWidth = 0;
 static int g_surfaceHeight = 0;
 static const int STATUS_BAR_HEIGHT = 20;
 static const int FIND_BAR_HEIGHT = 50;
+
+static bool isConfigSpace(char c)
+{
+  return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+static bool equalsIgnoreCase(const char *a, const char *b)
+{
+  if (!a || !b)
+    return false;
+  while (*a && *b)
+  {
+    if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+      return false;
+    ++a;
+    ++b;
+  }
+  return *a == 0 && *b == 0;
+}
+
+static bool parseConfigBool(const char *value, bool defaultValue)
+{
+  if (!value || !value[0])
+    return defaultValue;
+  if (equalsIgnoreCase(value, "true") || equalsIgnoreCase(value, "yes") ||
+      equalsIgnoreCase(value, "on"))
+    return true;
+  if (equalsIgnoreCase(value, "false") || equalsIgnoreCase(value, "no") ||
+      equalsIgnoreCase(value, "off"))
+    return false;
+  char *end = NULL;
+  const long parsed = strtol(value, &end, 10);
+  if (end == value)
+    return defaultValue;
+  while (*end && isConfigSpace(*end))
+    ++end;
+  if (*end)
+    return defaultValue;
+  return parsed != 0;
+}
+
+static int parseConfigInt(const char *value, int defaultValue)
+{
+  if (!value || !value[0])
+    return defaultValue;
+  char *end = NULL;
+  const long parsed = strtol(value, &end, 10);
+  if (end == value)
+    return defaultValue;
+  while (*end && isConfigSpace(*end))
+    ++end;
+  if (*end)
+    return defaultValue;
+  return (int)parsed;
+}
 
 enum PendingAction
 {
@@ -2445,8 +2501,27 @@ extern "C"
     g_surfaceWidth = 0;
     g_surfaceHeight = 0;
 
+    const irr::core::stringc configPath = g_bindir + "/editor/config.ini";
+    g_sdk->LoadIni(configPath.c_str());
+    const bool fullscreen = parseConfigBool(g_sdk->IniGet("display", "fullscreen"), false);
+    int width = parseConfigInt(g_sdk->IniGet("display", "width"), 640);
+    int height = parseConfigInt(g_sdk->IniGet("display", "height"), 480);
+    int depth = parseConfigInt(g_sdk->IniGet("display", "depth"), 0);
+    g_sdk->ParseIni("");
+    if (width == 0)
+      width = g_sdk->DesktopWidth();
+    if (height == 0)
+      height = g_sdk->DesktopHeight();
+    if (width < 1)
+      width = 640;
+    if (height < 1)
+      height = 480;
+    if (depth <= 0)
+      depth = g_sdk->DesktopDepth();
+    g_editorFullscreen = fullscreen;
+
     g_sdk->SetDriver(DRIVER_OPENGL);
-    g_sdk->OpenScreen(640, 480, g_sdk->DesktopDepth(), SCREEN_RESIZABLE);
+    g_sdk->OpenScreen(width, height, depth, fullscreen ? SCREEN_FULLSCREEN : SCREEN_RESIZABLE);
     g_sdk->SetScreenFPS(60);
     g_sdk->SetScreenTitle("ColdSteel - <untitled>");
 
