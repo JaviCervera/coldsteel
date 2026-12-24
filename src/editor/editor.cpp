@@ -11,6 +11,7 @@
 #include "../screen.h"
 #include "../gui.h"
 #include "../input.h"
+#include "display_config.h"
 #include "editor.h"
 #include "file_utils.h"
 #include "lua_completion.h"
@@ -3002,20 +3003,20 @@ extern "C"
     int height = parseConfigInt(g_sdk->IniGet("display", "height"), 480);
     int depth = parseConfigInt(g_sdk->IniGet("display", "depth"), 0);
     g_sdk->ParseIni("");
-    if (width == 0)
-      width = g_sdk->DesktopWidth();
-    if (height == 0)
-      height = g_sdk->DesktopHeight();
-    if (width < 1)
-      width = 640;
-    if (height < 1)
-      height = 480;
+    const int desktopWidth = (fullscreen && width == 0) ? g_sdk->DesktopWidth() : 0;
+    const int desktopHeight = (fullscreen && height == 0) ? g_sdk->DesktopHeight() : 0;
+    const editor::DisplayConfig display =
+        editor::resolveDisplayConfig(width, height, fullscreen, desktopWidth, desktopHeight);
+    width = display.width;
+    height = display.height;
     if (depth <= 0)
       depth = g_sdk->DesktopDepth();
     g_editorFullscreen = fullscreen;
 
     g_sdk->SetDriver(DRIVER_OPENGL);
     g_sdk->OpenScreen(width, height, depth, fullscreen ? SCREEN_FULLSCREEN : SCREEN_RESIZABLE);
+    if (display.maximize)
+      g_sdk->MaximizeWindow();
     g_sdk->SetScreenFPS(60);
     g_sdk->SetScreenTitle("ColdSteel - <untitled>");
 

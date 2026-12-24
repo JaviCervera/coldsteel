@@ -1,3 +1,4 @@
+#include "../display_config.h"
 #include "../file_utils.h"
 #include "../help_document.h"
 #include "../lua_completion.h"
@@ -1373,6 +1374,44 @@ static void testCompletionProjectScan()
   TEST_RMDIR(base.c_str());
 }
 
+static void testDisplayConfig()
+{
+  DisplayConfig config = resolveDisplayConfig(0, 0, true, 1920, 1080);
+  CHECK(config.width == 1920);
+  CHECK(config.height == 1080);
+  CHECK(!config.maximize);
+
+  config = resolveDisplayConfig(0, 0, false, 1920, 1080);
+  CHECK(config.width == 640);
+  CHECK(config.height == 480);
+  CHECK(config.maximize);
+
+  config = resolveDisplayConfig(800, 600, false, 1920, 1080);
+  CHECK(config.width == 800);
+  CHECK(config.height == 600);
+  CHECK(!config.maximize);
+
+  config = resolveDisplayConfig(800, 600, true, 1920, 1080);
+  CHECK(config.width == 800);
+  CHECK(config.height == 600);
+  CHECK(!config.maximize);
+
+  config = resolveDisplayConfig(0, 600, true, 1920, 1080);
+  CHECK(config.width == 1920);
+  CHECK(config.height == 600);
+  CHECK(!config.maximize);
+
+  config = resolveDisplayConfig(0, 600, false, 1920, 1080);
+  CHECK(config.width == 640);
+  CHECK(config.height == 600);
+  CHECK(!config.maximize);
+
+  config = resolveDisplayConfig(-1, -1, false, 1920, 1080);
+  CHECK(config.width == 640);
+  CHECK(config.height == 480);
+  CHECK(!config.maximize);
+}
+
 int main()
 {
   testDocumentBasics();
@@ -1393,6 +1432,7 @@ int main()
   testLuaSymbols();
   testLuaCompletionNames();
   testCompletionProjectScan();
+  testDisplayConfig();
   testClearAndLoad();
 
   if (g_failures > 0)

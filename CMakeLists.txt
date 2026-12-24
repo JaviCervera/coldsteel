@@ -65,6 +65,7 @@ if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 	target_sources(coldsteel PRIVATE ${BUILDER_FILES} ${EDITOR_FILES})
 	add_executable(editor_tests
 		src/editor/tests/editor_tests.cpp
+		src/editor/display_config.cpp
 		src/editor/file_utils.cpp
 		src/editor/help_document.cpp
 		src/editor/lua_completion.cpp
