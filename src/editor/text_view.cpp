@@ -41,7 +41,7 @@ static int helpStyleColor(ColdSteelSDK *sdk, HelpStyle style)
   case HELP_STYLE_CODE:
     return sdk->RGB(238, 230, 165);
   case HELP_STYLE_LINK:
-    return sdk->RGB(100, 180, 255);
+    return sdk->RGB(240, 155, 95);
   default:
     return sdk->RGB(255, 255, 255);
   }
@@ -49,7 +49,7 @@ static int helpStyleColor(ColdSteelSDK *sdk, HelpStyle style)
 
 static int helpHoverLinkColor(ColdSteelSDK *sdk)
 {
-  return sdk->RGB(205, 235, 255);
+  return sdk->RGB(255, 205, 160);
 }
 
 TextView::TextView()
