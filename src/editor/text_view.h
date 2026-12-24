@@ -30,6 +30,8 @@ public:
   void setLuaHighlighting(bool enabled);
   void setHelpDocument(HelpDocument *document);
   irr::core::stringc takeHelpLink();
+  bool isLuaCodeAt(const TextPosition &position) const;
+  bool caretScreenPosition(int &x, int &y, int &height) const;
   void invalidate();
   void ensureCursorVisible();
   void scrollTo(int topLine);

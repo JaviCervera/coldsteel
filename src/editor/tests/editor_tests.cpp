@@ -1,12 +1,29 @@
 #include "../file_utils.h"
 #include "../help_document.h"
+#include "../lua_completion.h"
 #include "../lua_highlighter.h"
+#include "../lua_symbols.h"
 #include "../text_document.h"
 #include "../text_editor.h"
 #include "../text_search.h"
 
 #include <cstdio>
 #include <cstring>
+
+#if defined(_WIN32)
+#include <direct.h>
+#include <process.h>
+#define TEST_MKDIR(path) _mkdir(path)
+#define TEST_RMDIR(path) _rmdir(path)
+#define TEST_PROCESS_ID() _getpid()
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#define TEST_MKDIR(path) mkdir((path), 0755)
+#define TEST_RMDIR(path) rmdir(path)
+#define TEST_PROCESS_ID() getpid()
+#endif
 
 using namespace editor;
 typedef irr::core::stringc stringc;
@@ -1022,6 +1039,11 @@ static void testHelpDocument()
     CHECK_TEXT(symbol->signature.c_str(), "SCREEN_FULLSCREEN = 1");
   CHECK(symbols.find("Missing") == NULL);
   CHECK(symbols.find(NULL) == NULL);
+  irr::core::array<stringc> symbolNames;
+  symbols.appendNames(symbolNames);
+  CHECK(symbolNames.size() == 2);
+  CHECK_TEXT(symbolNames[0].c_str(), "OpenScreen");
+  CHECK_TEXT(symbolNames[1].c_str(), "SCREEN_FULLSCREEN");
 
   irr::core::stringc identifier;
   CHECK(findIdentifierAt("call OpenScreen()", 7, identifier));
@@ -1055,6 +1077,302 @@ static void testClearAndLoad()
   CHECK_POS(ed.cursor(), 0, 0);
 }
 
+static bool writeTestFile(const stringc &path, const char *content)
+{
+  FILE *file = fopen(path.c_str(), "wb");
+  if (!file)
+    return false;
+  if (content)
+    fwrite(content, 1, strlen(content), file);
+  fclose(file);
+  return true;
+}
+
+static void makeTestDirs(const stringc &path)
+{
+  stringc current;
+  for (irr::u32 i = 0; i < path.size(); ++i)
+  {
+    char c = path[i];
+    if (c == '/' || c == '\\')
+    {
+      if (current.size() > 0)
+        TEST_MKDIR(current.c_str());
+    }
+    current.append(c);
+  }
+  if (current.size() > 0)
+    TEST_MKDIR(current.c_str());
+}
+
+static const ScriptSymbol *findScriptSymbol(const irr::core::array<ScriptSymbol> &symbols,
+                                            const char *name)
+{
+  for (irr::u32 i = 0; i < symbols.size(); ++i)
+  {
+    if (symbols[i].name == name)
+      return &symbols[i];
+  }
+  return NULL;
+}
+
+static bool containsCompletionName(const irr::core::array<stringc> &names, const char *name)
+{
+  for (irr::u32 i = 0; i < names.size(); ++i)
+  {
+    if (names[i] == name)
+      return true;
+  }
+  return false;
+}
+
+static void testLuaSymbols()
+{
+  const char *source =
+      "local x = 1\n"
+      "function foo(a, b)\n"
+      "  local inner = a\n"
+      "  for i = 1, 10 do\n"
+      "    print(i)\n"
+      "  end\n"
+      "end\n"
+      "bar = 5\n"
+      "local baz = function(c)\n"
+      "  return c\n"
+      "end\n"
+      "function M.helper(d)\n"
+      "end\n"
+      "for k, v in pairs(t) do\n"
+      "end\n"
+      "local function helper()\n"
+      "end\n"
+      "-- local nope = 1\n"
+      "--[[ block comment ]]\n"
+      "if true then\n"
+      "  local scoped = 1\n"
+      "end\n";
+  irr::core::array<ScriptSymbol> symbols;
+  scanLuaSymbols(source, symbols);
+
+  const ScriptSymbol *sym = findScriptSymbol(symbols, "x");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 1);
+  sym = findScriptSymbol(symbols, "foo");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_FUNCTION && sym->line == 2);
+  sym = findScriptSymbol(symbols, "a");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 2);
+  sym = findScriptSymbol(symbols, "b");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 2);
+  sym = findScriptSymbol(symbols, "inner");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 3);
+  sym = findScriptSymbol(symbols, "i");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 4);
+  sym = findScriptSymbol(symbols, "bar");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_GLOBAL && sym->line == 8);
+  sym = findScriptSymbol(symbols, "baz");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 9);
+  sym = findScriptSymbol(symbols, "c");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 9);
+  sym = findScriptSymbol(symbols, "M.helper");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_FUNCTION && sym->line == 12);
+  sym = findScriptSymbol(symbols, "d");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 12);
+  sym = findScriptSymbol(symbols, "k");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 14);
+  sym = findScriptSymbol(symbols, "v");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 14);
+  sym = findScriptSymbol(symbols, "helper");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 16);
+  sym = findScriptSymbol(symbols, "scoped");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 21);
+  CHECK(findScriptSymbol(symbols, "nope") == NULL);
+  CHECK(findScriptSymbol(symbols, "print") == NULL);
+
+  irr::core::array<stringc> globals;
+  appendScriptSymbolNames(symbols, true, globals);
+  CHECK(containsCompletionName(globals, "foo"));
+  CHECK(containsCompletionName(globals, "bar"));
+  CHECK(!containsCompletionName(globals, "baz"));
+  CHECK(!containsCompletionName(globals, "x"));
+  CHECK(!containsCompletionName(globals, "M.helper"));
+
+  irr::core::array<stringc> allNames;
+  appendScriptSymbolNames(symbols, false, allNames);
+  CHECK(containsCompletionName(allNames, "baz"));
+  CHECK(containsCompletionName(allNames, "x"));
+  CHECK(!containsCompletionName(allNames, "M.helper"));
+}
+
+static void testLuaCompletionNames()
+{
+  irr::core::array<stringc> names;
+  names.push_back("beta");
+  names.push_back("Alpha");
+  names.push_back("alpha");
+  names.push_back("BETA");
+  names.push_back("gamma");
+  sortUniqueCompletionNames(names);
+  CHECK(names.size() == 3);
+  if (names.size() == 3)
+  {
+    CHECK_TEXT(names[0].c_str(), "Alpha");
+    CHECK_TEXT(names[1].c_str(), "BETA");
+    CHECK_TEXT(names[2].c_str(), "gamma");
+  }
+
+  names.clear();
+  names.push_back("foo");
+  names.push_back("foobar");
+  names.push_back("bar");
+  names.push_back("Beta");
+  names.push_back("baz");
+  names.push_back("Alpha");
+  sortUniqueCompletionNames(names);
+  CHECK(names.size() == 6);
+  if (names.size() == 6)
+  {
+    CHECK_TEXT(names[0].c_str(), "Alpha");
+    CHECK_TEXT(names[1].c_str(), "bar");
+    CHECK_TEXT(names[2].c_str(), "baz");
+    CHECK_TEXT(names[3].c_str(), "Beta");
+    CHECK_TEXT(names[4].c_str(), "foo");
+    CHECK_TEXT(names[5].c_str(), "foobar");
+  }
+
+  irr::core::array<stringc> results;
+  CHECK(filterCompletionNames(names, "ba", results, 0) == 2);
+  CHECK(results.size() == 2);
+  if (results.size() == 2)
+  {
+    CHECK_TEXT(results[0].c_str(), "bar");
+    CHECK_TEXT(results[1].c_str(), "baz");
+  }
+  CHECK(filterCompletionNames(names, "B", results, 0) == 3);
+  if (results.size() == 3)
+  {
+    CHECK_TEXT(results[0].c_str(), "bar");
+    CHECK_TEXT(results[1].c_str(), "baz");
+    CHECK_TEXT(results[2].c_str(), "Beta");
+  }
+  CHECK(filterCompletionNames(names, "FOO", results, 0) == 2);
+  CHECK(filterCompletionNames(names, "ba", results, 1) == 1);
+  if (results.size() == 1)
+    CHECK_TEXT(results[0].c_str(), "bar");
+  CHECK(filterCompletionNames(names, "zzz", results, 0) == 0);
+  CHECK(results.size() == 0);
+  CHECK(filterCompletionNames(names, "", results, 0) == 6);
+
+  irr::core::array<stringc> builtins;
+  appendLuaBuiltinNames(builtins);
+  sortUniqueCompletionNames(builtins);
+  CHECK(containsCompletionName(builtins, "import"));
+  CHECK(containsCompletionName(builtins, "load"));
+  CHECK(containsCompletionName(builtins, "function"));
+  CHECK(containsCompletionName(builtins, "print"));
+  CHECK(containsCompletionName(builtins, "math"));
+  CHECK(containsCompletionName(builtins, "table"));
+}
+
+static void testCompletionProjectScan()
+{
+  char baseBuffer[64];
+  sprintf(baseBuffer, "editor_completion_test_%d", (int)TEST_PROCESS_ID());
+  const stringc base(baseBuffer);
+  const stringc withRoot = base + "/withroot";
+  const stringc nested = base + "/nested";
+  const stringc orphan = base + "/orphan";
+
+  makeTestDirs(withRoot + "/scripts");
+  makeTestDirs(withRoot + "/.hidden");
+  makeTestDirs(withRoot + "/build.build");
+  makeTestDirs(nested + "/inner/deep");
+  makeTestDirs(orphan + "/scripts");
+
+  CHECK(writeTestFile(withRoot + "/main.lua",
+                      "function projectGlobal()\nend\nlocal hidden = 1\nshared = 2\n"));
+  CHECK(writeTestFile(withRoot + "/scripts/a.lua",
+                      "function scriptFunc()\nend\nlocal scriptLocal = 1\nGLOBAL_X = 3\n"));
+  CHECK(writeTestFile(withRoot + "/.hidden/secret.lua",
+                      "function hiddenFunc()\nend\n"));
+  CHECK(writeTestFile(withRoot + "/build.build/out.lua",
+                      "function buildFunc()\nend\n"));
+  CHECK(writeTestFile(withRoot + "/scripts/note.txt",
+                      "function txtFunc()\nend\n"));
+  CHECK(writeTestFile(nested + "/main.lua",
+                      "function outerGlobal()\nend\n"));
+  CHECK(writeTestFile(nested + "/inner/main.lua",
+                      "function innerGlobal()\nend\n"));
+  CHECK(writeTestFile(nested + "/inner/deep/x.lua",
+                      "function deepGlobal()\nend\n"));
+  CHECK(writeTestFile(orphan + "/scripts/b.lua",
+                      "function orphanFunc()\nend\n"));
+
+  stringc root;
+  CHECK(findProjectRoot(withRoot + "/scripts/a.lua", root));
+  CHECK_TEXT(root.c_str(), withRoot.c_str());
+  CHECK(findProjectRoot(withRoot + "/main.lua", root));
+  CHECK_TEXT(root.c_str(), withRoot.c_str());
+  CHECK(findProjectRoot(nested + "/inner/deep/x.lua", root));
+  CHECK_TEXT(root.c_str(), (nested + "/inner").c_str());
+  CHECK(findProjectRoot(nested + "/other.lua", root));
+  CHECK_TEXT(root.c_str(), nested.c_str());
+  CHECK(!findProjectRoot(orphan + "/scripts/b.lua", root));
+  CHECK(!findProjectRoot("", root));
+
+  irr::core::array<OpenScriptBuffer> buffers;
+  buffers.push_back(OpenScriptBuffer(withRoot + "/scripts/a.lua",
+                                     "function openBufGlobal()\nend\nlocal fromOpen = 1\n"));
+  buffers.push_back(OpenScriptBuffer(withRoot + "/scripts/new.lua",
+                                     "function unsavedGlobal()\nend\n"));
+
+  irr::core::array<stringc> names;
+  collectProjectSymbolNames(withRoot, buffers, names);
+  CHECK(names.size() == 4);
+  if (names.size() == 4)
+  {
+    CHECK_TEXT(names[0].c_str(), "openBufGlobal");
+    CHECK_TEXT(names[1].c_str(), "projectGlobal");
+    CHECK_TEXT(names[2].c_str(), "shared");
+    CHECK_TEXT(names[3].c_str(), "unsavedGlobal");
+  }
+  CHECK(!containsCompletionName(names, "scriptFunc"));
+  CHECK(!containsCompletionName(names, "hiddenFunc"));
+  CHECK(!containsCompletionName(names, "buildFunc"));
+  CHECK(!containsCompletionName(names, "txtFunc"));
+  CHECK(!containsCompletionName(names, "hidden"));
+  CHECK(!containsCompletionName(names, "fromOpen"));
+
+  collectProjectSymbolNames(nested + "/inner", buffers, names);
+  CHECK(names.size() == 2);
+  if (names.size() == 2)
+  {
+    CHECK_TEXT(names[0].c_str(), "deepGlobal");
+    CHECK_TEXT(names[1].c_str(), "innerGlobal");
+  }
+
+  collectProjectSymbolNames("", buffers, names);
+  CHECK(names.size() == 0);
+
+  remove((withRoot + "/main.lua").c_str());
+  remove((withRoot + "/scripts/a.lua").c_str());
+  remove((withRoot + "/.hidden/secret.lua").c_str());
+  remove((withRoot + "/build.build/out.lua").c_str());
+  remove((withRoot + "/scripts/note.txt").c_str());
+  remove((nested + "/main.lua").c_str());
+  remove((nested + "/inner/main.lua").c_str());
+  remove((nested + "/inner/deep/x.lua").c_str());
+  remove((orphan + "/scripts/b.lua").c_str());
+  TEST_RMDIR((withRoot + "/scripts").c_str());
+  TEST_RMDIR((withRoot + "/.hidden").c_str());
+  TEST_RMDIR((withRoot + "/build.build").c_str());
+  TEST_RMDIR(withRoot.c_str());
+  TEST_RMDIR((nested + "/inner/deep").c_str());
+  TEST_RMDIR((nested + "/inner").c_str());
+  TEST_RMDIR(nested.c_str());
+  TEST_RMDIR((orphan + "/scripts").c_str());
+  TEST_RMDIR(orphan.c_str());
+  TEST_RMDIR(base.c_str());
+}
+
 int main()
 {
   testDocumentBasics();
@@ -1072,6 +1390,9 @@ int main()
   testLuaHighlighter();
   testTextSearch();
   testHelpDocument();
+  testLuaSymbols();
+  testLuaCompletionNames();
+  testCompletionProjectScan();
   testClearAndLoad();
 
   if (g_failures > 0)

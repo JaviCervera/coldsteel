@@ -13,6 +13,7 @@
 #include "../input.h"
 #include "editor.h"
 #include "file_utils.h"
+#include "lua_completion.h"
 #include "text_search.h"
 #include "text_view.h"
 #ifdef _WIN32
@@ -348,11 +349,17 @@ public:
   EditorApp(Control *tabbar, Control *programMenu, Control *runToolbarButton,
             Texture *runIcon, Texture *runDisabledIcon, const HelpUi &helpUi,
             Control *statusBar, Control *statusText, Control *statusCursor,
-            Font *statusFont, int headerHeight)
+            Font *statusFont, int headerHeight, Control *completionList)
       : m_tabbar(tabbar), m_programMenu(programMenu), m_runToolbarButton(runToolbarButton),
         m_runIcon(runIcon), m_runDisabledIcon(runDisabledIcon),
         m_statusBar(statusBar), m_statusText(statusText),
         m_statusCursor(statusCursor), m_statusFont(statusFont), m_headerHeight(headerHeight),
+        m_completionList(completionList), m_completionBuiltinNames(), m_completionCandidates(),
+        m_completionItems(), m_completionPrefix(), m_completionProjectRoot(),
+        m_completionProjectNames(), m_completionOpen(false), m_completionManual(false),
+        m_completionSelection(0), m_completionTab(0), m_completionProjectDirty(false),
+        m_completionProjectRefreshAt(0), m_completionTabsSignature(0),
+        m_completionSigInitialized(false),
         m_tabs(g_session.tabs), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
         m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
         m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false), m_runRequested(false),
@@ -378,6 +385,7 @@ public:
     else
       restoreTabs();
     openStartupPaths();
+    buildCompletionBuiltins();
     updateRunAvailability();
     if (g_pendingError.size() > 0)
     {
@@ -430,7 +438,12 @@ public:
       else if (g_sdk->KeyHit(KEY_ESC))
       {
         // Message boxes handle Escape themselves in the GUI layer. File dialogs do not.
-        if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS)
+        if (m_completionOpen && m_dialogKind == DIALOG_NONE)
+        {
+          closeCompletion();
+          m_suppressEditorInput = true;
+        }
+        else if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS)
           handleEscape();
         else if (m_dialogKind == DIALOG_NONE && dialogBefore == DIALOG_NONE)
           handleEscape();
@@ -450,6 +463,21 @@ private:
   Control *m_statusCursor;
   Font *m_statusFont;
   int m_headerHeight;
+  Control *m_completionList;
+  irr::core::array<irr::core::stringc> m_completionBuiltinNames;
+  irr::core::array<irr::core::stringc> m_completionCandidates;
+  irr::core::array<irr::core::stringc> m_completionItems;
+  irr::core::stringc m_completionPrefix;
+  irr::core::stringc m_completionProjectRoot;
+  irr::core::array<irr::core::stringc> m_completionProjectNames;
+  bool m_completionOpen;
+  bool m_completionManual;
+  int m_completionSelection;
+  int m_completionTab;
+  bool m_completionProjectDirty;
+  unsigned int m_completionProjectRefreshAt;
+  unsigned int m_completionTabsSignature;
+  bool m_completionSigInitialized;
   irr::core::array<EditorTab *> &m_tabs;
   int m_lastActive;
   DialogKind m_dialogKind;
@@ -533,6 +561,345 @@ private:
         return (int)i + 1;
     }
     return 0;
+  }
+
+  static bool isIdentifierChar(char c)
+  {
+    return isalnum((unsigned char)c) != 0 || c == '_';
+  }
+
+  void buildCompletionBuiltins()
+  {
+    m_completionBuiltinNames.clear();
+    editor::appendLuaBuiltinNames(m_completionBuiltinNames);
+    m_helpSymbols.appendNames(m_completionBuiltinNames);
+    editor::sortUniqueCompletionNames(m_completionBuiltinNames);
+  }
+
+  void getCompletionPrefix(const EditorTab *state, irr::core::stringc &prefix) const
+  {
+    prefix = "";
+    if (!state)
+      return;
+    const editor::TextDocument &doc = state->text.document();
+    const editor::TextPosition cursor = state->text.cursor();
+    if (cursor.line < 0 || cursor.line >= doc.lineCount())
+      return;
+    const irr::core::stringc &line = doc.line(cursor.line);
+    int column = cursor.column;
+    if (column > (int)line.size())
+      column = (int)line.size();
+    int start = column;
+    while (start > 0 && isIdentifierChar(line[(irr::u32)(start - 1)]))
+      --start;
+    if (column > start)
+      prefix = line.subString((irr::u32)start, column - start);
+  }
+
+  bool completionContextValid(EditorTab *state)
+  {
+    if (!state || state->isHelp || !editor::isLuaFile(state->name.c_str()))
+      return false;
+    return state->view.isLuaCodeAt(state->text.cursor());
+  }
+
+  unsigned int completionTabsSignature() const
+  {
+    unsigned int hash = 2166136261u;
+    hash = hash * 33u + m_tabs.size();
+    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
+    {
+      const EditorTab *tab = m_tabs[i];
+      for (irr::u32 j = 0; j < tab->name.size(); ++j)
+      {
+        hash = hash * 33u + (unsigned char)tab->name[j];
+      }
+      hash = hash * 33u + tab->text.document().revision();
+      hash = hash * 33u + (unsigned int)i;
+    }
+    return hash;
+  }
+
+  void collectOpenScriptBuffers(irr::core::array<editor::OpenScriptBuffer> &buffers) const
+  {
+    buffers.clear();
+    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
+    {
+      const EditorTab *tab = m_tabs[i];
+      if (tab->isHelp || tab->name == "" || !editor::isLuaFile(tab->name.c_str()))
+        continue;
+      const irr::core::stringc path = editor::resolvePath(tab->name.c_str(), g_sdk->CurrentDir());
+      buffers.push_back(editor::OpenScriptBuffer(path, tab->text.document().getText()));
+    }
+  }
+
+  void ensureProjectCompletionIndex()
+  {
+    const EditorTab *active = activeTab();
+    irr::core::stringc root;
+    if (active && !active->isHelp && active->name != "")
+    {
+      if (!editor::findProjectRoot(active->name, root))
+        root = "";
+    }
+    if (root != m_completionProjectRoot)
+    {
+      m_completionProjectRoot = root;
+      m_completionProjectNames.clear();
+      m_completionProjectDirty = true;
+      m_completionProjectRefreshAt = 0;
+      m_completionSigInitialized = false;
+    }
+
+    const unsigned int signature = completionTabsSignature();
+    const unsigned int now = (unsigned int)g_sdk->Millisecs();
+    if (!m_completionSigInitialized)
+    {
+      m_completionSigInitialized = true;
+      m_completionTabsSignature = signature;
+      m_completionProjectDirty = true;
+      m_completionProjectRefreshAt = 0;
+    }
+    else if (signature != m_completionTabsSignature)
+    {
+      m_completionTabsSignature = signature;
+      if (!m_completionProjectDirty)
+      {
+        m_completionProjectDirty = true;
+        m_completionProjectRefreshAt = now + 400;
+      }
+    }
+
+    if (m_completionProjectDirty && now >= m_completionProjectRefreshAt)
+    {
+      if (m_completionProjectRoot != "")
+      {
+        irr::core::array<editor::OpenScriptBuffer> buffers;
+        collectOpenScriptBuffers(buffers);
+        editor::collectProjectSymbolNames(m_completionProjectRoot, buffers,
+                                          m_completionProjectNames);
+      }
+      else
+      {
+        m_completionProjectNames.clear();
+      }
+      m_completionProjectDirty = false;
+    }
+  }
+
+  void rebuildCompletionCandidates()
+  {
+    ensureProjectCompletionIndex();
+    m_completionCandidates = m_completionBuiltinNames;
+    for (irr::u32 i = 0; i < m_completionProjectNames.size(); ++i)
+      m_completionCandidates.push_back(m_completionProjectNames[i]);
+
+    EditorTab *active = activeTab();
+    if (active && !active->isHelp)
+    {
+      irr::core::array<editor::ScriptSymbol> symbols;
+      const irr::core::stringc text = active->text.document().getText();
+      editor::scanLuaSymbols(text, symbols);
+      editor::appendScriptSymbolNames(symbols, false, m_completionCandidates);
+    }
+    editor::sortUniqueCompletionNames(m_completionCandidates);
+  }
+
+  void layoutCompletionPopup()
+  {
+    if (!m_completionList || !m_completionOpen)
+      return;
+    EditorTab *active = activeTab();
+    if (!active)
+      return;
+    int caretX = 8;
+    int caretY = m_headerHeight + 24;
+    int lineHeight = 16;
+    active->view.caretScreenPosition(caretX, caretY, lineHeight);
+
+    Font *completionFont = m_statusFont ? m_statusFont : g_fixedsys;
+    int rowHeight = g_sdk->TextHeight(completionFont, "A") + 4;
+    if (rowHeight < 8)
+      rowHeight = 16;
+    int count = (int)m_completionItems.size();
+    if (count < 1)
+      count = 1;
+    int rows = count < 8 ? count : 8;
+    int width = 120;
+    for (irr::u32 i = 0; i < m_completionItems.size(); ++i)
+    {
+      int itemWidth = g_sdk->TextWidth(completionFont, m_completionItems[i].c_str()) + 30;
+      if (itemWidth > width)
+        width = itemWidth;
+    }
+    const int screenWidth = g_sdk->ScreenWidth();
+    const int screenHeight = g_sdk->ScreenHeight();
+    if (width > screenWidth - 4)
+      width = screenWidth - 4;
+    if (width < 40)
+      width = 40;
+    int height = rows * rowHeight + 4;
+    if (height > screenHeight - 4)
+      height = screenHeight - 4;
+    int x = caretX;
+    int maxX = screenWidth - width - 2;
+    if (x < 2)
+      x = 2;
+    if (maxX < 2)
+      maxX = 2;
+    if (x > maxX)
+      x = maxX;
+    int y = caretY + lineHeight;
+    if (y + height > screenHeight - 2)
+      y = caretY - height;
+    if (y < 2)
+      y = 2;
+    if (y + height > screenHeight - 2)
+      y = screenHeight - height - 2;
+    if (y < 0)
+      y = 0;
+    g_sdk->SetControlShape(m_completionList, x, y, width, height);
+  }
+
+  void updateCompletionList()
+  {
+    if (!m_completionList || !m_completionOpen)
+      return;
+    g_sdk->RemoveControlItems(m_completionList);
+    for (irr::u32 i = 0; i < m_completionItems.size(); ++i)
+      g_sdk->AddControlItem(m_completionList, m_completionItems[i].c_str(), 0);
+    if (m_completionItems.size() == 0)
+    {
+      closeCompletion();
+      return;
+    }
+    if (m_completionSelection < 0)
+      m_completionSelection = 0;
+    if (m_completionSelection >= (int)m_completionItems.size())
+      m_completionSelection = (int)m_completionItems.size() - 1;
+    layoutCompletionPopup();
+    g_sdk->SetControlVisible(m_completionList, true);
+    g_sdk->SelectControlItem(m_completionList, m_completionSelection + 1);
+    g_sdk->SetFocusedControl(NULL);
+  }
+
+  void closeCompletion()
+  {
+    m_completionOpen = false;
+    m_completionManual = false;
+    m_completionItems.clear();
+    m_completionPrefix = "";
+    m_completionSelection = 0;
+    if (m_completionList)
+    {
+      g_sdk->RemoveControlItems(m_completionList);
+      g_sdk->SetControlVisible(m_completionList, false);
+      if (g_sdk->FocusedControl() == m_completionList)
+        g_sdk->SetFocusedControl(NULL);
+    }
+  }
+
+  void openCompletion(bool manual)
+  {
+    EditorTab *active = activeTab();
+    if (!active || !completionContextValid(active))
+      return;
+    irr::core::stringc prefix;
+    getCompletionPrefix(active, prefix);
+    if (!manual && prefix.size() < 2)
+      return;
+    rebuildCompletionCandidates();
+    m_completionPrefix = prefix;
+    m_completionManual = manual;
+    m_completionSelection = 0;
+    m_completionTab = activeIndex();
+    const int count = editor::filterCompletionNames(m_completionCandidates, prefix.c_str(),
+                                                    m_completionItems, 80);
+    if (count == 0)
+    {
+      closeCompletion();
+      return;
+    }
+    m_completionOpen = true;
+    updateCompletionList();
+  }
+
+  void updateOpenCompletion()
+  {
+    if (!m_completionOpen)
+      return;
+    EditorTab *active = activeTab();
+    if (!active || activeIndex() != m_completionTab || active->isHelp ||
+        !editor::isLuaFile(active->name.c_str()))
+    {
+      closeCompletion();
+      return;
+    }
+    if (!active->view.isLuaCodeAt(active->text.cursor()))
+    {
+      closeCompletion();
+      return;
+    }
+    irr::core::stringc prefix;
+    getCompletionPrefix(active, prefix);
+    if (prefix == m_completionPrefix)
+      return;
+    if (prefix.size() == 0 || (!m_completionManual && prefix.size() < 2))
+    {
+      closeCompletion();
+      return;
+    }
+    m_completionPrefix = prefix;
+    rebuildCompletionCandidates();
+    const int count = editor::filterCompletionNames(m_completionCandidates, prefix.c_str(),
+                                                    m_completionItems, 80);
+    if (count == 0)
+    {
+      closeCompletion();
+      return;
+    }
+    m_completionSelection = 0;
+    updateCompletionList();
+  }
+
+  void moveCompletionSelection(int delta)
+  {
+    const int count = (int)m_completionItems.size();
+    if (!m_completionOpen || count <= 0)
+      return;
+    m_completionSelection = (m_completionSelection + delta + count) % count;
+    if (m_completionList)
+      g_sdk->SelectControlItem(m_completionList, m_completionSelection + 1);
+  }
+
+  void acceptCompletion()
+  {
+    if (!m_completionOpen || m_completionItems.size() == 0)
+    {
+      closeCompletion();
+      return;
+    }
+    int selection = m_completionSelection;
+    if (selection < 0 || selection >= (int)m_completionItems.size())
+      selection = 0;
+    EditorTab *active = activeTab();
+    if (!active)
+    {
+      closeCompletion();
+      return;
+    }
+    const editor::TextPosition cursor = active->text.cursor();
+    int prefixLength = (int)m_completionPrefix.size();
+    if (prefixLength > cursor.column)
+      prefixLength = cursor.column;
+    const editor::TextPosition start(cursor.line, cursor.column - prefixLength);
+    const irr::core::stringc choice = m_completionItems[(irr::u32)selection];
+    active->text.setSelection(start, cursor);
+    active->text.insertText(choice.c_str());
+    active->view.invalidate();
+    active->view.ensureCursorVisible();
+    g_sdk->SetFocusedControl(NULL);
+    closeCompletion();
   }
 
   void removeCleanUntitledTabs()
@@ -1013,6 +1380,7 @@ private:
   {
     if (m_dialogKind != DIALOG_NONE)
       return;
+    closeCompletion();
     EditorTab *state = activeTab();
     if (state && state->text.hasSelection())
     {
@@ -1288,6 +1656,8 @@ private:
       actionExit();
     else if (control && g_sdk->KeyHit(KEY_R))
       actionRun();
+    else if (control && g_sdk->KeyHit(KEY_SPACE))
+      openCompletion(true);
     else if (control && g_sdk->KeyHit(KEY_F))
       openFindBar(false);
     else if (control && g_sdk->KeyHit(KEY_H))
@@ -1533,6 +1903,7 @@ private:
 
   void focusActiveTab()
   {
+    closeCompletion();
     EditorTab *state = activeTab();
     if (state)
     {
@@ -2347,7 +2718,15 @@ private:
           else
           {
             int controlType = g_sdk->ControlType(eventCtrl);
-            if (controlType == CONTROL_SCROLLBAR)
+            if (m_completionOpen && eventCtrl == m_completionList)
+            {
+              int selected = g_sdk->SelectedControlItem(eventCtrl);
+              if (selected >= 0 && selected < (int)m_completionItems.size())
+                m_completionSelection = selected;
+              acceptCompletion();
+              m_suppressEditorInput = true;
+            }
+            else if (controlType == CONTROL_SCROLLBAR)
             {
               m_suppressEditorInput = true;
               for (irr::u32 i = 0; i < m_tabs.size(); ++i)
@@ -2432,7 +2811,8 @@ private:
       if (focused)
       {
         int type = g_sdk->ControlType(focused);
-        if (type == CONTROL_TABBAR || type == CONTROL_BUTTON || type == CONTROL_TOOLBAR)
+        if (type == CONTROL_TABBAR || type == CONTROL_BUTTON || type == CONTROL_TOOLBAR ||
+            type == CONTROL_LISTBOX)
           g_sdk->SetFocusedControl(NULL);
       }
       if (m_findBarOpen && g_sdk->FocusedControl() == NULL)
@@ -2455,18 +2835,86 @@ private:
         if (!active->isHelp)
           active->view.ensureCursorVisible();
         updateWindowTitle();
+        closeCompletion();
       }
       Control *focused = g_sdk->FocusedControl();
       int focusType = focused ? g_sdk->ControlType(focused) : 0;
       bool modalOpen = m_dialogKind != DIALOG_NONE;
       bool guiModalFocus = focusType == CONTROL_MENU || focusType == CONTROL_WINDOW || focusType == CONTROL_EDITBOX;
+      if (m_completionOpen && (modalOpen || guiModalFocus || m_findBarOpen || active->isHelp))
+        closeCompletion();
       bool editorInput = !modalOpen && !guiModalFocus && !m_suppressEditorInput && !m_findBarOpen;
       bool keyboardFocus = editorInput && (active->isHelp || focusType != CONTROL_SCROLLBAR);
       if (editorInput)
         active->view.handleMouse(now);
       else
         active->view.resetInput();
-      active->view.handleKeyboard(keyboardFocus, now);
+
+      bool completionWasOpen = m_completionOpen;
+      const unsigned int revisionBefore = active->text.document().revision();
+      bool completionKeyHandled = false;
+      if (m_completionOpen && !modalOpen && !guiModalFocus && !m_findBarOpen && !active->isHelp)
+      {
+        if (g_sdk->KeyHit(KEY_UP))
+        {
+          moveCompletionSelection(-1);
+          completionKeyHandled = true;
+        }
+        else if (g_sdk->KeyHit(KEY_DOWN))
+        {
+          moveCompletionSelection(1);
+          completionKeyHandled = true;
+        }
+        else if (g_sdk->KeyHit(KEY_RETURN) || g_sdk->KeyHit(KEY_TAB))
+        {
+          acceptCompletion();
+          completionKeyHandled = true;
+        }
+        else if (g_sdk->KeyHit(KEY_ESC))
+        {
+          closeCompletion();
+          completionKeyHandled = true;
+        }
+      }
+      if (completionKeyHandled)
+      {
+        m_suppressEditorInput = true;
+        keyboardFocus = false;
+        active->view.resetInput();
+      }
+      else
+      {
+        active->view.handleKeyboard(keyboardFocus, now);
+        if (completionWasOpen)
+        {
+          if (m_completionOpen)
+          {
+            active->view.prepare();
+            updateOpenCompletion();
+          }
+        }
+        else if (editorInput && keyboardFocus && !active->isHelp &&
+                 active->text.document().revision() != revisionBefore)
+        {
+          active->view.prepare();
+          const char *typed = g_sdk->InputText();
+          bool endsWithNameChar = false;
+          if (typed && typed[0])
+          {
+            char last = typed[0];
+            for (const char *p = typed; *p; ++p)
+              last = *p;
+            endsWithNameChar = isIdentifierChar(last);
+          }
+          if (endsWithNameChar && completionContextValid(active))
+          {
+            irr::core::stringc prefix;
+            getCompletionPrefix(active, prefix);
+            if (prefix.size() >= 2)
+              openCompletion(false);
+          }
+        }
+      }
       irr::core::stringc helpLink = active->view.takeHelpLink();
       if (helpLink.size() > 0)
       {
@@ -2765,6 +3213,15 @@ extern "C"
     Texture *runDisabledIcon =
         createDisabledIcon((g_bindir + "/editor/run.png").c_str());
 
+    Control *completionList = g_sdk->CreateListBox(0, 0, 10, 10, NULL);
+    if (completionList)
+    {
+      Font *completionFont = uiFont ? uiFont : g_fixedsys;
+      if (completionFont)
+        g_sdk->SetControlFont(completionList, completionFont);
+      g_sdk->SetControlVisible(completionList, false);
+    }
+
     HelpUi helpUi;
     helpUi.menu = helpMenu;
     helpUi.homeButton = helpHomeButton;
@@ -2778,7 +3235,7 @@ extern "C"
     int result = EDITOR_RESULT_EXIT;
     {
       EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon, helpUi,
-                    statusBar, statusText, statusCursor, uiFont, headerHeight);
+                    statusBar, statusText, statusCursor, uiFont, headerHeight, completionList);
       app.run();
       app.saveToSession();
       if (app.reopenRequested())

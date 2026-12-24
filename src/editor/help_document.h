@@ -82,6 +82,7 @@ public:
 
   void parse(const irr::core::stringc &source);
   const HelpSymbol *find(const char *name) const;
+  void appendNames(irr::core::array<irr::core::stringc> &names) const;
 
 private:
   irr::core::array<HelpSymbol> m_symbols;

@@ -412,6 +412,37 @@ irr::core::stringc TextView::takeHelpLink()
   return result;
 }
 
+bool TextView::isLuaCodeAt(const TextPosition &position) const
+{
+  if (m_helpDocument)
+    return false;
+  const irr::core::array<LuaTokenSpan> &spans = m_highlighter.spansForLine(position.line);
+  const int column = position.column > 0 ? position.column - 1 : 0;
+  for (irr::u32 i = 0; i < spans.size(); ++i)
+  {
+    const LuaTokenSpan &span = spans[i];
+    if (span.start <= column && column < span.end)
+      return span.type != LUA_TOKEN_STRING && span.type != LUA_TOKEN_COMMENT;
+  }
+  return true;
+}
+
+bool TextView::caretScreenPosition(int &x, int &y, int &height) const
+{
+  if (!m_editor || m_helpDocument)
+    return false;
+  const TextPosition cursor = m_editor->cursor();
+  const int lineIndex = cursor.line - m_topLine;
+  const int visibleLines = (m_contentHeight - 2 * VIEW_PADDING_Y) / m_lineHeight;
+  if (lineIndex < 0 || lineIndex >= (visibleLines > 0 ? visibleLines : 1))
+    return false;
+  const int visual = m_editor->document().visualColumn(cursor.line, cursor.column, m_editor->tabSize());
+  x = m_screenX + VIEW_PADDING_X + (visual - m_leftVisual) * m_charWidth;
+  y = m_screenY + VIEW_PADDING_Y + lineIndex * m_lineHeight;
+  height = m_lineHeight;
+  return true;
+}
+
 void TextView::invalidate()
 {
   m_forceRender = true;

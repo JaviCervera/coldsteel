@@ -287,6 +287,9 @@ extern "C"
       case CONTROL_EDITBOX:
         ((IGUIEditBox *)control)->setOverrideFont(irrfont);
         break;
+      case CONTROL_LISTBOX:
+        ((IGUIListBox *)control)->setOverrideFont(irrfont);
+        break;
       case CONTROL_TEXT:
         ((IGUIStaticText *)control)->setOverrideFont(irrfont);
         break;
@@ -306,6 +309,8 @@ extern "C"
       return (Font *)((IGUIButton *)control)->getOverrideFont();
     case CONTROL_EDITBOX:
       return (Font *)((IGUIEditBox *)control)->getOverrideFont();
+    case CONTROL_LISTBOX:
+      return (Font *)((IGUIListBox *)control)->getOverrideFont();
     case CONTROL_TEXT:
       return (Font *)((IGUIStaticText *)control)->getOverrideFont();
     default:

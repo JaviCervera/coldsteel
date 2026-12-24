@@ -319,6 +319,12 @@ const HelpSymbol *HelpSymbolTable::find(const char *name) const
   return NULL;
 }
 
+void HelpSymbolTable::appendNames(irr::core::array<irr::core::stringc> &names) const
+{
+  for (irr::u32 i = 0; i < m_symbols.size(); ++i)
+    names.push_back(m_symbols[i].name);
+}
+
 bool findIdentifierAt(const irr::core::stringc &line, int column, irr::core::stringc &out)
 {
   int length = (int)line.size();
