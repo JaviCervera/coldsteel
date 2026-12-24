@@ -160,6 +160,7 @@ static int _physicalHeight = 0;
 
 static EventReceiver _eventReceiver;
 static int _selectedDriver = DRIVER_OPENGL;
+static bool _editorFullscreen = false;
 static int _triedDrivers = 0;
 static int _screenFrameMsecs = 0;
 static bool_t _run = true;
@@ -311,6 +312,11 @@ extern "C"
       _selectedDriver = driver;
   }
 
+  void _SetEditorFullscreen(bool_t fullscreen)
+  {
+    _editorFullscreen = fullscreen != 0;
+  }
+
   EXPORT const char *CALL DriverName()
   {
     static stringc driverName;
@@ -362,7 +368,9 @@ extern "C"
     params.LoggingLevel = ELL_ERROR;
 #endif
     params.EventReceiver = &_eventReceiver;
-    params.Fullscreen = (flags & SCREEN_FULLSCREEN) == SCREEN_FULLSCREEN;
+    const bool hostFullscreen = _editorFullscreen;
+    const bool fullscreen = (flags & SCREEN_FULLSCREEN) == SCREEN_FULLSCREEN || hostFullscreen;
+    params.Fullscreen = fullscreen;
     params.Stencilbuffer = true;
     params.Vsync = (flags & SCREEN_VSYNC) == SCREEN_VSYNC;
     params.WindowId = win;
@@ -378,7 +386,7 @@ extern "C"
     {
       _triedDrivers = 0;
       _SetDevice(device, NULL);
-      _Device()->setResizable((flags & SCREEN_RESIZABLE) == SCREEN_RESIZABLE);
+      _Device()->setResizable(!fullscreen && (flags & SCREEN_RESIZABLE) == SCREEN_RESIZABLE);
       _Device()->getVideoDriver()->setTextureCreationFlag(ETCF_ALWAYS_32_BIT, true);
       _Device()->getSceneManager()->setAmbientLight(_Color(RGB(255, 255, 255)));
 

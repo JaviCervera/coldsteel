@@ -12,6 +12,7 @@
 #include "internal/audio.h"
 #include "core.h"
 #include "dir.h"
+#include "gui.h"
 #include "input.h"
 #include "screen.h"
 
@@ -53,6 +54,8 @@ extern "C"
 
   EXPORT void CALL Exit(int code)
   {
+    if (_HandleEditorScriptExit(code))
+      return;
     CloseScreen();
     _Finish();
     exit(code);
@@ -99,6 +102,8 @@ extern "C"
 
   void _SetDevice(IrrlichtDevice *device, const char *workingDir)
   {
+    _ClearGUIEvents();
+    _ResetInputs();
     io::path savedDir = "";
     if (_device)
     {

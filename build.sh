@@ -107,16 +107,6 @@ fi
 cd _CMAKE/_COLDSTEEL
 make -j8
 mv coldsteel ../../_build/coldsteel
-if [ "$(uname)" = "Darwin" ]; then
-    mv libbuilder.dylib ../../_build/builder.dylib
-else
-    mv libbuilder.so ../../_build/builder.so
-fi
-if [ "$(uname)" = "Darwin" ]; then
-    mv libeditor.dylib ../../_build/editor.dylib
-else
-    mv libeditor.so ../../_build/editor.so
-fi
 cd ../..
 
 echo "# Building fonttool ..."

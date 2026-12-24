@@ -214,6 +214,7 @@ extern "C"
   ITexture *_FrameRenderTarget();
   void _SyncScreenFrame();
   void _ReleaseScreenScale(IrrlichtDevice *device);
+  void _SetEditorFullscreen(bool_t fullscreen);
 #endif
 
 #ifdef __cplusplus

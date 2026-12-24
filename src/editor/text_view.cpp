@@ -1,6 +1,6 @@
 #include "text_view.h"
 
-#include "../src/input.h"
+#include "../input.h"
 
 namespace editor
 {

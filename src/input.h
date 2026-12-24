@@ -297,6 +297,7 @@ extern "C"
 
 #ifndef SWIG
 void _ClearInputs();
+void _ResetInputs();
 void _SetCursorMoved();
 void _SetButtonDown(int button, bool down);
 void _SetKeyDown(int key, bool down);

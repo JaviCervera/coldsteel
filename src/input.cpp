@@ -120,6 +120,18 @@ void _ClearInputs()
   _inputText = "";
 }
 
+void _ResetInputs()
+{
+  memset(_mouseButton, false, sizeof(_mouseButton));
+  memset(_mouseButtonHit, false, sizeof(_mouseButtonHit));
+  memset(_mouseButtonWasHit, false, sizeof(_mouseButtonWasHit));
+  memset(_key, false, sizeof(_key));
+  memset(_keyHit, false, sizeof(_keyHit));
+  memset(_keyWasHit, false, sizeof(_keyWasHit));
+  _wheel = 0;
+  _inputText = "";
+}
+
 void _SetCursorMoved()
 {
   _mouseXSpeed = CursorX() - _lastMouseX;

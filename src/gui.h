@@ -799,6 +799,7 @@ extern "C"
 #ifndef SWIG
   void _PostEvent(int type, IGUIElement *control, int menuId);
   void _SetDialogResult(const wchar_t *filename);
+  void _ClearGUIEvents();
 #endif
 
 #ifdef __cplusplus

@@ -24,7 +24,7 @@
 #ifndef realpath
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
-#define realpath(N, R) _fullpath((R), (N), _MAX_PATH)
+#define realpath(N, R) _fullpath((R), (N), MAX_PATH)
 #endif
 #endif
 

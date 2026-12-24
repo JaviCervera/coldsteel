@@ -740,4 +740,10 @@ extern "C"
     _events.push_back(Event(type, control, menuId));
   }
 
+  void _ClearGUIEvents()
+  {
+    _events.clear();
+    _currentEvent = Event(0, NULL, -1);
+  }
+
 } // extern "C"

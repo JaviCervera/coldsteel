@@ -1,16 +1,16 @@
 #pragma once
 
+#ifdef __STRICT_ANSI__
+#undef __STRICT_ANSI__
+#define __DID_UNDEF__STRICT_ANSI__
+#endif
 extern "C"
 {
 #include "lua.h"
 #include "lualib.h"
 #include "lauxlib.h"
 }
-#include "../lib/zip/zip.h"
-#ifdef __STRICT_ANSI__
-#undef __STRICT_ANSI__
-#define __DID_UNDEF__STRICT_ANSI__
-#endif
+#include "zip_writer.h"
 #include <stdlib.h>
 #include "dir.hh"
 #include "file.hh"
@@ -29,9 +29,14 @@ struct Builder
 {
   typedef void (*PrintCallback)(const char *);
 
-  Builder(PrintCallback cb)
+  Builder(PrintCallback cb, const char * = NULL)
       : m_print(cb)
   {
+  }
+
+  bool IsReady() const
+  {
+    return true;
   }
 
   void Build(const char *dir, bool precompile) const
@@ -72,10 +77,13 @@ private:
       sprintf(msg, "Writing assets '%s' ...", zip_path.c_str());
       m_print(msg);
     }
-    zip_t *zip = zip_open(zip_path.c_str(), 9, 'w');
+    zipwriter::Writer zip;
+    if (!zip.Open(zip_path.c_str()))
+      return 0;
     AddZipFiles(zip, path, path, precompile);
     AddZipFiles(zip, BinDir() + "/media", BinDir(), precompile);
-    zip_close(zip);
+    if (!zip.Close())
+      return 0;
 
     FILE *f = fopen(zip_path.c_str(), "rb");
     if (!f)
@@ -86,7 +94,7 @@ private:
     return size;
   }
 
-  void AddZipFiles(zip_t *zip, const irr::core::stringc &path, const irr::core::stringc &root_dir, bool precompile) const
+  void AddZipFiles(zipwriter::Writer &zip, const irr::core::stringc &path, const irr::core::stringc &root_dir, bool precompile) const
   {
     const irr::core::array<irr::core::stringc> contents = dir::contents(path);
     for (irr::u32 i = 0; i < contents.size(); ++i)
@@ -116,9 +124,7 @@ private:
           rewind(file);
           fread(data, sizeof(char), size, file);
           fclose(file);
-          zip_entry_open(zip, rel_filepath.c_str());
-          zip_entry_write(zip, data, size);
-          zip_entry_close(zip);
+          zip.AddMemory(rel_filepath.c_str(), data, size);
           delete[] data;
           continue;
         }
@@ -132,9 +138,7 @@ private:
           sprintf(msg, "Adding '%s' as '%s' ...", filepath.c_str(), rel_filepath.c_str());
           m_print(msg);
         }
-        zip_entry_open(zip, rel_filepath.c_str());
-        zip_entry_fwrite(zip, filepath.c_str());
-        zip_entry_close(zip);
+        zip.AddFile(rel_filepath.c_str(), filepath.c_str());
       }
     }
   }

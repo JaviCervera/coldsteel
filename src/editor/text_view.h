@@ -3,7 +3,7 @@
 #include "help_document.h"
 #include "lua_highlighter.h"
 #include "text_editor.h"
-#include "../_build/sdk/sdk.h"
+#include "../../_build/sdk/sdk.h"
 
 namespace editor
 {

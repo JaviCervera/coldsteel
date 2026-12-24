@@ -34,8 +34,22 @@ class Scripting_Lua : public Scripting
 {
 public:
   Scripting_Lua()
+      : m_state(NULL), m_error(), m_sdk()
   {
-    // Create Lua state and register libs
+    m_sdk = GetSDK();
+    Reset();
+  }
+
+  ~Scripting_Lua()
+  {
+    if (m_state)
+      lua_close(m_state);
+  }
+
+  void Reset()
+  {
+    if (m_state)
+      lua_close(m_state);
     m_state = luaL_newstate();
     luaL_openlibs(m_state);
     luaopen_coldsteel(m_state);
@@ -44,13 +58,8 @@ public:
 
     // Move definitions into global namespace
     luaL_dostring(m_state, "for k,v in pairs(coldsteel) do _G[k]=v end");
-
-    m_sdk = GetSDK();
-  }
-
-  ~Scripting_Lua()
-  {
-    lua_close(m_state);
+    luaL_dostring(m_state, "if Exit then os.exit = function(code) Exit(code or 0) end end");
+    m_error = "";
   }
 
   bool Load(const char *filename)

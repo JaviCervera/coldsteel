@@ -46,6 +46,7 @@ extern "C"
   bool_t _Run();
   void _SetDevice(IrrlichtDevice *device, const char *workingDir);
   IrrlichtDevice *_Device();
+  bool _HandleEditorScriptExit(int code);
 #endif
 
 #ifdef __cplusplus

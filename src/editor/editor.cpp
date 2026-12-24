@@ -1,4 +1,4 @@
-#include "../_build/sdk/sdk.h"
+#include "../../_build/sdk/sdk.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -7,25 +7,17 @@
 #include <irrString.h>
 #include <irrArray.h>
 
-#include "../src/screen.h"
-#include "../src/gui.h"
-#include "../src/input.h"
+#include "../screen.h"
+#include "../gui.h"
+#include "../input.h"
+#include "editor.h"
 #include "file_utils.h"
-#include "process_runner.h"
 #include "text_search.h"
 #include "text_view.h"
-#undef EXPORT
-#undef CALL
-
 #ifdef _WIN32
-#define EXPORT __declspec(dllexport)
-#define CALL __stdcall
 #ifndef S_ISDIR
 #define S_ISDIR(m) (((m) & _S_IFDIR) == _S_IFDIR)
 #endif
-#else
-#define EXPORT
-#define CALL
 #endif
 
 static ColdSteelSDK *g_sdk = NULL;
@@ -70,6 +62,26 @@ struct EditorTab
 
   EditorTab() : text(), view(), name(), shownDirty(false), discardAllowed(false), isHelp(false) {}
 };
+
+struct EditorSession
+{
+  irr::core::array<EditorTab *> tabs;
+  int activeIndex;
+  irr::core::array<irr::core::stringc> helpHistory;
+  int helpHistoryIndex;
+  irr::core::stringc helpCurrentPage;
+  irr::core::stringc statusMessage;
+
+  EditorSession()
+      : tabs(), activeIndex(1), helpHistory(), helpHistoryIndex(-1),
+        helpCurrentPage(), statusMessage() {}
+};
+
+static EditorSession g_session;
+static irr::core::stringc g_pendingStatus;
+static irr::core::stringc g_pendingError;
+static irr::core::stringc g_runDir;
+static bool g_editorFullscreen = false;
 
 struct HelpUi
 {
@@ -239,7 +251,7 @@ static Texture *createDisabledIcon(const char *path)
   return texture;
 }
 
-static void ensureSurface(irr::core::array<EditorTab *> &tabs)
+static void ensureSurfaceSize()
 {
   int width = g_sdk->ScreenWidth();
   int height = g_sdk->ScreenHeight();
@@ -254,6 +266,19 @@ static void ensureSurface(irr::core::array<EditorTab *> &tabs)
   if (height > g_surfaceHeight)
     g_surfaceHeight = height;
   g_surface = g_sdk->CreateRenderTexture(g_surfaceWidth, g_surfaceHeight);
+}
+
+static void ensureSurface(irr::core::array<EditorTab *> &tabs)
+{
+  int width = g_sdk->ScreenWidth();
+  int height = g_sdk->ScreenHeight();
+  if (width < 1)
+    width = 1;
+  if (height < 1)
+    height = 1;
+  if (g_surface && width <= g_surfaceWidth && height <= g_surfaceHeight)
+    return;
+  ensureSurfaceSize();
   for (irr::u32 i = 0; i < tabs.size(); ++i)
     tabs[i]->view.setRenderTexture(g_surface, g_surfaceWidth, g_surfaceHeight);
 }
@@ -269,36 +294,59 @@ public:
         m_runIcon(runIcon), m_runDisabledIcon(runDisabledIcon),
         m_statusBar(statusBar), m_statusText(statusText),
         m_statusCursor(statusCursor), m_statusFont(statusFont), m_headerHeight(headerHeight),
-        m_tabs(), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
+        m_tabs(g_session.tabs), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
         m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
-        m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false),
-        m_statusMessage("Ready"), m_shownStatusMessage(), m_shownStatusCursor(),
+        m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false), m_runRequested(false),
+        m_statusMessage(g_pendingStatus.size() > 0 ? g_pendingStatus : (g_session.statusMessage.size() > 0 ? g_session.statusMessage : irr::core::stringc("Ready"))),
+        m_shownStatusMessage(), m_shownStatusCursor(),
         m_findBar(NULL), m_findLabel(NULL), m_findEdit(NULL), m_replaceLabel(NULL),
         m_replaceEdit(NULL), m_findPrevButton(NULL), m_findNextButton(NULL),
         m_replaceButton(NULL), m_replaceAllButton(NULL), m_caseCheck(NULL),
         m_findCloseButton(NULL), m_findBarOpen(false),
-        m_runAvailableKnown(false), m_runAvailable(false), m_runProcess(),
-        m_helpDocument(), m_helpSymbols(), m_helpHistory(), m_helpHistoryIndex(-1),
-        m_helpCurrentPage(), m_helpUi(helpUi), m_helpPrevKnown(false),
+        m_runAvailableKnown(false), m_runAvailable(false),
+        m_helpDocument(), m_helpSymbols(), m_helpHistory(g_session.helpHistory),
+        m_helpHistoryIndex(g_session.helpHistoryIndex),
+        m_helpCurrentPage(g_session.helpCurrentPage), m_helpUi(helpUi), m_helpPrevKnown(false),
         m_helpPrevAvailable(false), m_helpNextKnown(false), m_helpNextAvailable(false),
         m_lastQuickHelpSymbol()
   {
+    g_pendingStatus = "";
     createFindBar();
     loadHelpSymbols();
-    addHelpTab();
+    if (m_tabs.size() == 0)
+      addHelpTab();
+    else
+      restoreTabs();
     updateRunAvailability();
+    if (g_pendingError.size() > 0)
+    {
+      irr::core::stringc error = g_pendingError;
+      g_pendingError = "";
+      showError(error.c_str());
+    }
   }
 
   ~EditorApp()
   {
-    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
-      delete m_tabs[i];
-    m_tabs.clear();
+  }
+
+  bool runRequested() const
+  {
+    return m_runRequested;
+  }
+
+  void saveToSession()
+  {
+    g_session.activeIndex = activeIndex();
+    g_session.helpHistory = m_helpHistory;
+    g_session.helpHistoryIndex = m_helpHistoryIndex;
+    g_session.helpCurrentPage = m_helpCurrentPage;
+    g_session.statusMessage = m_statusMessage;
   }
 
   void run()
   {
-    while (!g_sdk->ScreenShouldClose() && !m_shouldExit)
+    while (!g_sdk->ScreenShouldClose() && !m_shouldExit && !m_runRequested)
     {
       DialogKind dialogBefore = m_dialogKind;
       processEvents();
@@ -308,7 +356,6 @@ public:
           handleFileDialogOkTyped();
       }
       handleShortcuts();
-      pollRunProcess();
       if (m_findBarOpen && m_dialogKind == DIALOG_NONE)
       {
         if (g_sdk->KeyHit(KEY_ESC))
@@ -337,7 +384,7 @@ private:
   Control *m_statusCursor;
   Font *m_statusFont;
   int m_headerHeight;
-  irr::core::array<EditorTab *> m_tabs;
+  irr::core::array<EditorTab *> &m_tabs;
   int m_lastActive;
   DialogKind m_dialogKind;
   PendingAction m_pendingAction;
@@ -348,6 +395,7 @@ private:
   Control *m_messageBox;
   bool m_shouldExit;
   bool m_suppressEditorInput;
+  bool m_runRequested;
   irr::core::stringc m_statusMessage;
   irr::core::stringc m_shownStatusMessage;
   irr::core::stringc m_shownStatusCursor;
@@ -365,7 +413,6 @@ private:
   bool m_findBarOpen;
   bool m_runAvailableKnown;
   bool m_runAvailable;
-  editor::ProcessRunner m_runProcess;
   editor::HelpDocument m_helpDocument;
   editor::HelpSymbolTable m_helpSymbols;
   irr::core::array<irr::core::stringc> m_helpHistory;
@@ -771,17 +818,6 @@ private:
       Texture *icon = canRun ? m_runIcon : m_runDisabledIcon;
       if (icon)
         g_sdk->SetControlTexture(m_runToolbarButton, icon, 1);
-    }
-  }
-
-  void pollRunProcess()
-  {
-    int exitCode = 0;
-    if (m_runProcess.poll(exitCode))
-    {
-      char buffer[64];
-      sprintf(buffer, "Program exited (%d)", exitCode);
-      setStatus(buffer);
     }
   }
 
@@ -1284,11 +1320,6 @@ private:
     EditorTab *state = activeTab();
     if (!state || !canRunActive())
       return;
-    if (m_runProcess.running())
-    {
-      setStatus("Program is already running");
-      return;
-    }
     irr::core::stringc projectDir = editor::directoryPart(state->name.c_str());
     irr::core::stringc mainPath = editor::resolvePath("main.lua", projectDir.c_str());
     if (!fileExists(mainPath.c_str()))
@@ -1296,18 +1327,8 @@ private:
       showError("Could not find main.lua in the project folder.");
       return;
     }
-    irr::core::stringc executable;
-#ifdef _WIN32
-    executable = g_bindir + "\\coldsteel.exe";
-#else
-    executable = g_bindir + "/coldsteel";
-#endif
-    if (!m_runProcess.start(executable.c_str(), projectDir.c_str()))
-    {
-      showError("Could not start ColdSteel.");
-      return;
-    }
-    setStatus(irr::core::stringc("Running ") + mainPath);
+    g_runDir = projectDir;
+    m_runRequested = true;
   }
 
   void resizeTabs()
@@ -1333,6 +1354,44 @@ private:
       }
     }
     ensureSurface(m_tabs);
+  }
+
+  void restoreTabs()
+  {
+    ensureSurfaceSize();
+    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
+    {
+      EditorTab *state = m_tabs[i];
+      int idx = g_sdk->AddControlItem(m_tabbar, "<untitled>", 0);
+      Control *tab = g_sdk->ControlChild(m_tabbar, idx);
+      if (state->isHelp)
+      {
+        state->view.init(g_sdk, g_helpFont ? g_helpFont : g_fixedsys, &state->text, tab,
+                         g_surface, g_surfaceWidth, g_surfaceHeight);
+        state->view.setHelpDocument(&m_helpDocument);
+      }
+      else
+      {
+        state->view.init(g_sdk, g_fixedsys, &state->text, tab,
+                         g_surface, g_surfaceWidth, g_surfaceHeight);
+        state->view.setLuaHighlighting(editor::isLuaFile(state->name.c_str()));
+      }
+      updateTabLabel(idx);
+    }
+    int active = g_session.activeIndex;
+    if (active < 1 || active > (int)m_tabs.size())
+      active = helpTabIndex();
+    if (active < 1 || active > (int)m_tabs.size())
+      active = 1;
+    if (m_tabs.size() > 0)
+    {
+      g_sdk->SelectControlItem(m_tabbar, active);
+      g_sdk->SetFocusedControl(NULL);
+      m_lastActive = -1;
+    }
+    if (m_helpCurrentPage != "")
+      openHelpPage(m_helpCurrentPage.c_str(), false);
+    focusActiveTab();
   }
 
   int addHelpTab()
@@ -2336,18 +2395,56 @@ private:
   }
 };
 
+static void clearEditorSession()
+{
+  for (irr::u32 i = 0; i < g_session.tabs.size(); ++i)
+    delete g_session.tabs[i];
+  g_session.tabs.clear();
+  g_session.activeIndex = 1;
+  g_session.helpHistory.clear();
+  g_session.helpHistoryIndex = -1;
+  g_session.helpCurrentPage = "";
+  g_session.statusMessage = "";
+}
+
 extern "C"
 {
 
-  EXPORT int CALL editor_load(ColdSteelSDK *sdk, const char *bindir)
+  int editor_load(ColdSteelSDK *sdk, const char *bindir)
   {
     g_sdk = sdk;
     g_bindir = bindir ? bindir : "";
     return COLDSTEEL_SDK_VERSION;
   }
 
-  EXPORT void CALL editor_run()
+  const char *editor_current_run_dir()
   {
+    return g_runDir.c_str();
+  }
+
+  void editor_set_status_message(const char *message)
+  {
+    g_pendingStatus = message ? message : "";
+  }
+
+  void editor_set_error_message(const char *message)
+  {
+    g_pendingError = message ? message : "";
+  }
+
+  bool editor_is_fullscreen()
+  {
+    return g_editorFullscreen;
+  }
+
+  int editor_run()
+  {
+    g_fixedsys = NULL;
+    g_helpFont = NULL;
+    g_surface = NULL;
+    g_surfaceWidth = 0;
+    g_surfaceHeight = 0;
+
     g_sdk->SetDriver(DRIVER_SOFTWAREFAST);
     g_sdk->OpenScreen(640, 480, g_sdk->DesktopDepth(), SCREEN_RESIZABLE);
     g_sdk->SetScreenFPS(60);
@@ -2557,12 +2654,23 @@ extern "C"
     helpUi.nextIcon = nextIcon;
     helpUi.nextDisabledIcon = nextDisabledIcon;
 
+    int result = EDITOR_RESULT_EXIT;
     {
       EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon, helpUi,
                     statusBar, statusText, statusCursor, uiFont, headerHeight);
       app.run();
+      app.saveToSession();
+      result = app.runRequested() ? EDITOR_RESULT_RUN : EDITOR_RESULT_EXIT;
     }
     g_sdk->CloseScreen();
+    if (result == EDITOR_RESULT_EXIT)
+    {
+      clearEditorSession();
+      g_pendingStatus = "";
+      g_pendingError = "";
+      g_runDir = "";
+    }
+    return result;
   }
 
 } // extern "C"

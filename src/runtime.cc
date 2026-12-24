@@ -1,17 +1,26 @@
+#include <setjmp.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "internal/builder.h"
+#include "internal/editor.h"
+#else
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
+#include "builder/builder.h"
+#include "editor/editor.h"
+#include "internal/audio.h"
 #endif
 #include <stdio.h>
 #ifdef _WIN32
-extern "C" int __stdcall MessageBoxA(void*, const char*, const char*, unsigned int);
-#define MB_OK 0
-#define MB_ICONERROR 0x00000010
+#include <Windows.h>
 #endif
-#include "internal/builder.h"
-#include "internal/editor.h"
 #include "internal/scripting.h"
 #include "internal/utils.h"
 #include "core.h"
+#include "dir.h"
 #include "screen.h"
 #include "string.h"
 
@@ -85,12 +94,120 @@ private:
 // Main program
 // ====================================
 
+static jmp_buf g_editorScriptExit;
+static bool g_editorScriptExitActive = false;
+static int g_editorScriptExitCode = 0;
+
+extern "C" bool _HandleEditorScriptExit(int code)
+{
+  if (!g_editorScriptExitActive)
+    return false;
+  g_editorScriptExitCode = code;
+  longjmp(g_editorScriptExit, 1);
+  return true;
+}
+
+#ifndef __EMSCRIPTEN__
+
+static bool GetOsCwd(char *buffer, size_t size)
+{
+#ifdef _WIN32
+  return _getcwd(buffer, (int)size) != NULL;
+#else
+  return getcwd(buffer, size) != NULL;
+#endif
+}
+
+static bool SetOsCwd(const char *path)
+{
+#ifdef _WIN32
+  return _chdir(path) == 0;
+#else
+  return chdir(path) == 0;
+#endif
+}
+
+static void RunScriptFromEditor(const stringc &projectDir)
+{
+  const stringc previousFsDir = CurrentDir();
+  char previousCwd[4096];
+  const bool haveCwd = GetOsCwd(previousCwd, sizeof(previousCwd));
+
+  SetOsCwd(projectDir.c_str());
+  ChangeDir(projectDir.c_str());
+
+  Scripting &scripting = Scripting::Get();
+  scripting.Reset();
+  _SetEditorFullscreen(editor_is_fullscreen());
+  g_editorScriptExitActive = true;
+  g_editorScriptExitCode = 0;
+  bool ok = true;
+  bool exited = false;
+  stringc error;
+  if (setjmp(g_editorScriptExit) == 0)
+  {
+    if (!scripting.Load("main.lua"))
+    {
+      ok = false;
+      error = scripting.Error();
+    }
+  }
+  else
+  {
+    exited = true;
+  }
+  g_editorScriptExitActive = false;
+  _SetEditorFullscreen(false);
+
+  CloseScreen();
+
+  Audio::Get().StopMusic();
+  Audio::Get().Finish();
+  Audio::Get().Init();
+
+  if (haveCwd)
+    SetOsCwd(previousCwd);
+  ChangeDir(previousFsDir.c_str());
+
+  if (!ok)
+  {
+    editor_set_error_message(error.c_str());
+  }
+  else if (exited)
+  {
+    char buffer[64];
+    sprintf(buffer, "Program exited (%d)", g_editorScriptExitCode);
+    editor_set_status_message(buffer);
+  }
+  else
+  {
+    editor_set_status_message("Program finished");
+  }
+}
+
+static void RunEditorInteractive()
+{
+  const stringc bindir = BinDir();
+  editor_load((ColdSteelSDK *)Scripting::Get().GetSDKPtr(), bindir.c_str());
+  for (;;)
+  {
+    const int result = editor_run();
+    if (result != EDITOR_RESULT_RUN)
+      break;
+    const stringc projectDir = editor_current_run_dir();
+    RunScriptFromEditor(projectDir);
+  }
+}
+
+#endif // !__EMSCRIPTEN__
+
 static void Run(bool no_args)
 {
   if (!Scripting::Get().Load("main.lua"))
   {
     if (no_args)
     {
+#ifdef __EMSCRIPTEN__
       Editor editor(BinDir().c_str());
       if (editor.IsReady()
           && editor.Init((ColdSteelSDK *)Scripting::Get().GetSDKPtr(), BinDir().c_str()))
@@ -101,6 +218,10 @@ static void Run(bool no_args)
         return;
       }
       puts((stringc("ColdSteel: ") + editor.LastError()).c_str());
+#else
+      RunEditorInteractive();
+      return;
+#endif
     }
     Error(Scripting::Get().Error());
   }
