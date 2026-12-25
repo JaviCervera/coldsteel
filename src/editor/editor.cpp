@@ -3067,6 +3067,7 @@ extern "C"
     int width = parseConfigInt(g_sdk->IniGet("display", "width"), 640);
     int height = parseConfigInt(g_sdk->IniGet("display", "height"), 480);
     int depth = parseConfigInt(g_sdk->IniGet("display", "depth"), 0);
+    const bool toolbarVisible = parseConfigBool(g_sdk->IniGet("display", "toolbar"), false);
     g_sdk->ParseIni("");
     const int desktopWidth = (fullscreen && width == 0) ? g_sdk->DesktopWidth() : 0;
     const int desktopHeight = (fullscreen && height == 0) ? g_sdk->DesktopHeight() : 0;
@@ -3117,14 +3118,6 @@ extern "C"
     g_sdk->SetSkinColor(SKINCOLOR_ICON, g_sdk->RGB(200, 200, 200));
     g_sdk->SetSkinColor(SKINCOLOR_ICON_HIGH_LIGHT, g_sdk->RGB(255, 255, 255));
 
-    Texture *icons[6];
-    icons[0] = g_sdk->LoadTexture((g_bindir + "/editor/new.png").c_str());
-    icons[1] = g_sdk->LoadTexture((g_bindir + "/editor/open.png").c_str());
-    icons[2] = g_sdk->LoadTexture((g_bindir + "/editor/save.png").c_str());
-    icons[3] = g_sdk->LoadTexture((g_bindir + "/editor/close.png").c_str());
-    icons[4] = g_sdk->LoadTexture((g_bindir + "/editor/find.png").c_str());
-    icons[5] = g_sdk->LoadTexture((g_bindir + "/editor/run.png").c_str());
-
     Control *mainMenu = g_sdk->CreateMenu("", NULL);
 
     static const char *const fileLabels[] = {
@@ -3132,32 +3125,26 @@ extern "C"
         "Close All", "Next File", "Previous File", "Exit"};
     int fileShortcutColumn =
         maxMenuLabelWidth(uiFont, fileLabels, 10) + 20;
-
     Control *fileMenu = g_sdk->CreateMenu("File", mainMenu);
     addMenuItem(fileMenu, uiFont, "New", "Ctrl+N", fileShortcutColumn, 101);
-    addMenuItem(fileMenu, uiFont, "Open", "Ctrl+O", fileShortcutColumn, 102);
+    addMenuItem(fileMenu, uiFont, "Open...", "Ctrl+O", fileShortcutColumn, 102);
     addMenuItem(fileMenu, uiFont, "Save", "Ctrl+S", fileShortcutColumn, 103);
-    addMenuItem(fileMenu, uiFont, "Save As...", "Ctrl+Shift+S",
-                fileShortcutColumn, 104);
-    addMenuItem(fileMenu, uiFont, "Save All", "Ctrl+Alt+S",
-                fileShortcutColumn, 105);
+    addMenuItem(fileMenu, uiFont, "Save As...", NULL, fileShortcutColumn, 104);
+    addMenuItem(fileMenu, uiFont, "Save All", NULL, fileShortcutColumn, 105);
     g_sdk->AddMenuSeparator(fileMenu);
     addMenuItem(fileMenu, uiFont, "Close", "Ctrl+W", fileShortcutColumn, 106);
-    addMenuItem(fileMenu, uiFont, "Close All", "Ctrl+Shift+W",
-                fileShortcutColumn, 107);
+    addMenuItem(fileMenu, uiFont, "Close All", NULL, fileShortcutColumn, 107);
     g_sdk->AddMenuSeparator(fileMenu);
-    addMenuItem(fileMenu, uiFont, "Next File", "Ctrl+Tab",
-                fileShortcutColumn, 108);
-    addMenuItem(fileMenu, uiFont, "Previous File", "Ctrl+Shift+Tab",
-                fileShortcutColumn, 109);
+    addMenuItem(fileMenu, uiFont, "Next File", "Ctrl+Tab", fileShortcutColumn, 108);
+    addMenuItem(fileMenu, uiFont, "Previous File", "Ctrl+Shift+Tab", fileShortcutColumn, 109);
     g_sdk->AddMenuSeparator(fileMenu);
-    addMenuItem(fileMenu, uiFont, "Exit", "Ctrl+Q", fileShortcutColumn, 110);
+    addMenuItem(fileMenu, uiFont, "Exit", NULL, fileShortcutColumn, 110);
 
     static const char *const editLabels[] = {
-        "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Find...", "Replace..."};
+        "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Find...",
+        "Replace..."};
     int editShortcutColumn =
         maxMenuLabelWidth(uiFont, editLabels, 8) + 20;
-
     Control *editMenu = g_sdk->CreateMenu("Edit", mainMenu);
     addMenuItem(editMenu, uiFont, "Undo", "Ctrl+Z", editShortcutColumn, 201);
     addMenuItem(editMenu, uiFont, "Redo", "Ctrl+Y", editShortcutColumn, 202);
@@ -3165,19 +3152,17 @@ extern "C"
     addMenuItem(editMenu, uiFont, "Cut", "Ctrl+X", editShortcutColumn, 203);
     addMenuItem(editMenu, uiFont, "Copy", "Ctrl+C", editShortcutColumn, 204);
     addMenuItem(editMenu, uiFont, "Paste", "Ctrl+V", editShortcutColumn, 205);
-    g_sdk->AddMenuSeparator(editMenu);
-    addMenuItem(editMenu, uiFont, "Select All", "Ctrl+A",
-                editShortcutColumn, 206);
+    addMenuItem(editMenu, uiFont, "Select All", "Ctrl+A", editShortcutColumn, 206);
     g_sdk->AddMenuSeparator(editMenu);
     addMenuItem(editMenu, uiFont, "Find...", "Ctrl+F", editShortcutColumn, 207);
-    addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H",
-                editShortcutColumn, 208);
+    addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H", editShortcutColumn, 208);
 
-    static const char *const programLabels[] = {"Run", "Package Script"};
+    static const char *const programLabels[] = {
+        "Run Script", "Package Script"};
     int programShortcutColumn =
         maxMenuLabelWidth(uiFont, programLabels, 2) + 20;
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
-    addMenuItem(programMenu, uiFont, "Run", "Ctrl+R",
+    addMenuItem(programMenu, uiFont, "Run Script", "Ctrl+R",
                 programShortcutColumn, 301);
     addMenuItem(programMenu, uiFont, "Package Script", NULL,
                 programShortcutColumn, 302);
@@ -3199,78 +3184,104 @@ extern "C"
     addMenuItem(helpMenu, uiFont, "About SteelBasic...", NULL,
                 helpShortcutColumn, 405);
 
-    Control *toolbar = g_sdk->CreateToolbar(NULL);
-    for (int i = 0; i < 4; i++)
+    Control *toolbar = NULL;
+    Control *runButton = NULL;
+    Control *packageButton = NULL;
+    Control *helpHomeButton = NULL;
+    Control *helpPrevButton = NULL;
+    Control *helpNextButton = NULL;
+    Texture *runIcon = NULL;
+    Texture *packageIcon = NULL;
+    Texture *prevIcon = NULL;
+    Texture *prevDisabledIcon = NULL;
+    Texture *nextIcon = NULL;
+    Texture *nextDisabledIcon = NULL;
+    if (toolbarVisible)
     {
-      g_sdk->AddControlItem(toolbar, "   ", 101 + i);
-      Control *btn = g_sdk->ControlChild(toolbar, i + 1);
-      if (btn && icons[i])
-        g_sdk->SetControlTexture(btn, icons[i], 1);
+      Texture *icons[6];
+      icons[0] = g_sdk->LoadTexture((g_bindir + "/editor/new.png").c_str());
+      icons[1] = g_sdk->LoadTexture((g_bindir + "/editor/open.png").c_str());
+      icons[2] = g_sdk->LoadTexture((g_bindir + "/editor/save.png").c_str());
+      icons[3] = g_sdk->LoadTexture((g_bindir + "/editor/close.png").c_str());
+      icons[4] = g_sdk->LoadTexture((g_bindir + "/editor/find.png").c_str());
+      icons[5] = g_sdk->LoadTexture((g_bindir + "/editor/run.png").c_str());
+      runIcon = icons[5];
+
+      toolbar = g_sdk->CreateToolbar(NULL);
+      for (int i = 0; i < 4; i++)
+      {
+        g_sdk->AddControlItem(toolbar, "   ", 101 + i);
+        Control *btn = g_sdk->ControlChild(toolbar, i + 1);
+        if (btn && icons[i])
+          g_sdk->SetControlTexture(btn, icons[i], 1);
+      }
+
+      g_sdk->AddControlItem(toolbar, "   ", 207);
+      Control *findButton = g_sdk->ControlChild(toolbar, 5);
+      if (findButton)
+      {
+        if (icons[4])
+          g_sdk->SetControlTexture(findButton, icons[4], 1);
+        g_sdk->SetControlTooltip(findButton, "Find (Ctrl+F)");
+      }
+
+      g_sdk->AddControlItem(toolbar, "   ", 301);
+      runButton = g_sdk->ControlChild(toolbar, 6);
+      if (runButton)
+      {
+        if (icons[5])
+          g_sdk->SetControlTexture(runButton, icons[5], 1);
+        g_sdk->SetControlTooltip(runButton, "Run (Ctrl+R)");
+      }
+      packageIcon = g_sdk->LoadTexture((g_bindir + "/editor/package.png").c_str());
+      g_sdk->AddControlItem(toolbar, "   ", 302);
+      packageButton = g_sdk->ControlChild(toolbar, 7);
+      if (packageButton)
+      {
+        if (packageIcon)
+          g_sdk->SetControlTexture(packageButton, packageIcon, 1);
+        g_sdk->SetControlTooltip(packageButton, "Package Script");
+      }
+
+      Texture *homeIcon = g_sdk->LoadTexture((g_bindir + "/editor/home.png").c_str());
+      prevIcon = g_sdk->LoadTexture((g_bindir + "/editor/prev.png").c_str());
+      nextIcon = g_sdk->LoadTexture((g_bindir + "/editor/next.png").c_str());
+      prevDisabledIcon = createDisabledIcon((g_bindir + "/editor/prev.png").c_str());
+      nextDisabledIcon = createDisabledIcon((g_bindir + "/editor/next.png").c_str());
+
+      g_sdk->AddControlItem(toolbar, "   ", 401);
+      helpHomeButton = g_sdk->ControlChild(toolbar, 8);
+      if (helpHomeButton)
+      {
+        if (homeIcon)
+          g_sdk->SetControlTexture(helpHomeButton, homeIcon, 1);
+        g_sdk->SetControlTooltip(helpHomeButton, "Home");
+      }
+      g_sdk->AddControlItem(toolbar, "   ", 402);
+      helpPrevButton = g_sdk->ControlChild(toolbar, 9);
+      if (helpPrevButton)
+      {
+        if (prevIcon)
+          g_sdk->SetControlTexture(helpPrevButton, prevIcon, 1);
+        g_sdk->SetControlTooltip(helpPrevButton, "Previous Page");
+      }
+      g_sdk->AddControlItem(toolbar, "   ", 403);
+      helpNextButton = g_sdk->ControlChild(toolbar, 10);
+      if (helpNextButton)
+      {
+        if (nextIcon)
+          g_sdk->SetControlTexture(helpNextButton, nextIcon, 1);
+        g_sdk->SetControlTooltip(helpNextButton, "Next Page");
+      }
+
+      addToolbarSeparator(toolbar, findButton);
+      addToolbarSeparator(toolbar, runButton);
+      addToolbarSeparator(toolbar, helpHomeButton);
     }
 
-    g_sdk->AddControlItem(toolbar, "   ", 207);
-    Control *findButton = g_sdk->ControlChild(toolbar, 5);
-    if (findButton)
-    {
-      if (icons[4])
-        g_sdk->SetControlTexture(findButton, icons[4], 1);
-      g_sdk->SetControlTooltip(findButton, "Find (Ctrl+F)");
-    }
-
-    g_sdk->AddControlItem(toolbar, "   ", 301);
-    Control *runButton = g_sdk->ControlChild(toolbar, 6);
-    if (runButton)
-    {
-      if (icons[5])
-        g_sdk->SetControlTexture(runButton, icons[5], 1);
-      g_sdk->SetControlTooltip(runButton, "Run (Ctrl+R)");
-    }
-    Texture *packageIcon = g_sdk->LoadTexture((g_bindir + "/editor/package.png").c_str());
-    g_sdk->AddControlItem(toolbar, "   ", 302);
-    Control *packageButton = g_sdk->ControlChild(toolbar, 7);
-    if (packageButton)
-    {
-      if (packageIcon)
-        g_sdk->SetControlTexture(packageButton, packageIcon, 1);
-      g_sdk->SetControlTooltip(packageButton, "Package Script");
-    }
-
-    Texture *homeIcon = g_sdk->LoadTexture((g_bindir + "/editor/home.png").c_str());
-    Texture *prevIcon = g_sdk->LoadTexture((g_bindir + "/editor/prev.png").c_str());
-    Texture *nextIcon = g_sdk->LoadTexture((g_bindir + "/editor/next.png").c_str());
-    Texture *prevDisabledIcon = createDisabledIcon((g_bindir + "/editor/prev.png").c_str());
-    Texture *nextDisabledIcon = createDisabledIcon((g_bindir + "/editor/next.png").c_str());
-
-    g_sdk->AddControlItem(toolbar, "   ", 401);
-    Control *helpHomeButton = g_sdk->ControlChild(toolbar, 8);
-    if (helpHomeButton)
-    {
-      if (homeIcon)
-        g_sdk->SetControlTexture(helpHomeButton, homeIcon, 1);
-      g_sdk->SetControlTooltip(helpHomeButton, "Home");
-    }
-    g_sdk->AddControlItem(toolbar, "   ", 402);
-    Control *helpPrevButton = g_sdk->ControlChild(toolbar, 9);
-    if (helpPrevButton)
-    {
-      if (prevIcon)
-        g_sdk->SetControlTexture(helpPrevButton, prevIcon, 1);
-      g_sdk->SetControlTooltip(helpPrevButton, "Previous Page");
-    }
-    g_sdk->AddControlItem(toolbar, "   ", 403);
-    Control *helpNextButton = g_sdk->ControlChild(toolbar, 10);
-    if (helpNextButton)
-    {
-      if (nextIcon)
-        g_sdk->SetControlTexture(helpNextButton, nextIcon, 1);
-      g_sdk->SetControlTooltip(helpNextButton, "Next Page");
-    }
-
-    addToolbarSeparator(toolbar, findButton);
-    addToolbarSeparator(toolbar, runButton);
-    addToolbarSeparator(toolbar, helpHomeButton);
-
-    int headerHeight = g_sdk->ControlHeight(mainMenu) + g_sdk->ControlHeight(toolbar);
+    int headerHeight = g_sdk->ControlHeight(mainMenu);
+    if (toolbar)
+      headerHeight += g_sdk->ControlHeight(toolbar);
 
     Control *tabbar = g_sdk->CreateTabbar(
         0, headerHeight,
@@ -3288,10 +3299,13 @@ extern "C"
     Control *statusCursor = g_sdk->CreateText(0, statusTop + 3, 1, 1, "", false, NULL);
     g_sdk->SetControlColor(statusCursor, g_sdk->RGB(150, 180, 215));
 
-    Texture *runDisabledIcon =
-        createDisabledIcon((g_bindir + "/editor/run.png").c_str());
-    Texture *packageDisabledIcon =
-        createDisabledIcon((g_bindir + "/editor/package.png").c_str());
+    Texture *runDisabledIcon = NULL;
+    Texture *packageDisabledIcon = NULL;
+    if (toolbarVisible)
+    {
+      runDisabledIcon = createDisabledIcon((g_bindir + "/editor/run.png").c_str());
+      packageDisabledIcon = createDisabledIcon((g_bindir + "/editor/package.png").c_str());
+    }
 
     Control *completionList = g_sdk->CreateListBox(0, 0, 10, 10, NULL);
     if (completionList)
@@ -3314,7 +3328,7 @@ extern "C"
 
     int result = EDITOR_RESULT_EXIT;
     {
-      EditorApp app(tabbar, programMenu, runButton, icons[5], runDisabledIcon,
+      EditorApp app(tabbar, programMenu, runButton, runIcon, runDisabledIcon,
                     packageButton, packageIcon, packageDisabledIcon, helpUi,
                     statusBar, statusText, statusCursor, uiFont, headerHeight, completionList);
       app.run();
