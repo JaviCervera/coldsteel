@@ -162,9 +162,6 @@ extern "C"
     {
       ChangeDir(savedDir.c_str());
     }
-#ifndef EMSCRIPTEN
-    AddZip("data.bin");
-#endif
   }
 
   IrrlichtDevice *_Device()

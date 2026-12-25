@@ -58,7 +58,7 @@ steelbasic build path/to/game.sb
 steelbasic edit path/to/game.sb
 ```
 
-A standalone executable embeds its bytecode: Windows and Linux append it to the executable, while macOS stores `__bytecode__` in the app bundle's `Contents/Resources/`. Packaged applications and web builds load `__bytecode__` from `data.bin`, which is searched for in the working directory and then next to the executable. Starting `steelbasic` without arguments opens the editor unless embedded bytecode or a `data.bin` is available.
+A standalone executable embeds its bytecode: Windows and Linux append it to the executable, while macOS stores `__bytecode__` in the app bundle's `Contents/Resources/`. Web builds load `__bytecode__` from `data.bin`; desktop programs do not load `data.bin` automatically. Starting `steelbasic` without arguments opens the editor unless embedded bytecode is available.
 
 ## Building
 

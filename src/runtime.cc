@@ -183,6 +183,7 @@ Options Options::Parse(int argc, char *argv[])
       opts.hasProgram = true;
       opts.dir = bindir;
     }
+#ifdef __EMSCRIPTEN__
     else if (FileExists("data.bin"))
     {
       opts.hasProgram = true;
@@ -192,6 +193,7 @@ Options Options::Parse(int argc, char *argv[])
       opts.hasProgram = true;
       opts.dir = bindir;
     }
+#endif
 #ifdef __APPLE__
     if (opts.dir == "")
       opts.dir = bindir;
@@ -513,17 +515,6 @@ int main(
   return 0;
 }
 #else // STEELBASIC_RUNTIME_ONLY
-static bool RuntimeFileExists(const char *path)
-{
-  if (!path || !path[0])
-    return false;
-  FILE *file = fopen(path, "rb");
-  if (!file)
-    return false;
-  fclose(file);
-  return true;
-}
-
 int main(int argc, char *argv[])
 {
   (void)argc;
@@ -531,12 +522,6 @@ int main(int argc, char *argv[])
   stringc dir = "";
   const stringc bindir = BinDir();
   if (embedded_bytecode::HasPackagedBytecode())
-  {
-    dir = bindir;
-    SetOsCwd(dir.c_str());
-  }
-  else if (!RuntimeFileExists("data.bin") &&
-           RuntimeFileExists((bindir + "/data.bin").c_str()))
   {
     dir = bindir;
     SetOsCwd(dir.c_str());

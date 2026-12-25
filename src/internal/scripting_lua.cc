@@ -152,6 +152,7 @@ public:
       return result;
     }
 
+#ifdef __EMSCRIPTEN__
     const char *bytecodeName = embedded_bytecode::ARCHIVE_BYTECODE_NAME;
     Memblock *memblock = LoadMemblock(bytecodeName);
     if (!memblock)
@@ -169,6 +170,10 @@ public:
     const bool result = RunBytecode((const unsigned char *)memblock, (size_t)size);
     FreeMemblock(memblock);
     return result;
+#else
+    m_error = "Cannot find packaged bytecode.";
+    return false;
+#endif
   }
 
   const char *Error() const
