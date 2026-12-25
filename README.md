@@ -5,7 +5,7 @@ A 3D game engine for Windows 95, macOS, Linux and the web (using Emscripten) rel
 ## Features
 
 - **SteelBasic scripting** - modern, strictly typed Basic compiled to Lua bytecode (Lua 5.1 by default, optional LuaJIT)
-- **Built-in editor** - syntax highlighting, completion, symbols, help viewer, run, build and package actions
+- **Built-in editor** - syntax highlighting, completion, symbol browser (`F8`), help viewer, run, build and package actions
 - **3D rendering** - hardware-accelerated via Irrlicht (OpenGL, Direct3D)
 - **Audio** - positional sound and music via SoLoud
 - **GUI** - built-in UI controls (buttons, edit boxes, lists, etc.)

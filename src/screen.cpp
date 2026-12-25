@@ -87,6 +87,9 @@ class EventReceiver : public IEventReceiver
       case EGET_MESSAGEBOX_NO:
         _PostEvent(CONTROL_MESSAGEBOX_NO, event.GUIEvent.Caller, -1);
         break;
+      case EGET_ELEMENT_CLOSED:
+        _PostEvent(CONTROL_ELEMENT_CLOSED, NULL, -1);
+        break;
       default:
         break;
       }

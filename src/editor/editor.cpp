@@ -117,7 +117,8 @@ enum DialogKind
   DIALOG_CONFIRM_OVERWRITE,
   DIALOG_CONFIRM_RUN,
   DIALOG_CONFIRM_PACKAGE,
-  DIALOG_MESSAGE
+  DIALOG_MESSAGE,
+  DIALOG_SYMBOLS
 };
 
 struct EditorTab
@@ -237,6 +238,30 @@ static bool fileExists(const char *path)
   if (!path || stat(path, &info) != 0)
     return false;
   return !S_ISDIR(info.st_mode);
+}
+
+static bool pathsEqual(const irr::core::stringc &a, const irr::core::stringc &b)
+{
+  if (a.size() != b.size())
+    return false;
+  for (irr::u32 i = 0; i < a.size(); ++i)
+  {
+    char ca = a[i];
+    char cb = b[i];
+    if (ca == '\\')
+      ca = '/';
+    if (cb == '\\')
+      cb = '/';
+#ifdef _WIN32
+    if (ca >= 'A' && ca <= 'Z')
+      ca = (char)(ca - 'A' + 'a');
+    if (cb >= 'A' && cb <= 'Z')
+      cb = (char)(cb - 'A' + 'a');
+#endif
+    if (ca != cb)
+      return false;
+  }
+  return true;
 }
 
 static irr::core::stringc formatMenuLabel(Font *font, const char *label, const char *shortcut,
@@ -390,7 +415,13 @@ public:
         m_helpHistoryIndex(g_session.helpHistoryIndex),
         m_helpCurrentPage(g_session.helpCurrentPage), m_helpUi(helpUi), m_helpPrevKnown(false),
         m_helpPrevAvailable(false), m_helpNextKnown(false), m_helpNextAvailable(false),
-        m_lastQuickHelpSymbol()
+        m_lastQuickHelpSymbol(),
+        m_symbolWindow(NULL), m_symbolModal(NULL), m_symbolList(NULL),
+        m_symbolCheckFunctions(NULL), m_symbolCheckTypes(NULL),
+        m_symbolCheckConstants(NULL), m_symbolCheckVars(NULL),
+        m_symbolCountLabel(NULL), m_symbolGoButton(NULL),
+        m_projectSymbols(), m_symbolItems(), m_symbolLastClickIndex(-1),
+        m_symbolLastClickTime(-10000)
   {
     g_pendingStatus = "";
     createFindBar();
@@ -445,6 +476,9 @@ public:
         if (g_sdk->KeyHit(KEY_RETURN) && m_fileEdit && g_sdk->FocusedControl() == m_fileEdit)
           handleFileDialogOkTyped();
       }
+      if (m_dialogKind == DIALOG_SYMBOLS && m_symbolList &&
+          g_sdk->FocusedControl() == m_symbolList && g_sdk->KeyHit(KEY_RETURN))
+        activateSelectedSymbol();
       handleShortcuts();
       if (m_findBarOpen && m_dialogKind == DIALOG_NONE)
       {
@@ -460,7 +494,7 @@ public:
           m_suppressEditorInput = true;
         }
         else if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS ||
-                 m_dialogKind == DIALOG_PACKAGE)
+                 m_dialogKind == DIALOG_PACKAGE || m_dialogKind == DIALOG_SYMBOLS)
           handleEscape();
         else if (m_dialogKind == DIALOG_NONE && dialogBefore == DIALOG_NONE)
           handleEscape();
@@ -535,6 +569,19 @@ private:
   bool m_helpNextKnown;
   bool m_helpNextAvailable;
   irr::core::stringc m_lastQuickHelpSymbol;
+  Control *m_symbolWindow;
+  Control *m_symbolModal;
+  Control *m_symbolList;
+  Control *m_symbolCheckFunctions;
+  Control *m_symbolCheckTypes;
+  Control *m_symbolCheckConstants;
+  Control *m_symbolCheckVars;
+  Control *m_symbolCountLabel;
+  Control *m_symbolGoButton;
+  irr::core::array<editor::ProjectSymbol> m_projectSymbols;
+  irr::core::array<editor::ProjectSymbol> m_symbolItems;
+  int m_symbolLastClickIndex;
+  int m_symbolLastClickTime;
 
   EditorTab *tabAt(int idx) const
   {
@@ -573,7 +620,7 @@ private:
       return 0;
     for (irr::u32 i = 0; i < m_tabs.size(); ++i)
     {
-      if (m_tabs[i]->name == path)
+      if (m_tabs[i]->name != "" && pathsEqual(m_tabs[i]->name, path))
         return (int)i + 1;
     }
     return 0;
@@ -829,6 +876,344 @@ private:
     active->view.ensureCursorVisible();
     g_sdk->SetFocusedControl(NULL);
     closeCompletion();
+  }
+
+  bool isProjectFileVisited(const irr::core::array<irr::core::stringc> &visited,
+                            const irr::core::stringc &path) const
+  {
+    if (path.size() == 0)
+      return false;
+    for (irr::u32 i = 0; i < visited.size(); ++i)
+    {
+      if (pathsEqual(visited[i], path))
+        return true;
+    }
+    return false;
+  }
+
+  void collectProjectSymbolsFromText(const irr::core::stringc &file,
+                                     const irr::core::stringc &text, int tabIndex,
+                                     irr::core::array<irr::core::stringc> &visited)
+  {
+    editor::appendProjectSymbols(file, text, tabIndex, m_projectSymbols);
+    irr::core::array<irr::core::stringc> includes;
+    editor::scanBasicIncludes(text, includes);
+    if (includes.size() == 0)
+      return;
+    irr::core::stringc baseDir;
+    if (file.size() > 0)
+      baseDir = editor::directoryPart(file.c_str());
+    else
+    {
+      const char *current = g_sdk->CurrentDir();
+      baseDir = current && current[0] ? irr::core::stringc(current) : irr::core::stringc(".");
+    }
+    if (baseDir.size() == 0)
+      baseDir = ".";
+    for (irr::u32 i = 0; i < includes.size(); ++i)
+    {
+      const irr::core::stringc &include = includes[i];
+      if (include.size() == 0)
+        continue;
+      irr::core::stringc path = editor::isAbsolutePath(include.c_str())
+                                    ? include
+                                    : editor::resolvePath(include.c_str(), baseDir.c_str());
+      if (path.size() == 0 || isProjectFileVisited(visited, path))
+        continue;
+      int openTab = findTabByPath(path);
+      if (openTab > 0)
+      {
+        EditorTab *tab = tabAt(openTab);
+        if (!tab || tab->isHelp)
+          continue;
+        if (!isProjectFileVisited(visited, tab->name))
+        {
+          visited.push_back(tab->name);
+          collectProjectSymbolsFromText(tab->name, tab->text.document().getText(),
+                                        openTab, visited);
+        }
+        if (!isProjectFileVisited(visited, path))
+          visited.push_back(path);
+        continue;
+      }
+      irr::core::stringc content;
+      if (!readFile(path.c_str(), content))
+        continue;
+      visited.push_back(path);
+      collectProjectSymbolsFromText(path, content, 0, visited);
+    }
+  }
+
+  void rescanProjectSymbols()
+  {
+    m_projectSymbols.clear();
+    irr::core::array<irr::core::stringc> visited;
+    for (int i = 1; i <= (int)m_tabs.size(); ++i)
+    {
+      EditorTab *state = tabAt(i);
+      if (!state || state->isHelp || !editor::isBasicFile(state->name.c_str()))
+        continue;
+      if (state->name.size() > 0)
+      {
+        if (isProjectFileVisited(visited, state->name))
+          continue;
+        visited.push_back(state->name);
+      }
+      collectProjectSymbolsFromText(state->name, state->text.document().getText(), i, visited);
+    }
+  }
+
+  unsigned int symbolBrowserFilterMask() const
+  {
+    unsigned int mask = 0;
+    if (!m_symbolCheckFunctions || g_sdk->ControlChecked(m_symbolCheckFunctions))
+      mask |= editor::SCRIPT_SYMBOL_CATEGORY_FUNCTION;
+    if (!m_symbolCheckTypes || g_sdk->ControlChecked(m_symbolCheckTypes))
+      mask |= editor::SCRIPT_SYMBOL_CATEGORY_TYPE;
+    if (!m_symbolCheckConstants || g_sdk->ControlChecked(m_symbolCheckConstants))
+      mask |= editor::SCRIPT_SYMBOL_CATEGORY_CONST;
+    if (!m_symbolCheckVars || g_sdk->ControlChecked(m_symbolCheckVars))
+      mask |= editor::SCRIPT_SYMBOL_CATEGORY_VAR;
+    return mask;
+  }
+
+  void updateSymbolBrowserList()
+  {
+    if (!m_symbolList)
+      return;
+    const unsigned int mask = symbolBrowserFilterMask();
+    editor::filterAndSortProjectSymbols(m_projectSymbols, mask, m_symbolItems);
+    g_sdk->RemoveControlItems(m_symbolList);
+    for (irr::u32 i = 0; i < m_symbolItems.size(); ++i)
+    {
+      const irr::core::stringc text = editor::formatProjectSymbol(m_symbolItems[i]);
+      g_sdk->AddControlItem(m_symbolList, text.c_str(), 0);
+    }
+    m_symbolLastClickIndex = -1;
+    m_symbolLastClickTime = -10000;
+    if (m_symbolItems.size() > 0)
+      g_sdk->SelectControlItem(m_symbolList, 1);
+    if (m_symbolCountLabel)
+    {
+      char buffer[128];
+      sprintf(buffer, "%u symbol%s", (unsigned int)m_symbolItems.size(),
+              m_symbolItems.size() == 1 ? "" : "s");
+      g_sdk->SetControlText(m_symbolCountLabel, buffer);
+    }
+  }
+
+  void clearSymbolBrowserState()
+  {
+    m_symbolWindow = NULL;
+    m_symbolModal = NULL;
+    m_symbolList = NULL;
+    m_symbolCheckFunctions = NULL;
+    m_symbolCheckTypes = NULL;
+    m_symbolCheckConstants = NULL;
+    m_symbolCheckVars = NULL;
+    m_symbolCountLabel = NULL;
+    m_symbolGoButton = NULL;
+    m_projectSymbols.clear();
+    m_symbolItems.clear();
+    m_symbolLastClickIndex = -1;
+    m_symbolLastClickTime = -10000;
+  }
+
+  void closeSymbolBrowser()
+  {
+    if (m_dialogKind != DIALOG_SYMBOLS)
+      return;
+    Control *window = m_symbolWindow;
+    Control *modal = m_symbolModal;
+    m_dialogKind = DIALOG_NONE;
+    clearSymbolBrowserState();
+    g_sdk->SetFocusedControl(NULL);
+    if (window)
+      g_sdk->FreeControl(window);
+    if (modal)
+      g_sdk->FreeControl(modal);
+    m_suppressEditorInput = true;
+  }
+
+  void handleSymbolWindowClosed()
+  {
+    if (m_dialogKind != DIALOG_SYMBOLS)
+      return;
+    Control *modal = m_symbolModal;
+    m_dialogKind = DIALOG_NONE;
+    clearSymbolBrowserState();
+    g_sdk->SetFocusedControl(NULL);
+    if (modal)
+      g_sdk->FreeControl(modal);
+    m_suppressEditorInput = true;
+  }
+
+  void activateProjectSymbol(int index)
+  {
+    if (index < 0 || index >= (int)m_symbolItems.size())
+      return;
+    const editor::ProjectSymbol target = m_symbolItems[(irr::u32)index];
+    closeSymbolBrowser();
+    int tabIndex = 0;
+    if (target.file.size() == 0)
+    {
+      if (target.tabIndex > 0 && tabAt(target.tabIndex))
+        tabIndex = target.tabIndex;
+    }
+    else
+    {
+      tabIndex = findTabByPath(target.file);
+      if (tabIndex <= 0)
+      {
+        openFilePath(target.file.c_str());
+        tabIndex = findTabByPath(target.file);
+      }
+    }
+    if (tabIndex <= 0)
+      return;
+    selectTab(tabIndex);
+    EditorTab *state = tabAt(tabIndex);
+    if (!state || state->isHelp)
+      return;
+    int line = target.line > 0 ? target.line - 1 : 0;
+    int lineCount = state->text.document().lineCount();
+    if (line >= lineCount)
+      line = lineCount - 1;
+    if (line < 0)
+      line = 0;
+    state->text.setCursor(editor::TextPosition(line, 0));
+    state->view.invalidate();
+    state->view.ensureCursorVisible();
+  }
+
+  void activateSelectedSymbol()
+  {
+    if (!m_symbolList)
+      return;
+    int selected = g_sdk->SelectedControlItem(m_symbolList);
+    activateProjectSymbol(selected);
+  }
+
+  bool handleSymbolBrowserAction(Control *control)
+  {
+    if (m_dialogKind != DIALOG_SYMBOLS || !control)
+      return false;
+    if (control == m_symbolCheckFunctions || control == m_symbolCheckTypes ||
+        control == m_symbolCheckConstants || control == m_symbolCheckVars)
+    {
+      updateSymbolBrowserList();
+      return true;
+    }
+    if (control == m_symbolGoButton)
+    {
+      activateSelectedSymbol();
+      return true;
+    }
+    if (control == m_symbolList)
+    {
+      const int selected = g_sdk->SelectedControlItem(m_symbolList);
+      const int now = g_sdk->Millisecs();
+      const bool doubleClick =
+          selected >= 0 && selected == m_symbolLastClickIndex &&
+          now - m_symbolLastClickTime <= 500;
+      m_symbolLastClickIndex = selected;
+      m_symbolLastClickTime = now;
+      if (doubleClick)
+        activateProjectSymbol(selected);
+      return true;
+    }
+    return false;
+  }
+
+  void openSymbolBrowser()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    closeCompletion();
+    rescanProjectSymbols();
+    const int screenWidth = g_sdk->ScreenWidth();
+    const int screenHeight = g_sdk->ScreenHeight();
+    int width = 520;
+    if (width > screenWidth - 20)
+      width = screenWidth - 20;
+    if (width < 320)
+      width = screenWidth > 300 ? screenWidth - 10 : 300;
+    int height = 340;
+    if (height > screenHeight - 20)
+      height = screenHeight - 20;
+    if (height < 220)
+      height = screenHeight > 200 ? screenHeight - 10 : 200;
+    int x = (screenWidth - width) / 2;
+    int y = (screenHeight - height) / 2;
+    if (x < 0)
+      x = 0;
+    if (y < 0)
+      y = 0;
+
+    m_dialogKind = DIALOG_SYMBOLS;
+    m_symbolWindow = g_sdk->CreateWindow(x, y, width, height, true, NULL);
+    if (!m_symbolWindow)
+    {
+      m_dialogKind = DIALOG_NONE;
+      clearSymbolBrowserState();
+      return;
+    }
+    m_symbolModal = g_sdk->ControlParent(m_symbolWindow);
+    g_sdk->SetControlText(m_symbolWindow, "Symbol Browser");
+
+    const int margin = 12;
+    const int top = 30;
+    const int checkHeight = 20;
+    int checkX = margin;
+    m_symbolCheckFunctions =
+        g_sdk->CreateCheckBox(checkX, top, 96, checkHeight, "Functions", m_symbolWindow);
+    checkX += 96 + 8;
+    m_symbolCheckTypes =
+        g_sdk->CreateCheckBox(checkX, top, 74, checkHeight, "Types", m_symbolWindow);
+    checkX += 74 + 8;
+    m_symbolCheckConstants =
+        g_sdk->CreateCheckBox(checkX, top, 98, checkHeight, "Constants", m_symbolWindow);
+    checkX += 98 + 8;
+    m_symbolCheckVars =
+        g_sdk->CreateCheckBox(checkX, top, 64, checkHeight, "Vars", m_symbolWindow);
+    if (m_symbolCheckFunctions)
+      g_sdk->SetControlChecked(m_symbolCheckFunctions, true);
+    if (m_symbolCheckTypes)
+      g_sdk->SetControlChecked(m_symbolCheckTypes, true);
+    if (m_symbolCheckConstants)
+      g_sdk->SetControlChecked(m_symbolCheckConstants, true);
+    if (m_symbolCheckVars)
+      g_sdk->SetControlChecked(m_symbolCheckVars, true);
+
+    const int listX = margin;
+    const int listY = top + checkHeight + 8;
+    const int listWidth = width - margin * 2;
+    const int listHeight = height - listY - 44;
+    m_symbolList = g_sdk->CreateListBox(listX, listY, listWidth, listHeight, m_symbolWindow);
+
+    const int goWidth = 72;
+    const int goHeight = 24;
+    const int goX = width - margin - goWidth;
+    const int goY = height - margin - goHeight;
+    m_symbolCountLabel =
+        g_sdk->CreateText(margin, listY + listHeight + 8, goX - margin - 8, 20,
+                          "", false, m_symbolWindow);
+    if (m_symbolCountLabel)
+      g_sdk->SetControlColor(m_symbolCountLabel, g_sdk->RGB(200, 200, 200));
+    m_symbolGoButton =
+        g_sdk->CreateButton(goX, goY, goWidth, goHeight, "Go", m_symbolWindow);
+
+    updateSymbolBrowserList();
+    if (m_symbolList)
+      g_sdk->SetFocusedControl(m_symbolList);
+    m_suppressEditorInput = true;
+  }
+
+  void actionSymbolBrowser()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    openSymbolBrowser();
   }
 
   void removeCleanUntitledTabs()
@@ -1610,6 +1995,8 @@ private:
       openFindBar(true);
     else if (g_sdk->KeyHit(KEY_F1))
       actionQuickHelp();
+    else if (g_sdk->KeyHit(KEY_F8))
+      actionSymbolBrowser();
     else if (g_sdk->KeyHit(KEY_F3))
     {
       if (!m_findBarOpen)
@@ -2763,6 +3150,7 @@ private:
     case 301: actionRun(); break;
     case 302: actionBuildExecutable(); break;
     case 303: actionBuildPackage(); break;
+    case 304: actionSymbolBrowser(); break;
     case 401: actionHelpHome(); break;
     case 402: actionHelpPrevious(); break;
     case 403: actionHelpNext(); break;
@@ -2819,6 +3207,10 @@ private:
             if (controlType == CONTROL_EDITBOX)
               m_suppressEditorInput = true;
           }
+          else if (handleSymbolBrowserAction(eventCtrl))
+          {
+            m_suppressEditorInput = true;
+          }
           else
           {
             int controlType = g_sdk->ControlType(eventCtrl);
@@ -2868,6 +3260,11 @@ private:
           }
         }
       }
+      else if (eventType == CONTROL_ELEMENT_CLOSED)
+      {
+        if (m_dialogKind == DIALOG_SYMBOLS)
+          handleSymbolWindowClosed();
+      }
       else if (eventType == CONTROL_FILESELECTED)
       {
         handleFileSelected(eventCtrl, g_sdk->DialogResult());
@@ -2888,6 +3285,11 @@ private:
 
   void handleEscape()
   {
+    if (m_dialogKind == DIALOG_SYMBOLS)
+    {
+      closeSymbolBrowser();
+      return;
+    }
     if (m_dialogKind == DIALOG_OPEN || m_dialogKind == DIALOG_SAVE_AS ||
         m_dialogKind == DIALOG_PACKAGE)
     {
@@ -3198,9 +3600,9 @@ extern "C"
     addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H", editShortcutColumn, 208);
 
     static const char *const programLabels[] = {
-        "Run", "Build Executable", "Build Package"};
+        "Run", "Build Executable", "Build Package", "Symbol Browser"};
     int programShortcutColumn =
-        maxMenuLabelWidth(uiFont, programLabels, 3) + 20;
+        maxMenuLabelWidth(uiFont, programLabels, 4) + 20;
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
     addMenuItem(programMenu, uiFont, "Run", "F5",
                 programShortcutColumn, 301);
@@ -3208,6 +3610,9 @@ extern "C"
                 programShortcutColumn, 302);
     addMenuItem(programMenu, uiFont, "Build Package", NULL,
                 programShortcutColumn, 303);
+    g_sdk->AddMenuSeparator(programMenu);
+    addMenuItem(programMenu, uiFont, "Symbol Browser", "F8",
+                programShortcutColumn, 304);
 
     static const char *const helpLabels[] = {
         "Home", "Previous Page", "Next Page", "Quick Help", "About SteelBasic..."};

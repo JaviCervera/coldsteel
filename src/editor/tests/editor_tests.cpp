@@ -1210,6 +1210,89 @@ static void testBasicSymbols()
   CHECK(containsCompletionName(allNames, "inner"));
 }
 
+static void testSymbolBrowserSupport()
+{
+  const char *source =
+      "Include \"lib/helpers.sb\"\n"
+      "  include \"other.sb\"; Local x = 1\n"
+      "' Include \"ignored.sb\"\n"
+      "/* Include \"hidden.sb\"\n"
+      "   still comment */ Include \"ok.sb\"\n";
+  irr::core::array<stringc> includes;
+  scanBasicIncludes(source, includes);
+  CHECK(includes.size() == 3);
+  if (includes.size() == 3)
+  {
+    CHECK_TEXT(includes[0].c_str(), "lib/helpers.sb");
+    CHECK_TEXT(includes[1].c_str(), "other.sb");
+    CHECK_TEXT(includes[2].c_str(), "ok.sb");
+  }
+
+  CHECK(scriptSymbolCategory(SCRIPT_SYMBOL_FUNCTION) == SCRIPT_SYMBOL_CATEGORY_FUNCTION);
+  CHECK(scriptSymbolCategory(SCRIPT_SYMBOL_TYPE) == SCRIPT_SYMBOL_CATEGORY_TYPE);
+  CHECK(scriptSymbolCategory(SCRIPT_SYMBOL_CONST) == SCRIPT_SYMBOL_CATEGORY_CONST);
+  CHECK(scriptSymbolCategory(SCRIPT_SYMBOL_FIELD) == SCRIPT_SYMBOL_CATEGORY_VAR);
+  CHECK(scriptSymbolCategory(SCRIPT_SYMBOL_GLOBAL) == SCRIPT_SYMBOL_CATEGORY_VAR);
+  CHECK(scriptSymbolCategory(SCRIPT_SYMBOL_LOCAL) == SCRIPT_SYMBOL_CATEGORY_VAR);
+  CHECK(scriptSymbolMatchesFilter(SCRIPT_SYMBOL_FUNCTION, SCRIPT_SYMBOL_CATEGORY_FUNCTION));
+  CHECK(!scriptSymbolMatchesFilter(SCRIPT_SYMBOL_FUNCTION, SCRIPT_SYMBOL_CATEGORY_VAR));
+  CHECK(scriptSymbolMatchesFilter(SCRIPT_SYMBOL_LOCAL, SCRIPT_SYMBOL_CATEGORY_VAR));
+
+  irr::core::array<ProjectSymbol> allSymbols;
+  appendProjectSymbols("C:\\work\\game\\main.sb",
+                       "Function Zeta\n"
+                       "Local alpha\n"
+                       "Const A = 1\n"
+                       "Type T\n"
+                       "Field fieldVal\n",
+                       2, allSymbols);
+  CHECK(allSymbols.size() == 5);
+  if (allSymbols.size() == 5)
+  {
+    CHECK_TEXT(allSymbols[0].file.c_str(), "C:\\work\\game\\main.sb");
+    CHECK(allSymbols[0].tabIndex == 2);
+    CHECK(allSymbols[0].line == 1);
+  }
+
+  irr::core::array<ProjectSymbol> filtered;
+  filterAndSortProjectSymbols(allSymbols, SCRIPT_SYMBOL_CATEGORY_FUNCTION, filtered);
+  CHECK(filtered.size() == 1);
+  if (filtered.size() == 1)
+  {
+    CHECK_TEXT(filtered[0].name.c_str(), "Zeta");
+    CHECK_TEXT(formatProjectSymbol(filtered[0]).c_str(), "Zeta (Function) - main.sb:1");
+  }
+
+  filterAndSortProjectSymbols(allSymbols, SCRIPT_SYMBOL_CATEGORY_VAR, filtered);
+  CHECK(filtered.size() == 2);
+  if (filtered.size() == 2)
+  {
+    CHECK_TEXT(filtered[0].name.c_str(), "alpha");
+    CHECK_TEXT(filtered[1].name.c_str(), "fieldVal");
+  }
+
+  filterAndSortProjectSymbols(allSymbols,
+                              SCRIPT_SYMBOL_CATEGORY_FUNCTION | SCRIPT_SYMBOL_CATEGORY_TYPE |
+                                  SCRIPT_SYMBOL_CATEGORY_CONST |
+                                  SCRIPT_SYMBOL_CATEGORY_VAR,
+                              filtered);
+  CHECK(filtered.size() == 5);
+  if (filtered.size() == 5)
+  {
+    CHECK_TEXT(filtered[0].name.c_str(), "A");
+    CHECK_TEXT(filtered[1].name.c_str(), "alpha");
+    CHECK_TEXT(filtered[2].name.c_str(), "fieldVal");
+    CHECK_TEXT(filtered[3].name.c_str(), "T");
+    CHECK_TEXT(filtered[4].name.c_str(), "Zeta");
+  }
+
+  irr::core::array<ProjectSymbol> untitled;
+  appendProjectSymbols("", "Local hidden = 1\n", 3, untitled);
+  CHECK(untitled.size() == 1);
+  if (untitled.size() == 1)
+    CHECK_TEXT(formatProjectSymbol(untitled[0]).c_str(), "hidden (Local) - <untitled>:1");
+}
+
 static void testBasicCompletionNames()
 {
   irr::core::array<stringc> names;
@@ -1377,6 +1460,7 @@ int main()
   testTextSearch();
   testHelpDocument();
   testBasicSymbols();
+  testSymbolBrowserSupport();
   testBasicCompletionNames();
   testProjectPackagePaths();
   testDisplayConfig();

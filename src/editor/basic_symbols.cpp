@@ -1,6 +1,9 @@
 #include "basic_symbols.h"
 
 #include <ctype.h>
+#include <stdio.h>
+
+#include "file_utils.h"
 
 namespace editor
 {
@@ -12,6 +15,17 @@ ScriptSymbol::ScriptSymbol()
 
 ScriptSymbol::ScriptSymbol(ScriptSymbolKind kind, const irr::core::stringc &name, int line)
     : kind(kind), name(name), line(line)
+{
+}
+
+ProjectSymbol::ProjectSymbol()
+    : kind(SCRIPT_SYMBOL_LOCAL), name(), file(), line(0), tabIndex(0)
+{
+}
+
+ProjectSymbol::ProjectSymbol(ScriptSymbolKind kind, const irr::core::stringc &name,
+                             const irr::core::stringc &file, int line, int tabIndex)
+    : kind(kind), name(name), file(file), line(line), tabIndex(tabIndex)
 {
 }
 
@@ -499,6 +513,201 @@ void scanBasicSymbols(const irr::core::stringc &text, irr::core::array<ScriptSym
       line.append(c);
     }
   }
+}
+
+void scanBasicIncludes(const irr::core::stringc &text,
+                       irr::core::array<irr::core::stringc> &includes)
+{
+  bool inBlockComment = false;
+  irr::core::stringc line;
+  for (irr::u32 i = 0; i <= text.size(); ++i)
+  {
+    char c = i < text.size() ? text[i] : '\n';
+    if (c != '\n')
+    {
+      line.append(c);
+      continue;
+    }
+    if (line.size() > 0 && line[line.size() - 1] == '\r')
+      line = line.subString(0, (irr::s32)line.size() - 1);
+    line = stripComments(line, inBlockComment);
+    trim(line);
+    if (line.size() > 0)
+    {
+      irr::core::array<irr::core::stringc> statements;
+      splitStatements(line, statements);
+      for (irr::u32 s = 0; s < statements.size(); ++s)
+      {
+        irr::core::stringc stmt = statements[s];
+        trim(stmt);
+        irr::core::stringc keyword;
+        irr::u32 end = 0;
+        if (!readIdentifier(stmt, 0, keyword, end))
+          continue;
+        keyword.make_lower();
+        if (keyword != "include")
+          continue;
+        while (end < stmt.size() && (stmt[end] == ' ' || stmt[end] == '\t'))
+          ++end;
+        if (end >= stmt.size() || stmt[end] != '"')
+          continue;
+        irr::s32 close = -1;
+        for (irr::u32 j = end + 1; j < stmt.size(); ++j)
+        {
+          if (stmt[j] == '"')
+          {
+            close = (irr::s32)j;
+            break;
+          }
+        }
+        if (close < 0)
+          continue;
+        includes.push_back(stmt.subString(end + 1, (irr::s32)((irr::u32)close - end - 1)));
+      }
+    }
+    line = "";
+  }
+}
+
+unsigned int scriptSymbolCategory(ScriptSymbolKind kind)
+{
+  switch (kind)
+  {
+  case SCRIPT_SYMBOL_FUNCTION:
+    return SCRIPT_SYMBOL_CATEGORY_FUNCTION;
+  case SCRIPT_SYMBOL_TYPE:
+    return SCRIPT_SYMBOL_CATEGORY_TYPE;
+  case SCRIPT_SYMBOL_CONST:
+    return SCRIPT_SYMBOL_CATEGORY_CONST;
+  case SCRIPT_SYMBOL_FIELD:
+  case SCRIPT_SYMBOL_GLOBAL:
+  case SCRIPT_SYMBOL_LOCAL:
+  default:
+    return SCRIPT_SYMBOL_CATEGORY_VAR;
+  }
+}
+
+bool scriptSymbolMatchesFilter(ScriptSymbolKind kind, unsigned int filterMask)
+{
+  return (scriptSymbolCategory(kind) & filterMask) != 0;
+}
+
+const char *scriptSymbolKindLabel(ScriptSymbolKind kind)
+{
+  switch (kind)
+  {
+  case SCRIPT_SYMBOL_FUNCTION:
+    return "Function";
+  case SCRIPT_SYMBOL_TYPE:
+    return "Type";
+  case SCRIPT_SYMBOL_CONST:
+    return "Constant";
+  case SCRIPT_SYMBOL_FIELD:
+    return "Field";
+  case SCRIPT_SYMBOL_GLOBAL:
+    return "Global";
+  case SCRIPT_SYMBOL_LOCAL:
+  default:
+    return "Local";
+  }
+}
+
+void appendProjectSymbols(const irr::core::stringc &file, const irr::core::stringc &text,
+                          int tabIndex, irr::core::array<ProjectSymbol> &symbols)
+{
+  irr::core::array<ScriptSymbol> scanned;
+  scanBasicSymbols(text, scanned);
+  for (irr::u32 i = 0; i < scanned.size(); ++i)
+  {
+    symbols.push_back(ProjectSymbol(scanned[i].kind, scanned[i].name, file,
+                                    scanned[i].line, tabIndex));
+  }
+}
+
+namespace
+{
+
+int compareProjectSymbolText(const irr::core::stringc &a, const irr::core::stringc &b)
+{
+  const irr::u32 count = a.size() < b.size() ? a.size() : b.size();
+  for (irr::u32 i = 0; i < count; ++i)
+  {
+    const int ca = tolower((unsigned char)a[i]);
+    const int cb = tolower((unsigned char)b[i]);
+    if (ca != cb)
+      return ca < cb ? -1 : 1;
+  }
+  if (a.size() != b.size())
+    return a.size() < b.size() ? -1 : 1;
+  for (irr::u32 i = 0; i < count; ++i)
+  {
+    if (a[i] != b[i])
+      return (unsigned char)a[i] < (unsigned char)b[i] ? -1 : 1;
+  }
+  return 0;
+}
+
+int compareProjectSymbols(const ProjectSymbol &a, const ProjectSymbol &b)
+{
+  int result = compareProjectSymbolText(a.name, b.name);
+  if (result != 0)
+    return result;
+  if (a.kind != b.kind)
+    return (int)a.kind < (int)b.kind ? -1 : 1;
+  result = compareProjectSymbolText(a.file, b.file);
+  if (result != 0)
+    return result;
+  if (a.line != b.line)
+    return a.line < b.line ? -1 : 1;
+  if (a.tabIndex != b.tabIndex)
+    return a.tabIndex < b.tabIndex ? -1 : 1;
+  return 0;
+}
+
+} // namespace
+
+void filterAndSortProjectSymbols(const irr::core::array<ProjectSymbol> &source,
+                                 unsigned int filterMask,
+                                 irr::core::array<ProjectSymbol> &result)
+{
+  result.clear();
+  for (irr::u32 i = 0; i < source.size(); ++i)
+  {
+    if (scriptSymbolMatchesFilter(source[i].kind, filterMask))
+      result.push_back(source[i]);
+  }
+  // Insertion sort keeps the list stable for equal keys and is plenty fast for
+  // the number of symbols typically found in an editor project.
+  for (irr::u32 i = 1; i < result.size(); ++i)
+  {
+    ProjectSymbol item = result[i];
+    irr::u32 j = i;
+    while (j > 0 && compareProjectSymbols(item, result[j - 1]) < 0)
+    {
+      result[j] = result[j - 1];
+      --j;
+    }
+    result[j] = item;
+  }
+}
+
+irr::core::stringc formatProjectSymbol(const ProjectSymbol &symbol)
+{
+  irr::core::stringc displayFile;
+  if (symbol.file.size() > 0)
+    displayFile = fileNamePart(symbol.file.c_str());
+  else
+    displayFile = "<untitled>";
+  char lineText[32];
+  sprintf(lineText, "%d", symbol.line);
+  irr::core::stringc result(symbol.name);
+  result += " (";
+  result += scriptSymbolKindLabel(symbol.kind);
+  result += ") - ";
+  result += displayFile;
+  result += ":";
+  result += lineText;
+  return result;
 }
 
 } // namespace editor

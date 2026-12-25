@@ -73,6 +73,11 @@
 #define CONTROL_MESSAGEBOX_CANCEL  9
 /**@}*/
 
+/** @name Window events */
+/**@{*/
+#define CONTROL_ELEMENT_CLOSED 10
+/**@}*/
+
 /** @name Message box button flags */
 /**@{*/
 #define MESSAGEBOX_OK      0x1
