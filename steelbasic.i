@@ -15,7 +15,6 @@ class IGUIElement { protected: IGUIElement(); };
 class Shader { protected: Shader(); };
 
 %include "src/common.h"
-%include "src/bitwise.h"
 %include "src/camera.h"
 %include "src/channel.h"
 %include "src/color.h"

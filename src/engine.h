@@ -1,6 +1,5 @@
 #pragma once
 
-#include "bitwise.h"
 #include "camera.h"
 #include "channel.h"
 #include "color.h"
