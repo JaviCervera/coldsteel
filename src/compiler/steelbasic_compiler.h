@@ -14,8 +14,8 @@ typedef struct sb_compile_error {
     int column;
 } sb_compile_error;
 
-/* Compiles SteelBasic source to an AMX bytecode buffer. Returns 1 on success.
-   The caller frees *out_data with sb_compile_free(). */
+/* Compiles SteelBasic source to a precompiled Lua bytecode buffer. Returns 1
+   on success. The caller frees *out_data with sb_compile_free(). */
 int sb_compile_source(const char *filename, const char *source, size_t length,
                       unsigned char **out_data, size_t *out_size,
                       sb_compile_error *error);

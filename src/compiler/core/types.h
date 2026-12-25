@@ -6,7 +6,7 @@
  *
  * Deliberately independent of <stdint.h> so host and embedded toolchains
  * agree byte for byte. Boolean values are plain `int` with 0/1. Floats are
- * IEEE-754 single precision, matching Pawn's Float cell encoding.
+ * IEEE-754 single precision.
  */
 
 typedef signed char i8_t;

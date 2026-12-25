@@ -1,0 +1,208 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern "C" {
+#include "lua.h"
+#include "lauxlib.h"
+}
+
+#include "../../_build/sdk/sdk.h"
+#ifndef STEELBASIC_RUNTIME_ONLY
+#include "../compiler/steelbasic_compiler.h"
+#endif
+#include "../engine.h"
+#include "../lua_runtime.h"
+#include "scripting.h"
+
+#undef DrawText
+#undef LoadString
+
+extern "C" void luaopen_steelbasic(lua_State *L);
+
+class Scripting_Lua : public Scripting
+{
+public:
+  Scripting_Lua()
+      : m_state(NULL), m_error(), m_sdk()
+  {
+    m_sdk = GetSDK();
+    Reset();
+  }
+
+  ~Scripting_Lua()
+  {
+    if (m_state != NULL)
+      lua_close(m_state);
+  }
+
+  void Reset()
+  {
+    if (m_state != NULL) {
+      lua_close(m_state);
+      m_state = NULL;
+    }
+    m_state = luaL_newstate();
+    m_error = "";
+    if (m_state == NULL) {
+      m_error = "Could not initialize Lua state.";
+      return;
+    }
+    if (!lua_runtime_open(m_state)) {
+      const char *message = lua_tostring(m_state, -1);
+      m_error = stringc("Could not initialize Lua runtime: ") +
+                (message != NULL ? message : "unknown error");
+      lua_pop(m_state, 1);
+      return;
+    }
+    luaopen_steelbasic(m_state);
+  }
+
+#ifdef STEELBASIC_RUNTIME_ONLY
+  bool Load(const char *)
+  {
+    m_error = "Script compilation is not available in the runtime.";
+    return false;
+  }
+#else
+  bool Load(const char *filename)
+  {
+    unsigned char *bytes = NULL;
+    size_t size = 0;
+    sb_compile_error compileError;
+    bool result;
+
+    Reset();
+    if (m_state == NULL)
+      return false;
+    if (!filename || !filename[0]) {
+      m_error = "No script file specified.";
+      return false;
+    }
+    if (!sb_compile_file(filename, &bytes, &size, &compileError)) {
+      m_error = FormatCompileError(compileError, filename);
+      return false;
+    }
+    result = RunBytecode(bytes, size);
+    sb_compile_free(bytes);
+    return result;
+  }
+#endif
+
+  bool LoadBytecode(const char *filename)
+  {
+    Memblock *memblock;
+    int size;
+    bool result;
+
+    Reset();
+    if (m_state == NULL)
+      return false;
+    if (!filename || !filename[0]) {
+      m_error = "No bytecode entry specified.";
+      return false;
+    }
+    memblock = LoadMemblock(filename);
+    if (!memblock)
+      memblock = LoadMemblock((stringc("/") + filename).c_str());
+    if (!memblock) {
+      m_error = stringc("Cannot find packaged bytecode: ") + filename;
+      return false;
+    }
+    size = MemblockSize(memblock);
+    if (size <= 0) {
+      FreeMemblock(memblock);
+      m_error = stringc("Packaged bytecode is empty: ") + filename;
+      return false;
+    }
+    result = RunBytecode((const unsigned char *)memblock, (size_t)size);
+    FreeMemblock(memblock);
+    return result;
+  }
+
+  const char *Error() const
+  {
+    return m_error.c_str();
+  }
+
+  void *GetSDKPtr() { return &m_sdk; }
+
+private:
+  lua_State *m_state;
+  stringc m_error;
+  SteelBasicSDK m_sdk;
+
+#ifndef STEELBASIC_RUNTIME_ONLY
+  static stringc FormatCompileError(const sb_compile_error &error,
+                                    const char *fallback)
+  {
+    const char *file = error.file[0] ? error.file : (fallback ? fallback : "");
+    char location[700];
+    if (error.line > 0)
+      sprintf(location, "%s(%d,%d): ", file, error.line,
+              error.column > 0 ? error.column : 1);
+    else
+      sprintf(location, "%s: ", file);
+    return stringc(location) +
+           (error.message[0] ? error.message : "compile error");
+  }
+#endif
+
+  bool RunBytecode(const unsigned char *bytes, size_t size)
+  {
+    int status;
+    if (m_state == NULL) {
+      m_error = "Lua state is not initialized.";
+      return false;
+    }
+    if (!bytes || size == 0) {
+      m_error = "invalid bytecode (empty)";
+      return false;
+    }
+    lua_runtime_reset_failure();
+    status = luaL_loadbuffer(m_state, (const char *)bytes, size, "=steelbasic");
+    if (status != 0) {
+      const char *message = lua_tostring(m_state, -1);
+      m_error = stringc("invalid bytecode: ") +
+                (message != NULL ? message : "load error");
+      lua_pop(m_state, 1);
+      return false;
+    }
+    status = lua_pcall(m_state, 0, 0, 0);
+    if (status != 0) {
+      const char *message = lua_tostring(m_state, -1);
+      m_error = stringc("runtime error: ") +
+                (message != NULL ? message : "Lua error");
+      lua_pop(m_state, 1);
+      return false;
+    }
+    if (lua_runtime_failed()) {
+      m_error = stringc("runtime error: ") +
+                lua_runtime_failure() + " limit or allocation failed";
+      return false;
+    }
+    return true;
+  }
+
+  static void RegisterFunction(const char *, int (*)(void *)) {}
+  static int GetBoolArg(void *, int) { return 0; }
+  static int GetIntArg(void *, int) { return 0; }
+  static float GetFloatArg(void *, int) { return 0.0f; }
+  static const char *GetStringArg(void *, int) { return ""; }
+  static const void *GetPointerArg(void *, int) { return NULL; }
+  static void PushBool(void *, int) {}
+  static void PushInt(void *, int) {}
+  static void PushFloat(void *, float) {}
+  static void PushString(void *, const char *) {}
+  static void PushPointer(void *, void *) {}
+
+  static SteelBasicSDK GetSDK();
+};
+
+Scripting &Scripting::Get()
+{
+  static Scripting_Lua *instance = new Scripting_Lua();
+  return *instance;
+}
+
+#include "get_sdk_impl.h"

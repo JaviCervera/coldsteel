@@ -1896,6 +1896,7 @@ static void collect_globals(blitz_sem *sem)
                 return;
             }
             var->init = item->var->init;
+            var->is_vector = item->var->is_vector;
             if (!add_global_var(sem, var, item->var->pos)) {
                 return;
             }
@@ -2025,6 +2026,26 @@ static void check_globals(blitz_sem *sem)
             if (var == 0) {
                 item = item->next;
                 continue;
+            }
+            if (item->var->is_vector) {
+                sem_type *bound_type;
+                i32_t size;
+                if (item->var->bounds == 0) {
+                    sem_fail_at(sem, item->var->pos,
+                                "global array size must be a positive constant");
+                    return;
+                }
+                bound_type = sem_expr(sem, item->var->bounds);
+                if (bound_type == 0) {
+                    return;
+                }
+                if (!sem_can_assign(sem->type_int, bound_type) ||
+                    !expr_const_int(item->var->bounds, &size) || size <= 0) {
+                    sem_fail_at(sem, item->var->pos,
+                                "global array size must be a positive constant");
+                    return;
+                }
+                var->vector_size = size;
             }
             if (item->var->init != 0) {
                 sem_type *init_type = sem_expr(sem, item->var->init);

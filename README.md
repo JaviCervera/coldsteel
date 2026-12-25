@@ -1,10 +1,10 @@
 ![icon](logo.png)
 
-A 3D game engine for Windows 95, macOS, Linux and the web (using Emscripten) released under the GPL3 license. Scripted with SteelBasic and based on Irrlicht, SoLoud and Pawn.
+A 3D game engine for Windows 95, macOS, Linux and the web (using Emscripten) released under the GPL3 license. Scripted with SteelBasic and based on Irrlicht, SoLoud and Lua.
 
 ## Features
 
-- **SteelBasic scripting** - modern, strictly typed Basic compiled to Pawn AMX bytecode
+- **SteelBasic scripting** - modern, strictly typed Basic compiled to Lua bytecode (Lua 5.1 by default, optional LuaJIT)
 - **Built-in editor** - syntax highlighting, completion, symbols, help viewer, run and package actions
 - **3D rendering** - hardware-accelerated via Irrlicht (OpenGL, Direct3D)
 - **Audio** - positional sound and music via SoLoud
@@ -43,7 +43,7 @@ Wend
 - Built-in `Type` objects and lists, `Dim` arrays, `Data`/`Read`, functions, loops and `End` program termination
 - Engine API and constants are generated from the C headers; language extras such as `Int`, `Float`, `Str`, `Abs`, `Sgn` and `Pi` remain intrinsics
 
-Source files are compiled in-process through the embedded Pawn compiler into AMX bytecode. The runtime executes the bytecode in the portable Pawn interpreter.
+Source files are compiled in-process to Lua source and then to precompiled Lua bytecode. The runtime executes the bytecode with Lua 5.1 by default, or LuaJIT when built with `--luajit`. No Lua standard library is exposed to scripts; SteelBasic uses only its engine bindings and a private runtime helper module. Lua 5.1 bytecode is portable across platforms; LuaJIT bytecode is not interchangeable with Lua 5.1 bytecode, so packages built by a LuaJIT build require the matching LuaJIT runtime.
 
 ## Running and building scripts
 
@@ -71,7 +71,7 @@ A packaged application contains its assets and `__bytecode__` in `data.bin`. Sta
 build.bat
 ```
 
-Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `build.bat --emscripten` to build only the web runtime and `build.bat --all-drivers` to enable all Irrlicht drivers.
+Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `build.bat --emscripten` to build only the web runtime, `build.bat --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1, and `build.bat --all-drivers` to enable all Irrlicht drivers.
 
 ### Linux / macOS
 
@@ -79,13 +79,13 @@ Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripte
 ./build.sh
 ```
 
-Requires g++/clang++, SWIG, CMake, Haxe, Python 3 and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `./build.sh --emscripten` to build only the web runtime and `./build.sh --all-drivers` to enable all Irrlicht drivers.
+Requires g++/clang++, SWIG, CMake, Haxe, Python 3 and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `./build.sh --emscripten` to build only the web runtime, `./build.sh --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1, and `./build.sh --all-drivers` to enable all Irrlicht drivers.
 
 Build outputs go to `_build/`. Generated sources include:
 
 - `steelbasic.xml` from `swig -xml -xmllite -c++ steelbasic.i`
 - `_build/sdk/sdk.h` and `src/internal/get_sdk_impl.h` from `SdkBuilder`
-- `_build/sdk/steelbasic.inc`, `src/compiler/blitz/steelbasic_api.c`, `src/compiler/blitz/steelbasic_pawn_embed.c` and `src/pawn_wrapper.cc` from `PawnWrapperBuilder`
+- `src/compiler/blitz/steelbasic_api.c` and `src/lua_wrapper.cc` from `LuaWrapperBuilder`
 - `_build/help` and `_build/help/symbols.txt` from Doxygen plus `gen_doc.py`
 
 ## Examples
@@ -105,4 +105,4 @@ _CMAKE/_STEELBASIC/compiler_tests
 _CMAKE/_STEELBASIC/editor_tests
 ```
 
-`compiler_tests` covers modern syntax, strict analysis, IEEE-754 float semantics, binding metadata, the pointer handle table and end-to-end AMX execution. It also accepts `--check file.sb...` to compile scripts and print diagnostics. `editor_tests` covers the document model, SteelBasic highlighting, symbols, completion, file utilities, package paths and display configuration.
+`compiler_tests` covers modern syntax, strict analysis, IEEE-754 float semantics, binding metadata, Lua code generation and end-to-end Lua execution. It also accepts `--check file.sb...` to compile scripts and print diagnostics. `editor_tests` covers the document model, SteelBasic highlighting, symbols, completion, file utilities, package paths and display configuration.

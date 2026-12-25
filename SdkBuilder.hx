@@ -144,20 +144,20 @@ extern "C"
 
 	private static function getCreateSdkHeader():String {
 		return "
-inline SteelBasicSDK Scripting_Pawn::GetSDK()
+inline SteelBasicSDK Scripting_Lua::GetSDK()
 {
   SteelBasicSDK sdk;
-  sdk.RegisterFunction = &Scripting_Pawn::RegisterFunction;
-  sdk.GetBoolArg = &Scripting_Pawn::GetBoolArg;
-  sdk.GetIntArg = &Scripting_Pawn::GetIntArg;
-  sdk.GetFloatArg = &Scripting_Pawn::GetFloatArg;
-  sdk.GetStringArg = &Scripting_Pawn::GetStringArg;
-  sdk.GetPointerArg = &Scripting_Pawn::GetPointerArg;
-  sdk.PushBool = &Scripting_Pawn::PushBool;
-  sdk.PushInt = &Scripting_Pawn::PushInt;
-  sdk.PushFloat = &Scripting_Pawn::PushFloat;
-  sdk.PushString = &Scripting_Pawn::PushString;
-  sdk.PushPointer = &Scripting_Pawn::PushPointer;
+  sdk.RegisterFunction = &Scripting_Lua::RegisterFunction;
+  sdk.GetBoolArg = &Scripting_Lua::GetBoolArg;
+  sdk.GetIntArg = &Scripting_Lua::GetIntArg;
+  sdk.GetFloatArg = &Scripting_Lua::GetFloatArg;
+  sdk.GetStringArg = &Scripting_Lua::GetStringArg;
+  sdk.GetPointerArg = &Scripting_Lua::GetPointerArg;
+  sdk.PushBool = &Scripting_Lua::PushBool;
+  sdk.PushInt = &Scripting_Lua::PushInt;
+  sdk.PushFloat = &Scripting_Lua::PushFloat;
+  sdk.PushString = &Scripting_Lua::PushString;
+  sdk.PushPointer = &Scripting_Lua::PushPointer;
 ";
 	}
 

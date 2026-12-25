@@ -4,6 +4,25 @@ cmake_minimum_required(VERSION 3.5)
 #Define project
 project(steelbasic)
 
+#Options
+option(LUAJIT "Use LuaJIT instead of Lua" OFF)
+
+if (LUAJIT AND ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+	message(FATAL_ERROR "LuaJIT is not compatible with Emscripten.")
+endif()
+
+if (LUAJIT)
+	set(STEELBASIC_LUA_SOURCES "")
+	set(STEELBASIC_LUA_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/luajit-2.1/src")
+else()
+	file(GLOB STEELBASIC_LUA_SOURCES "lib/lua/*.c")
+	set(STEELBASIC_LUA_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lib/lua")
+endif()
+
+set(STEELBASIC_LUA_FILES
+	src/lua_runtime.c
+	${STEELBASIC_LUA_SOURCES})
+
 #Define file groups
 file(
 	GLOB
@@ -18,8 +37,7 @@ file(
 	GLOB
 	STEELBASIC_SRC_FILES
 	"src/*.cpp"
-	"src/internal/*.cpp"
-	"src/script/*.c")
+	"src/internal/*.cpp")
 file(
 	GLOB
 	STEELBASIC_EXE_FILES
@@ -32,23 +50,6 @@ file(
 	"src/compiler/*.c"
 	"src/compiler/blitz/*.c"
 	"src/compiler/core/*.c")
-set(STEELBASIC_PAWN_FILES
-	lib/pawn/amx/amx.c
-	lib/pawn/amx/amxfloat.c
-	lib/pawn/compiler/sc2.c
-	lib/pawn/compiler/sc3.c
-	lib/pawn/compiler/sc4.c
-	lib/pawn/compiler/sc5.c
-	lib/pawn/compiler/sc6.c
-	lib/pawn/compiler/sc7.c
-	lib/pawn/compiler/scexpand.c
-	lib/pawn/compiler/sci18n.c
-	lib/pawn/compiler/sclist.c
-	lib/pawn/compiler/scmemfil.c
-	lib/pawn/compiler/scstate.c
-	lib/pawn/compiler/scvars.c
-	lib/pawn/compiler/lstring.c
-	lib/pawn/compiler/memfile.c)
 file(
 	GLOB
 	BUILDER_FILES
@@ -63,7 +64,7 @@ file(
 include_directories(
 	${INCLUDE_DIRECTORIES}
 	${CMAKE_CURRENT_SOURCE_DIR}/src/compiler
-	${CMAKE_CURRENT_SOURCE_DIR}/lib/pawn/amx
+	${STEELBASIC_LUA_INCLUDE_DIR}
 	${CMAKE_CURRENT_SOURCE_DIR}/lib/irrlicht190_ogles/include
 	${CMAKE_CURRENT_SOURCE_DIR}/lib/stb
 	${CMAKE_CURRENT_SOURCE_DIR}/lib/soloud/include)
@@ -83,7 +84,7 @@ add_executable(steelbasic
 	${STEELBASIC_SRC_FILES}
 	${STEELBASIC_EXE_FILES}
 	${STEELBASIC_COMPILER_FILES}
-	${STEELBASIC_PAWN_FILES})
+	${STEELBASIC_LUA_FILES})
 target_sources(steelbasic PRIVATE ${BUILDER_FILES})
 if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 	target_sources(steelbasic PRIVATE ${EDITOR_FILES})
@@ -91,9 +92,8 @@ if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 		${STEELBASIC_SOLOUD_FILES}
 		${STEELBASIC_SRC_FILES}
 		${STEELBASIC_EXE_FILES}
-		src/win95_fix.cpp
-		lib/pawn/amx/amx.c
-		lib/pawn/amx/amxfloat.c)
+		${STEELBASIC_LUA_FILES}
+		src/win95_fix.cpp)
 	target_compile_definitions(runtime PRIVATE STEELBASIC_RUNTIME_ONLY)
 	add_executable(editor_tests
 		src/editor/tests/editor_tests.cpp
@@ -110,18 +110,10 @@ if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 	add_executable(compiler_tests
 		src/compiler/tests/compiler_tests.cpp
 		${STEELBASIC_COMPILER_FILES}
-		${STEELBASIC_PAWN_FILES}
-		src/script/script_pointer.c
-		src/script/script_string.c
-		src/script/script_float.c
-		src/script/script_object.c
-		src/script/script_array.c
-		src/script/script_data.c
-		src/script/script_math.c
-		src/script/script_blitz.c)
+		${STEELBASIC_LUA_FILES})
 	target_include_directories(compiler_tests PRIVATE
-		${CMAKE_CURRENT_SOURCE_DIR}/src/script
-		${CMAKE_CURRENT_SOURCE_DIR}/src/compiler)
+		${CMAKE_CURRENT_SOURCE_DIR}/src/compiler
+		${STEELBASIC_LUA_INCLUDE_DIR})
 endif()
 
 enable_testing()
@@ -139,6 +131,23 @@ if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 		${CMAKE_CURRENT_SOURCE_DIR}/lib/irrlicht190_ogles/source/Irrlicht/zlib)
 	target_include_directories(editor_tests PRIVATE
 		${CMAKE_CURRENT_SOURCE_DIR}/_build/sdk)
+endif()
+
+#Link LuaJIT static library (prebuilt by build script)
+if (LUAJIT)
+	set(STEELBASIC_LUAJIT_LIB "${CMAKE_CURRENT_SOURCE_DIR}/_CMAKE/_LUAJIT/libluajit.a")
+	if (NOT EXISTS ${STEELBASIC_LUAJIT_LIB})
+		message(FATAL_ERROR "LuaJIT library not found at ${STEELBASIC_LUAJIT_LIB}. Run build script with --luajit first.")
+	endif()
+	target_link_libraries(steelbasic ${STEELBASIC_LUAJIT_LIB})
+	if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+		if (TARGET runtime)
+			target_link_libraries(runtime ${STEELBASIC_LUAJIT_LIB})
+		endif()
+		if (TARGET compiler_tests)
+			target_link_libraries(compiler_tests ${STEELBASIC_LUAJIT_LIB})
+		endif()
+	endif()
 endif()
 
 #Add platform specific options

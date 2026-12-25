@@ -2,9 +2,9 @@
 #define STEELBASIC_BLITZ_API_H
 
 /*
- * Generated SteelBasic API metadata (produced by PawnWrapperBuilder.hx from
+ * Generated SteelBasic API metadata (produced by LuaWrapperBuilder.hx from
  * steelbasic.xml). The compiler uses this table for semantic checking, and the
- * runtime wrappers use matching native names (sb_<Name>).
+ * runtime wrappers expose matching global names.
  */
 
 #define BLITZ_API_MAX_PARAMS 24

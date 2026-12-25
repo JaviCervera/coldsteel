@@ -113,6 +113,8 @@ Search for `case EDT_WEBGL1:` and replace with `case video::EDT_WEBGL1:`.
 
 SoLoud provides audio playback and 3D positional sound. See `lib/soloud` for its license and sources.
 
-## Pawn
+## Lua
 
-A minimal Pawn 4.2.7717 compiler and AMX runtime is vendored under `lib/pawn` for the SteelBasic compiler backend and portable bytecode interpreter. See `lib/pawn/PROVENANCE.md`, `lib/pawn/LICENSE` and `lib/pawn/NOTICE` for upstream details and attribution.
+Lua 5.1.5 is vendored under `lib/lua` and is the default SteelBasic runtime. The bytecode format is patched to use a 4-byte string length in `ldump.c`/`lundump.c` so precompiled chunks are portable across platforms (Windows, Linux, macOS and Emscripten).
+
+LuaJIT 2.1 is vendored under `lib/luajit-2.1` as an optional desktop runtime selected with the `--luajit` build flag / `-DLUAJIT=ON`. LuaJIT is not compatible with Emscripten and its bytecode is not interchangeable with Lua 5.1 bytecode. A fallback definition of `STATUS_LONGJUMP` is included in `src/lj_err.c` for older MinGW Windows headers that only declare it in `ddk/ntstatus.h`.

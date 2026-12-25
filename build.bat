@@ -2,9 +2,11 @@
 
 set PATH=%~dp0TDM-GCC-32\bin;%PATH%
 
+set LUAJIT=0
 set ALLDRIVERS=0
 set EMSCRIPTEN_ONLY=0
 for %%a in (%*) do (
+  if /i "%%a"=="--luajit" set LUAJIT=1
   if /i "%%a"=="--all-drivers" set ALLDRIVERS=1
   if /i "%%a"=="--emscripten" set EMSCRIPTEN_ONLY=1
   if /i "%%a"=="--web" set EMSCRIPTEN_ONLY=1
@@ -13,10 +15,10 @@ if %EMSCRIPTEN_ONLY%==1 goto emscripten
 
 rem ---- Desktop build ----
 
-echo # Generating SDK header and Pawn binding ...
+echo # Generating SDK header and Lua binding ...
 swig.exe -xml -xmllite -c++ -o steelbasic.xml steelbasic.i
 haxe -m SdkBuilder --interp
-haxe --run PawnWrapperBuilder
+haxe --run LuaWrapperBuilder
 del steelbasic.xml
 
 echo # Creating folders for CMake ...
@@ -32,8 +34,32 @@ cd ../../_CMAKE/_IRRLICHT
 mingw32-make -j8
 cd ../..
 
+if %LUAJIT%==1 (
+  echo # Building LuaJIT ...
+  set TERM=
+  set MSYSTEM=
+  if not exist _CMAKE\_LUAJIT mkdir _CMAKE\_LUAJIT
+  cd lib/luajit-2.1/src
+  mingw32-make -j8 BUILDMODE=static
+  if errorlevel 1 (
+    cd ..\..\..
+    goto error
+  )
+  cd ..\..\..
+  copy lib\luajit-2.1\src\libluajit.a _CMAKE\_LUAJIT\libluajit.a >nul
+  del /q lib\luajit-2.1\src\*.o 2>nul
+  del /q lib\luajit-2.1\src\host\*.o 2>nul
+  del /q lib\luajit-2.1\src\libluajit.a 2>nul
+  del /q lib\luajit-2.1\src\host\minilua.exe 2>nul
+  del /q lib\luajit-2.1\src\host\buildvm.exe 2>nul
+)
+
 echo # Building steelbasic (Desktop) ...
-cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_RC_FLAGS="-F pe-i386" -B _CMAKE/_STEELBASIC
+if %LUAJIT%==1 (
+  cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DLUAJIT=ON -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_RC_FLAGS="-F pe-i386" -B _CMAKE/_STEELBASIC
+) else (
+  cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DLUAJIT=OFF -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_RC_FLAGS="-F pe-i386" -B _CMAKE/_STEELBASIC
+)
 cd _CMAKE/_STEELBASIC
 mingw32-make -j8
 if errorlevel 1 goto error
@@ -46,6 +72,7 @@ g++ -m32 -march=i586 -std=c++98 -Os -D_IRR_STATIC_LIB_ -ffunction-sections -fdat
 
 rem ---- Web (Emscripten) build ----
 
+if %LUAJIT%==1 goto skipweb
 where emcmake >nul 2>nul
 if %errorlevel% equ 0 (
   if not exist _CMAKE\_IRRLICHT_EMSCRIPTEN mkdir _CMAKE\_IRRLICHT_EMSCRIPTEN
@@ -70,6 +97,7 @@ if %errorlevel% equ 0 (
 ) else (
   echo # Emscripten SDK not found, skipping web build ...
 )
+:skipweb
 
 rem ---- Haxe wrappers ----
 
@@ -91,10 +119,14 @@ goto :EOF
 rem ---- Emscripten-only build (invoked via --emscripten) ----
 
 :emscripten
-echo # Generating SDK header and Pawn binding ...
+if %LUAJIT%==1 (
+  echo LuaJIT is not compatible with Emscripten.
+  exit /b 1
+)
+echo # Generating SDK header and Lua binding ...
 swig.exe -xml -xmllite -c++ -o steelbasic.xml steelbasic.i
 haxe -m SdkBuilder --interp
-haxe --run PawnWrapperBuilder
+haxe --run LuaWrapperBuilder
 del steelbasic.xml
 
 where emcmake >nul 2>nul
@@ -114,7 +146,7 @@ call emmake make NDEBUG=1 -j8
 cd ../..
 
 echo # Building steelbasic (Emscripten) ...
-call emcmake cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_STEELBASIC_EMSCRIPTEN
+call emcmake cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DLUAJIT=OFF -B _CMAKE/_STEELBASIC_EMSCRIPTEN
 cd _CMAKE/_STEELBASIC_EMSCRIPTEN
 call emmake make NDEBUG=1 -j8
 move /Y "steelbasic.html" "..\..\_build\steelbasic.html"

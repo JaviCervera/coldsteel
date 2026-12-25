@@ -51,8 +51,7 @@ _CMAKE
 doc_out
 TDM-GCC-32
 src/internal/get_sdk_impl.h
-src/pawn_wrapper.cc
+src/lua_wrapper.cc
 src/compiler/blitz/steelbasic_api.c
-src/compiler/blitz/steelbasic_pawn_embed.c
 /steelbasic.xml
 !upx.exe

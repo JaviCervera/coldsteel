@@ -11,10 +11,10 @@ else
 fi
 
 generate_bindings() {
-  echo "# Generating SDK header and Pawn binding ..."
+  echo "# Generating SDK header and Lua binding ..."
   swig -xml -xmllite -c++ -o steelbasic.xml steelbasic.i
   haxe -m SdkBuilder --interp
-  haxe --run PawnWrapperBuilder
+  haxe --run LuaWrapperBuilder
   rm steelbasic.xml
 }
 
@@ -30,7 +30,7 @@ emscripten_build() {
   cd ../..
 
   echo "# Building steelbasic (Emscripten) ..."
-  emcmake cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_STEELBASIC_EMSCRIPTEN
+  emcmake cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DLUAJIT=OFF -B _CMAKE/_STEELBASIC_EMSCRIPTEN
   cd _CMAKE/_STEELBASIC_EMSCRIPTEN
   emmake make NDEBUG=1 -j8
   mv steelbasic.html ../../_build/steelbasic.html
@@ -40,10 +40,14 @@ emscripten_build() {
   cd ../..
 }
 
+LUAJIT=0
 ALLDRIVERS=0
 EMSCRIPTEN_ONLY=0
 for arg in "$@"; do
   case "$arg" in
+    --luajit)
+      LUAJIT=1
+      ;;
     --all-drivers)
       ALLDRIVERS=1
       ;;
@@ -52,6 +56,11 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [ "$EMSCRIPTEN_ONLY" = "1" ] && [ "$LUAJIT" = "1" ]; then
+  echo "LuaJIT is not compatible with Emscripten." >&2
+  exit 1
+fi
 
 generate_bindings
 
@@ -81,8 +90,25 @@ cd ../../_CMAKE/_IRRLICHT
 make -j8
 cd ../..
 
+if [ "$LUAJIT" = "1" ]; then
+  echo "# Building LuaJIT ..."
+  mkdir -p _CMAKE/_LUAJIT
+  if [ "$(uname)" = "Darwin" ]; then
+    export MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | awk -F. '{print $1"."$2}')
+  fi
+  make -C lib/luajit-2.1/src -j8 BUILDMODE=static || exit 1
+  cp lib/luajit-2.1/src/libluajit.a _CMAKE/_LUAJIT/libluajit.a || exit 1
+  rm -f lib/luajit-2.1/src/*.o lib/luajit-2.1/src/host/*.o
+  rm -f lib/luajit-2.1/src/libluajit.a
+  rm -f lib/luajit-2.1/src/host/minilua lib/luajit-2.1/src/host/buildvm
+fi
+
 echo "# Building steelbasic (Desktop) ..."
-cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_STEELBASIC
+if [ "$LUAJIT" = "1" ]; then
+  cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DLUAJIT=ON -B _CMAKE/_STEELBASIC
+else
+  cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DLUAJIT=OFF -B _CMAKE/_STEELBASIC
+fi
 cd _CMAKE/_STEELBASIC
 make -j8
 mv steelbasic ../../_build/steelbasic
@@ -94,9 +120,9 @@ $CXX -std=c++98 -Os -D_IRR_STATIC_LIB_ -ffunction-sections -fdata-sections -flto
 
 # ---- Web (Emscripten) build ----
 
-if command -v emcmake >/dev/null 2>&1; then
+if [ "$LUAJIT" != "1" ] && command -v emcmake >/dev/null 2>&1; then
   emscripten_build
-else
+elif [ "$LUAJIT" != "1" ]; then
   echo "# Emscripten SDK not found, skipping web build ..."
 fi
 

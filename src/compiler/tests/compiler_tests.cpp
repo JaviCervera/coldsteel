@@ -5,19 +5,16 @@
 
 extern "C" {
 #include "steelbasic_compiler.h"
+#include "../../lua_runtime.h"
+#include "lua.h"
+#include "lauxlib.h"
 #include "blitz/blitz_ast.h"
 #include "blitz/blitz_binding.h"
 #include "blitz/blitz_builtin.h"
-#include "blitz/blitz_emit.h"
+#include "blitz/blitz_lua_emit.h"
 #include "blitz/blitz_lex.h"
 #include "blitz/blitz_parse.h"
 #include "blitz/blitz_sem.h"
-#include "amx.h"
-#include "script_blitz.h"
-#include "script_float.h"
-#include "script_pointer.h"
-#include "script_string.h"
-int amx_FloatInit(AMX *amx);
 }
 
 static int g_checks = 0;
@@ -526,38 +523,31 @@ static void testEmitterModern()
     blitz_parser_destroy(parser);
     return;
   }
-  blitz_emit *emit = blitz_emit_create();
-  CHECK(emit && blitz_emit_program(emit, blitz_parser_program(parser), "<test>"));
-  if (emit && blitz_emit_output(emit) != 0)
+  blitz_lua_emit *emit = blitz_lua_emit_create();
+  CHECK(emit && blitz_lua_emit_program(emit, blitz_parser_program(parser), "<test>"));
+  if (emit && blitz_lua_emit_output(emit) != 0)
   {
-    const char *out = blitz_emit_output(emit);
-    CHECK_CONTAINS(out, "#pragma rational Float");
-    CHECK_CONTAINS(out, "#include <float>");
-    CHECK_CONTAINS(out, "#include <steelbasic>");
-    CHECK_CONTAINS(out, "Float:bf_distance");
-    CHECK_CONTAINS(out, "floatmul(");
-    CHECK_CONTAINS(out, "floatabs(");
-    CHECK_CONTAINS(out, "floatcmp(");
-    CHECK_CONTAINS(out, "sb_LogInfo(");
-    CHECK_CONTAINS(out, "sb_End((5))");
-    CHECK_CONTAINS(out, "sb_End((0))");
-    CHECK_CONTAINS(out, "new Float:bl_dx");
-    CHECK_CONTAINS(out, "bb_obj_set_float(");
-    CHECK_CONTAINS(out, "bb_obj_set_string(");
-    CHECK_NOT_CONTAINS(out, "Fixed:");
-    CHECK_NOT_CONTAINS(out, "bb_fixed_");
-    CHECK_NOT_CONTAINS(out, "f32_t");
-    CHECK_NOT_CONTAINS(out, "B3DBLITZ");
-
-
+    const char *out = blitz_lua_emit_output(emit);
+    CHECK_CONTAINS(out, "__sb_define_type(");
+    CHECK_CONTAINS(out, "local bf_distance");
+    CHECK_CONTAINS(out, "__sb_fsub(");
+    CHECK_CONTAINS(out, "__sb_fmul(");
+    CHECK_CONTAINS(out, "__sb_fabs(");
+    CHECK_CONTAINS(out, "__sb_fcmp(");
+    CHECK_CONTAINS(out, "LogInfo(");
+    CHECK_CONTAINS(out, "End((5))");
+    CHECK_CONTAINS(out, "End((0))");
+    CHECK_CONTAINS(out, "__sb_new(");
+    CHECK_NOT_CONTAINS(out, "#include <float>");
+    CHECK_NOT_CONTAINS(out, "bb_obj_");
   }
-  if (emit) blitz_emit_destroy(emit);
+  if (emit) blitz_lua_emit_destroy(emit);
   if (sem) blitz_sem_destroy(sem);
   blitz_parser_destroy(parser);
 }
 
 // ---------------------------------------------------------------------------
-// API binding metadata and pointer table tests
+// API binding metadata tests
 // ---------------------------------------------------------------------------
 
 static void testApiBinding()
@@ -631,8 +621,8 @@ static void testApiBinding()
   CHECK(blitz_const_find("KEY_A") != 0 && blitz_const_find("KEY_A")->value == 0x41);
   CHECK(blitz_const_find("SCREEN_RESIZABLE") != 0 && blitz_const_find("SCREEN_RESIZABLE")->value == 2);
 
-  /* Standard-library duplicates were removed from language builtins and are
-     resolved through the generated SteelBasic API instead. */
+  /* Standard-library duplicates are not language builtins; they are resolved
+     through the generated SteelBasic API instead. */
   CHECK(blitz_lang_find("Len") == 0);
   CHECK(blitz_lang_find("Upper") == 0);
   CHECK(blitz_api_find("Len") != 0);
@@ -640,110 +630,82 @@ static void testApiBinding()
   CHECK(blitz_api_find("Exp") != 0);
 }
 
-static void testPointerTable()
-{
-  int a = 0;
-  int b = 0;
-  script_pointer_reset();
-  CHECK(script_pointer_intern(0) == 0);
-  CHECK(script_pointer_resolve(0) == 0);
-  CHECK(script_pointer_intern(&a) == 1);
-  CHECK(script_pointer_intern(&b) == 2);
-  CHECK(script_pointer_intern(&a) == 1);
-  CHECK(script_pointer_resolve(1) == &a);
-  CHECK(script_pointer_resolve(2) == &b);
-  CHECK(script_pointer_resolve(99) == 0);
-  script_pointer_reset();
-  CHECK(script_pointer_resolve(1) == 0);
-  CHECK(script_pointer_intern(&b) == 1);
-  script_pointer_reset();
-}
-
 // ---------------------------------------------------------------------------
-// End-to-end compile + AMX runtime language tests
+// End-to-end compile + Lua runtime language tests
 // ---------------------------------------------------------------------------
 
 static char g_log[4096];
 static int g_logLength = 0;
 
-static cell AMX_NATIVE_CALL test_log_native(AMX *amx, const cell *params)
+static int test_log_native(lua_State *L)
 {
-  (void)amx;
-  if (params[0] / (int)sizeof(cell) >= 1)
+  const char *text = lua_tostring(L, 1);
+  int length;
+  if (!text)
+    text = "";
+  length = (int)strlen(text);
+  if (g_logLength + length + 2 < (int)sizeof(g_log))
   {
-    const char *text = script_string_ptr((int)params[1]);
-    int length = (int)strlen(text);
-    if (g_logLength + length + 2 < (int)sizeof(g_log))
-    {
-      memcpy(g_log + g_logLength, text, (size_t)length);
-      g_logLength += length;
-      g_log[g_logLength++] = '\n';
-      g_log[g_logLength] = '\0';
-    }
-    script_string_release((int)params[1]);
+    memcpy(g_log + g_logLength, text, (size_t)length);
+    g_logLength += length;
+    g_log[g_logLength++] = '\n';
+    g_log[g_logLength] = '\0';
   }
   return 0;
 }
 
-static cell AMX_NATIVE_CALL test_dummy_native(AMX *amx, const cell *params)
-{
-  (void)amx;
-  (void)params;
-  return 0;
-}
-
-static cell AMX_NATIVE_CALL test_strf_native(AMX *amx, const cell *params)
+static int test_strf_native(lua_State *L)
 {
   char text[64];
-  float value = script_float_from_bits((unsigned int)params[1]);
-  (void)amx;
+  float value = (float)lua_tonumber(L, 1);
   sprintf(text, "%f", (double)value);
-  return (cell)script_string_new(text);
+  lua_pushstring(L, text);
+  return 1;
 }
 
-static cell AMX_NATIVE_CALL test_val_native(AMX *amx, const cell *params)
+static int test_val_native(lua_State *L)
 {
-  char *end = 0;
-  long value;
-  (void)amx;
-  value = strtol(script_string_ptr((int)params[1]), &end, 10);
-  script_string_release((int)params[1]);
-  return (cell)value;
+  const char *text = lua_tostring(L, 1);
+  long value = strtol(text ? text : "", 0, 10);
+  lua_pushnumber(L, (lua_Number)(int)value);
+  return 1;
 }
 
-static cell AMX_NATIVE_CALL test_valf_native(AMX *amx, const cell *params)
+static int test_valf_native(lua_State *L)
 {
-  char *end = 0;
-  double value;
-  (void)amx;
-  value = strtod(script_string_ptr((int)params[1]), &end);
-  script_string_release((int)params[1]);
-  return (cell)script_float_bits((float)value);
+  const char *text = lua_tostring(L, 1);
+  float value = (float)strtod(text ? text : "", 0);
+  lua_pushnumber(L, (lua_Number)value);
+  return 1;
 }
 
-static AMX_NATIVE_INFO *buildTestNativeTable()
+static int test_len_native(lua_State *L)
 {
-  const int count = blitz_api_func_count;
-  AMX_NATIVE_INFO *table = (AMX_NATIVE_INFO *)calloc((size_t)count + 1, sizeof(AMX_NATIVE_INFO));
-  if (!table)
-    return 0;
-  for (int i = 0; i < count; ++i)
-  {
-    table[i].name = blitz_api_funcs[i].native;
-    if (strcmp(table[i].name, "sb_LogInfo") == 0)
-      table[i].func = test_log_native;
-    else if (strcmp(table[i].name, "sb_StrF") == 0)
-      table[i].func = test_strf_native;
-    else if (strcmp(table[i].name, "sb_Val") == 0)
-      table[i].func = test_val_native;
-    else if (strcmp(table[i].name, "sb_ValF") == 0)
-      table[i].func = test_valf_native;
-    else
-      table[i].func = test_dummy_native;
-  }
-  table[count].name = 0;
-  table[count].func = 0;
-  return table;
+  const char *text = lua_tostring(L, 1);
+  lua_pushnumber(L, (lua_Number)(int)strlen(text ? text : ""));
+  return 1;
+}
+
+static int test_end_native(lua_State *L)
+{
+  (void)L;
+  return 0;
+}
+
+static void registerTestGlobals(lua_State *L)
+{
+  lua_pushcfunction(L, test_log_native);
+  lua_setglobal(L, "LogInfo");
+  lua_pushcfunction(L, test_strf_native);
+  lua_setglobal(L, "StrF");
+  lua_pushcfunction(L, test_val_native);
+  lua_setglobal(L, "Val");
+  lua_pushcfunction(L, test_valf_native);
+  lua_setglobal(L, "ValF");
+  lua_pushcfunction(L, test_len_native);
+  lua_setglobal(L, "Len");
+  lua_pushcfunction(L, test_end_native);
+  lua_setglobal(L, "End");
 }
 
 static bool runScript(const char *source, char *errorBuffer, int errorCapacity)
@@ -751,11 +713,9 @@ static bool runScript(const char *source, char *errorBuffer, int errorCapacity)
   unsigned char *bytes = 0;
   size_t size = 0;
   sb_compile_error compileError;
-  AMX_HEADER header;
-  unsigned char *image = 0;
-  AMX amx;
-  cell result = 0;
-  int error;
+  lua_State *L;
+  int status;
+  bool ok;
 
   g_log[0] = '\0';
   g_logLength = 0;
@@ -768,52 +728,33 @@ static bool runScript(const char *source, char *errorBuffer, int errorCapacity)
                compileError.file, compileError.line, compileError.column, compileError.message);
     return false;
   }
-  if (size < sizeof(AMX_HEADER))
-  {
-    sb_compile_free(bytes);
-    if (errorBuffer) snprintf(errorBuffer, (size_t)errorCapacity, "bytecode too small");
-    return false;
-  }
-  memcpy(&header, bytes, sizeof(header));
-  amx_Align16(&header.magic);
-  amx_Align32((uint32_t *)&header.size);
-  amx_Align32((uint32_t *)&header.stp);
-  if (header.magic != AMX_MAGIC || header.stp <= 0)
-  {
-    sb_compile_free(bytes);
-    if (errorBuffer) snprintf(errorBuffer, (size_t)errorCapacity, "bad AMX header");
-    return false;
-  }
-  image = (unsigned char *)calloc(1, (size_t)header.stp);
-  if (!image)
+  L = luaL_newstate();
+  if (!L)
   {
     sb_compile_free(bytes);
     return false;
   }
-  memcpy(image, bytes, size);
-  memset(&amx, 0, sizeof(amx));
-  script_blitz_init();
-  AMX_NATIVE_INFO *apiNatives = buildTestNativeTable();
-  error = amx_Init(&amx, image);
-  if (error == AMX_ERR_NONE)
+  if (!lua_runtime_open(L))
   {
-    (void)amx_Register(&amx, apiNatives, -1);
-    (void)amx_Register(&amx, blitz_natives, -1);
-    error = amx_FloatInit(&amx);
+    if (errorBuffer && errorCapacity > 0)
+      snprintf(errorBuffer, (size_t)errorCapacity, "runtime initialization failed");
+    lua_close(L);
+    sb_compile_free(bytes);
+    return false;
   }
-  if (error == AMX_ERR_NONE)
-    error = amx_Exec(&amx, &result, AMX_EXEC_MAIN);
-  if (error == AMX_ERR_NONE && script_blitz_failed())
-    error = AMX_ERR_NATIVE;
-  if (error != AMX_ERR_NONE && errorBuffer && errorCapacity > 0)
-    snprintf(errorBuffer, (size_t)errorCapacity, "AMX error %d", error);
-  if (error == AMX_ERR_NONE)
-    amx_Cleanup(&amx);
-  script_blitz_shutdown();
-  free(apiNatives);
-  free(image);
+  registerTestGlobals(L);
+  status = luaL_loadbuffer(L, (const char *)bytes, size, "=runtime");
+  if (status == 0)
+    status = lua_pcall(L, 0, 0, 0);
+  ok = status == 0 && !lua_runtime_failed();
+  if (!ok && errorBuffer && errorCapacity > 0)
+  {
+    const char *message = status != 0 ? lua_tostring(L, -1) : lua_runtime_failure();
+    snprintf(errorBuffer, (size_t)errorCapacity, "%s", message ? message : "runtime error");
+  }
+  lua_close(L);
   sb_compile_free(bytes);
-  return error == AMX_ERR_NONE;
+  return ok;
 }
 
 static void runAndExpect(const char *source, const char *expected, int line)
@@ -989,6 +930,310 @@ static void testStrictConversions()
   expectSemError("Dim a(1.5)\n", "array bound must be an integer", __LINE__);
 }
 
+static void testRuntimeIsolation()
+{
+  static const char *const hidden[] = {
+      "print", "pairs", "ipairs", "next", "require", "dofile", "loadfile",
+      "loadstring", "load", "pcall", "xpcall", "setmetatable", "getmetatable",
+      "collectgarbage", "string", "table", "math", "io", "os", "debug", "jit",
+      "bit", 0};
+  lua_State *L = luaL_newstate();
+  int i;
+  CHECK(L != 0);
+  if (!L)
+    return;
+  CHECK(lua_runtime_open(L));
+  for (i = 0; hidden[i] != 0; i++) {
+    lua_getglobal(L, hidden[i]);
+    CHECK(lua_isnil(L, -1));
+    lua_pop(L, 1);
+  }
+  lua_getglobal(L, "__sb_iadd");
+  CHECK(lua_isfunction(L, -1));
+  lua_pop(L, 1);
+  lua_close(L);
+}
+
+static void testRuntimeLanguageParity()
+{
+  runAndExpect(
+      "Local m = -7\n"
+      "Local n = 2\n"
+      "Local p = 7\n"
+      "Local q = -2\n"
+      "LogInfo Str(2000000000 + 2000000000)\n"
+      "LogInfo Str(m / n)\n"
+      "LogInfo Str(m Mod n)\n"
+      "LogInfo Str(p / q)\n"
+      "LogInfo Str(p Mod q)\n"
+      "LogInfo Str(1 Shl 31)\n"
+      "LogInfo Str(-1 Shr 1)\n"
+      "LogInfo Str(-8 Sar 1)\n"
+      "LogInfo Str(5 Xor 3)\n"
+      "LogInfo Str(Abs(-5))\n"
+      "LogInfo Str(Sgn(-5))\n",
+      "-294967296\n-4\n1\n-4\n-1\n-2147483648\n2147483647\n-4\n6\n5\n-1\n",
+      __LINE__);
+
+  runAndExpect(
+      "Local a# = 1.0 / 3.0\n"
+      "LogInfo StrF(a#)\n"
+      "LogInfo Str(Int(2.5))\n"
+      "LogInfo Str(Int(3.5))\n"
+      "LogInfo Str(Int(-2.5))\n"
+      "LogInfo StrF(2.0 ^ 10.0)\n"
+      "LogInfo StrF(7.5 Mod 2.0)\n"
+      "LogInfo StrF(Abs(-1.5))\n"
+      "LogInfo StrF(Sgn(-1.5))\n",
+      "0.333333\n2\n4\n-2\n1024.000000\n1.500000\n1.500000\n-1.000000\n",
+      __LINE__);
+
+  runAndExpect(
+      "Local a$ = \"abc\"\n"
+      "Local b$ = \"abd\"\n"
+      "If a$ < b$ Then\n"
+      "    LogInfo \"lt\"\n"
+      "EndIf\n"
+      "If a$ <> b$ Then\n"
+      "    LogInfo \"ne\"\n"
+      "EndIf\n"
+      "If \"\" Then\n"
+      "    LogInfo \"bad\"\n"
+      "Else\n"
+      "    LogInfo \"empty\"\n"
+      "EndIf\n"
+      "If ((1 Or 4) = 5) And (Not 0) Then\n"
+      "    LogInfo \"bits\"\n"
+      "EndIf\n"
+      "If ((1 = 1) = 1) And (((1 = 1) = 0) = 0) Then\n"
+      "    LogInfo \"cmp\"\n"
+      "EndIf\n"
+      "If ((Not 1) = 0) And ((Not 0) = 1) Then\n"
+      "    LogInfo \"notcmp\"\n"
+      "EndIf\n",
+      "lt\nne\nempty\nbits\ncmp\nnotcmp\n", __LINE__);
+
+  runAndExpect(
+      "Global g = 5\n"
+      "Function Fact(n)\n"
+      "    If n <= 1 Then\n"
+      "        Return 1\n"
+      "    EndIf\n"
+      "    Return n * Fact(n - 1)\n"
+      "EndFunction\n"
+      "Function Add(a, b = 10)\n"
+      "    Return a + b\n"
+      "EndFunction\n"
+      "Function NoRet()\n"
+      "    Local x = 3\n"
+      "EndFunction\n"
+      "LogInfo Str(Fact(5))\n"
+      "LogInfo Str(Add(2))\n"
+      "LogInfo Str(Add(2, 3))\n"
+      "LogInfo Str(NoRet())\n"
+      "LogInfo Str(g)\n",
+      "120\n12\n5\n0\n5\n", __LINE__);
+
+  runAndExpect(
+      "Dim a(2, 1)\n"
+      "a(1, 0) = 5\n"
+      "LogInfo Str(a(1, 0) + a(2, 1))\n"
+      "Dim s$(2)\n"
+      "s$(1) = \"hi\"\n"
+      "LogInfo s$(1) + \"-\" + s$(2)\n"
+      "Dim f#(2)\n"
+      "f#(1) = 1.5\n"
+      "LogInfo StrF(f#(1) + f#(2))\n"
+      "Local v[4]\n"
+      "v[1] = 7\n"
+      "LogInfo Str(v[1] + v[2])\n"
+      "Global gv[2]\n"
+      "gv[1] = 9\n"
+      "LogInfo Str(gv[1] + gv[0])\n",
+      "5\nhi-\n1.500000\n7\n9\n", __LINE__);
+
+  runAndExpect(
+      "Type Node\n"
+      "    Field value\n"
+      "    Field name$\n"
+      "    Field pos#[3]\n"
+      "EndType\n"
+      "Local a:Node = New Node\n"
+      "Local b:Node = New Node\n"
+      "Local c:Node = New Node\n"
+      "a.value = 1\n"
+      "b.value = 2\n"
+      "c.value = 3\n"
+      "a.pos[1] = 4.5\n"
+      "Insert c Before a\n"
+      "Local f:Node = First Node\n"
+      "Local l:Node = Last Node\n"
+      "LogInfo Str(f.value) + \",\" + Str(l.value)\n"
+      "Local total = 0\n"
+      "For n:Node = Each Node\n"
+      "    total = total + n.value\n"
+      "Next\n"
+      "LogInfo Str(total)\n"
+      "LogInfo Str(f.value) + \",\" + StrF(a.pos[1])\n"
+      "Local h = Handle(a)\n"
+      "Delete a\n"
+      "Local d:Node = Object:Node(h)\n"
+      "LogInfo Str(d.value)\n"
+      "Delete Each Node\n"
+      "Local empty:Node = First Node\n"
+      "If empty = Null Then\n"
+      "    LogInfo \"gone\"\n"
+      "EndIf\n",
+      "3,2\n6\n3,4.500000\n1\ngone\n", __LINE__);
+
+  runAndExpect(
+      "Type Box\n"
+      "    Field x\n"
+      "    Field f#\n"
+      "    Field s$\n"
+      "EndType\n"
+      "Local t:Box = Null\n"
+      "LogInfo Str(t.x) + \"|\" + StrF(t.f#) + \"|\" + t.s$ + \"|\"\n"
+      "t.x = 2\n"
+      "LogInfo Str(t.x)\n",
+      "0|0.000000||\n0\n", __LINE__);
+
+  runAndExpect(
+      "Data 10, \"20\", 3.5, \"hello\"\n"
+      "Read a, b$, c#, d$\n"
+      "LogInfo Str(a) + \"|\" + b$ + \"|\" + StrF(c#) + \"|\" + d$\n"
+      "Restore\n"
+      "Read x\n"
+      "LogInfo Str(x)\n"
+      "Select \"b\"\n"
+      "    Case \"a\"\n"
+      "        LogInfo \"A\"\n"
+      "    Case \"b\", \"c\"\n"
+      "        LogInfo \"BC\"\n"
+      "    Default\n"
+      "        LogInfo \"D\"\n"
+      "EndSelect\n"
+      "Local i = 0\n"
+      "While True\n"
+      "    i = i + 1\n"
+      "    If i = 3 Then Exit\n"
+      "Wend\n"
+      "LogInfo Str(i)\n"
+      "Repeat\n"
+      "    i = i + 1\n"
+      "    If i = 5 Then Exit\n"
+      "Forever\n"
+      "LogInfo Str(i)\n"
+      "For j = 3 To 1 Step -1\n"
+      "    LogInfo Str(j)\n"
+      "Next\n",
+      "10|20|3.500000|hello\n10\nBC\n3\n5\n3\n2\n1\n", __LINE__);
+
+  runAndExpect(
+      "Local x = 0\n"
+      "x = 1\n"
+      "Goto Skip\n"
+      "x = 2\n"
+      ".Skip\n"
+      "LogInfo Str(x)\n"
+      "Local count = 0\n"
+      "Gosub AddTwo\n"
+      "Gosub AddTwo\n"
+      "LogInfo Str(count)\n"
+      "Goto Done\n"
+      ".AddTwo\n"
+      "count = count + 2\n"
+      "Return\n"
+      ".Done\n",
+      "1\n4\n", __LINE__);
+
+  runAndExpect(
+      "Type Item\n"
+      "    Field v\n"
+      "EndType\n"
+      "Function FindFirst()\n"
+      "    For i = 1 To 5\n"
+      "        If i = 3 Then Goto Found\n"
+      "    Next\n"
+      "    Return -1\n"
+      ".Found\n"
+      "    Return i\n"
+      "EndFunction\n"
+      "Function CountDown()\n"
+      "    Local n = 0\n"
+      ".Top\n"
+      "    n = n + 1\n"
+      "    If n < 4 Then Goto Top\n"
+      "    Return n\n"
+      "EndFunction\n"
+      "Function FlowMix()\n"
+      "    Local sum = 0\n"
+      "    For i = 1 To 3\n"
+      "        sum = sum + i\n"
+      "    Next\n"
+      "    Local k = 0\n"
+      "    While k < 2\n"
+      "        k = k + 1\n"
+      "        sum = sum + k\n"
+      "    Wend\n"
+      "    Repeat\n"
+      "        k = k - 1\n"
+      "        sum = sum + 10\n"
+      "    Until k = 0\n"
+      "    Select \"b\"\n"
+      "        Case \"a\"\n"
+      "            sum = sum + 100\n"
+      "        Case \"b\"\n"
+      "            sum = sum + 7\n"
+      "        Default\n"
+      "            sum = sum + 200\n"
+      "    EndSelect\n"
+      "    Goto Done\n"
+      "    sum = sum + 1000\n"
+      ".Done\n"
+      "    Return sum\n"
+      "EndFunction\n"
+      "Function CountItems()\n"
+      "    Local total = 0\n"
+      "    For item:Item = Each Item\n"
+      "        total = total + item.v\n"
+      "    Next\n"
+      "    Goto Done\n"
+      ".Done\n"
+      "    Return total\n"
+      "EndFunction\n"
+      "Local a:Item = New Item\n"
+      "Local b:Item = New Item\n"
+      "a.v = 1\n"
+      "b.v = 5\n"
+      "LogInfo Str(FindFirst())\n"
+      "LogInfo Str(CountDown())\n"
+      "LogInfo Str(FlowMix())\n"
+      "LogInfo Str(CountItems())\n"
+      "Local g = 0\n"
+      "If 1 Then\n"
+      "    Gosub Increment\n"
+      "EndIf\n"
+      "For i = 1 To 10\n"
+      "    If i = 4 Then Exit\n"
+      "    g = g + i\n"
+      "Next\n"
+      "LogInfo Str(g)\n"
+      "Goto Finish\n"
+      ".Increment\n"
+      "g = g + 500\n"
+      "Return\n"
+      ".Finish\n",
+      "3\n4\n36\n6\n506\n", __LINE__);
+
+  {
+    char error[512];
+    bool ok = runScript("Dim a(1)\nLocal x = a(5)\n", error, (int)sizeof(error));
+    CHECK(!ok);
+    CHECK_CONTAINS(error, "language");
+  }
+}
+
 static int checkFiles(int argc, char **argv)
 {
   int failed = 0;
@@ -1023,9 +1268,10 @@ int main(int argc, char **argv)
   testFloatConstants();
   testEmitterModern();
   testApiBinding();
-  testPointerTable();
   testRuntimeExecution();
   testRuntimeFloatSemantics();
+  testRuntimeIsolation();
+  testRuntimeLanguageParity();
   testStrictConversions();
 
   if (g_failures > 0)
