@@ -27,6 +27,19 @@ struct Builder
 {
   typedef void (*PrintCallback)(const char *);
 
+  struct OutputInfo
+  {
+    irr::core::stringc script_path;
+    irr::core::stringc script_dir;
+    irr::core::stringc output_path;
+    irr::core::stringc program_name;
+    irr::core::stringc runtime_path;
+    irr::core::stringc data_path;
+    irr::core::stringc bytecode_path;
+    irr::core::stringc bytecode_name;
+    irr::core::stringc excluded_output;
+  };
+
   Builder(PrintCallback cb, const char * = NULL, bool exitOnPrecompileError = true)
       : m_print(cb), m_exitOnPrecompileError(exitOnPrecompileError)
   {
@@ -39,14 +52,33 @@ struct Builder
 
   bool Build(const char *script_path, bool precompile, irr::core::stringc &error) const
   {
-    const irr::core::stringc script = TrimTrailingSeparators(NormalizeSeparators(script_path ? script_path : ""));
-    if (script.size() == 0)
-    {
-      error = "No script file specified.";
+    return BuildExecutable(script_path, "", precompile, error);
+  }
+
+  // Builds a standalone executable and its matching <program>.bcd bytecode
+  // file next to it. No data.bin is produced.
+  bool BuildExecutable(const char *script_path_raw, const char *output_path_raw,
+                       bool precompile, irr::core::stringc &error) const
+  {
+    OutputInfo info;
+    unsigned char *bytecode = NULL;
+    size_t bytecode_size = 0;
+    bool ok;
+
+    error = "";
+    if (!PrepareOutput(script_path_raw, output_path_raw, info, error))
       return false;
-    }
-    const irr::core::stringc output = DefaultPackagePath(script);
-    return Package(script.c_str(), output.c_str(), precompile, error);
+    if (!CompileScript(info.script_path, &bytecode, &bytecode_size, error))
+      return false;
+    ok = WriteBytecodeFile(info.bytecode_path, bytecode, bytecode_size, error);
+    sb_compile_free(bytecode);
+    if (!ok)
+      return false;
+    if (!CopyRuntimeFile(info.runtime_path, error))
+      return false;
+    remove(info.data_path.c_str());
+    (void)precompile;
+    return true;
   }
 
   bool BuildWeb(const char *script_path_raw, bool precompile, irr::core::stringc &error) const
@@ -76,8 +108,11 @@ struct Builder
       return false;
 
     const irr::core::stringc zip_path = out_dir + "/" + base + ".data";
+    const irr::core::stringc bytecode_name = base + ".bcd";
+    const irr::core::stringc bytecode_path = script_dir + "/" + bytecode_name;
     size_t pkg_size = 0;
-    if (!WriteZip(script_dir, zip_path, bytecode, bytecode_size, "", zip_path, pkg_size, error))
+    if (!WriteZip(script_dir, zip_path, bytecode, bytecode_size, bytecode_name,
+                  "", zip_path, bytecode_path, pkg_size, error))
     {
       sb_compile_free(bytecode);
       return false;
@@ -97,95 +132,26 @@ struct Builder
   bool Package(const char *script_path_raw, const char *output_path_raw, bool precompile,
                irr::core::stringc &error) const
   {
-    error = "";
-    const irr::core::stringc script_path =
-        TrimTrailingSeparators(NormalizeSeparators(script_path_raw ? script_path_raw : ""));
-    if (!ValidateScript(script_path, error))
-      return false;
-    const irr::core::stringc script_dir = DirName(script_path);
-    irr::core::stringc output_path;
-    if (output_path_raw && output_path_raw[0])
-      output_path = TrimTrailingSeparators(NormalizeSeparators(output_path_raw));
-    else
-      output_path = DefaultPackagePath(script_path);
-    if (output_path.size() == 0)
-    {
-      error = "Invalid package path.";
-      return false;
-    }
-#if defined(_WIN32)
-    if (!EndsWithIgnoreCase(output_path, ".exe"))
-      output_path += ".exe";
-#elif defined(__APPLE__) && defined(__MACH__)
-    if (!EndsWithIgnoreCase(output_path, ".app"))
-      output_path += ".app";
-#endif
-
-    irr::core::stringc runtime_path;
-    irr::core::stringc data_path;
-    irr::core::stringc excluded_output;
-#if defined(__APPLE__) && defined(__MACH__)
-    irr::core::stringc app_name = BaseName(output_path);
-    if (app_name.size() > 4 && EndsWithIgnoreCase(app_name, ".app"))
-      app_name = app_name.subString(0, app_name.size() - 4);
-    if (app_name.size() == 0)
-    {
-      error = "Invalid package name.";
-      return false;
-    }
-    const irr::core::stringc contents_dir = output_path + "/Contents";
-    const irr::core::stringc runtime_dir = contents_dir + "/MacOS";
-    const irr::core::stringc resources_dir = contents_dir + "/Resources";
-    if (!EnsureDirectory(runtime_dir) || !EnsureDirectory(resources_dir))
-    {
-      error = "Could not create application bundle.";
-      return false;
-    }
-    if (!WritePlistFile(contents_dir + "/Info.plist", app_name, error))
-      return false;
-    if (!CopyIcnsFile(resources_dir + "/" + app_name + ".icns", error))
-      return false;
-    runtime_path = runtime_dir + "/" + app_name;
-    data_path = runtime_dir + "/data.bin";
-    excluded_output = output_path;
-#else
-    const irr::core::stringc output_dir = DirName(output_path);
-    if (!EnsureDirectory(output_dir))
-    {
-      error = irr::core::stringc("Could not create output directory: ") + output_dir;
-      return false;
-    }
-    runtime_path = output_path;
-    data_path = output_dir + "/data.bin";
-    excluded_output = output_path;
-#endif
-    if (SamePath(runtime_path, data_path))
-    {
-      error = "Package file name conflicts with data.bin.";
-      return false;
-    }
-    const irr::core::stringc source_runtime = BinDir() + "/" + RuntimeFileName();
-    if (filetype(source_runtime.c_str()) != ffile)
-    {
-      error = "Could not find the SteelBasic runtime executable.";
-      return false;
-    }
-
+    OutputInfo info;
     unsigned char *bytecode = NULL;
     size_t bytecode_size = 0;
-    if (!CompileScript(script_path, &bytecode, &bytecode_size, error))
-      return false;
-
     size_t package_size = 0;
-    if (!WriteZip(script_dir, data_path, bytecode, bytecode_size, excluded_output, data_path,
-                  package_size, error))
-    {
-      sb_compile_free(bytecode);
+    bool ok;
+
+    error = "";
+    if (!PrepareOutput(script_path_raw, output_path_raw, info, error))
       return false;
-    }
+    if (!CompileScript(info.script_path, &bytecode, &bytecode_size, error))
+      return false;
+    ok = WriteZip(info.script_dir, info.data_path, bytecode, bytecode_size,
+                  info.bytecode_name, info.excluded_output, info.data_path,
+                  info.bytecode_path, package_size, error);
     sb_compile_free(bytecode);
-    if (!CopyRuntimeFile(runtime_path, error))
+    if (!ok)
       return false;
+    if (!CopyRuntimeFile(info.runtime_path, error))
+      return false;
+    remove(info.bytecode_path.c_str());
     (void)precompile;
     return true;
   }
@@ -218,6 +184,96 @@ struct Builder
 private:
   PrintCallback m_print;
   bool m_exitOnPrecompileError;
+
+  bool PrepareOutput(const char *script_path_raw, const char *output_path_raw,
+                     OutputInfo &info, irr::core::stringc &error) const
+  {
+    info.script_path = TrimTrailingSeparators(
+        NormalizeSeparators(script_path_raw ? script_path_raw : ""));
+    if (!ValidateScript(info.script_path, error))
+      return false;
+    info.script_dir = DirName(info.script_path);
+    if (output_path_raw && output_path_raw[0])
+      info.output_path = TrimTrailingSeparators(NormalizeSeparators(output_path_raw));
+    else
+      info.output_path = DefaultPackagePath(info.script_path);
+    if (info.output_path.size() == 0)
+    {
+      error = "Invalid package path.";
+      return false;
+    }
+#if defined(_WIN32)
+    if (!EndsWithIgnoreCase(info.output_path, ".exe"))
+      info.output_path += ".exe";
+#elif defined(__APPLE__) && defined(__MACH__)
+    if (!EndsWithIgnoreCase(info.output_path, ".app"))
+      info.output_path += ".app";
+#endif
+
+#if defined(__APPLE__) && defined(__MACH__)
+    {
+      irr::core::stringc app_name = BaseName(info.output_path);
+      if (app_name.size() > 4 && EndsWithIgnoreCase(app_name, ".app"))
+        app_name = app_name.subString(0, app_name.size() - 4);
+      if (app_name.size() == 0)
+      {
+        error = "Invalid package name.";
+        return false;
+      }
+      const irr::core::stringc contents_dir = info.output_path + "/Contents";
+      const irr::core::stringc runtime_dir = contents_dir + "/MacOS";
+      const irr::core::stringc resources_dir = contents_dir + "/Resources";
+      if (!EnsureDirectory(runtime_dir) || !EnsureDirectory(resources_dir))
+      {
+        error = "Could not create application bundle.";
+        return false;
+      }
+      if (!WritePlistFile(contents_dir + "/Info.plist", app_name, error))
+        return false;
+      if (!CopyIcnsFile(resources_dir + "/" + app_name + ".icns", error))
+        return false;
+      info.program_name = app_name;
+      info.runtime_path = runtime_dir + "/" + app_name;
+      info.data_path = runtime_dir + "/data.bin";
+      info.bytecode_path = runtime_dir + "/" + app_name + ".bcd";
+      info.excluded_output = info.output_path;
+    }
+#else
+    {
+      const irr::core::stringc output_dir = DirName(info.output_path);
+      if (!EnsureDirectory(output_dir))
+      {
+        error = irr::core::stringc("Could not create output directory: ") + output_dir;
+        return false;
+      }
+      info.program_name = BaseName(info.output_path);
+      if (EndsWithIgnoreCase(info.program_name, ".exe"))
+        info.program_name = info.program_name.subString(0, info.program_name.size() - 4);
+      if (info.program_name.size() == 0)
+      {
+        error = "Invalid output name.";
+        return false;
+      }
+      info.runtime_path = info.output_path;
+      info.data_path = output_dir + "/data.bin";
+      info.bytecode_path = output_dir + "/" + info.program_name + ".bcd";
+      info.excluded_output = info.output_path;
+    }
+#endif
+    info.bytecode_name = info.program_name + ".bcd";
+    if (SamePath(info.runtime_path, info.data_path))
+    {
+      error = "Package file name conflicts with data.bin.";
+      return false;
+    }
+    const irr::core::stringc source_runtime = BinDir() + "/" + RuntimeFileName();
+    if (filetype(source_runtime.c_str()) != ffile)
+    {
+      error = "Could not find the SteelBasic runtime executable.";
+      return false;
+    }
+    return true;
+  }
 
   static bool EndsWithIgnoreCase(const irr::core::stringc &text, const char *suffix)
   {
@@ -405,9 +461,11 @@ private:
 
   bool WriteZip(const irr::core::stringc &script_dir, const irr::core::stringc &zip_path,
                 const unsigned char *bytecode, size_t bytecode_size,
+                const irr::core::stringc &bytecode_name,
                 const irr::core::stringc &excluded_output,
-                const irr::core::stringc &excluded_data, size_t &out_size,
-                irr::core::stringc &error) const
+                const irr::core::stringc &excluded_data,
+                const irr::core::stringc &excluded_bytecode,
+                size_t &out_size, irr::core::stringc &error) const
   {
     out_size = 0;
     if (m_print)
@@ -422,7 +480,7 @@ private:
       error = irr::core::stringc("Could not create package archive: ") + zip_path;
       return false;
     }
-    if (!zip.AddMemory("__bytecode__", bytecode, bytecode_size))
+    if (!zip.AddMemory(bytecode_name.c_str(), bytecode, bytecode_size))
     {
       zip.Close();
       remove(zip_path.c_str());
@@ -430,14 +488,14 @@ private:
       return false;
     }
     if (!AddZipFiles(zip, script_dir, script_dir, excluded_output, excluded_data,
-                     true, error))
+                     excluded_bytecode, true, error))
     {
       zip.Close();
       remove(zip_path.c_str());
       return false;
     }
     if (!AddZipFiles(zip, BinDir() + "/media", BinDir(), excluded_output,
-                     excluded_data, false, error))
+                     excluded_data, excluded_bytecode, false, error))
     {
       zip.Close();
       remove(zip_path.c_str());
@@ -471,12 +529,15 @@ private:
   bool AddZipFiles(zipwriter::Writer &zip, const irr::core::stringc &path,
                    const irr::core::stringc &root_dir,
                    const irr::core::stringc &excluded_output,
-                   const irr::core::stringc &excluded_data, bool at_root,
+                   const irr::core::stringc &excluded_data,
+                   const irr::core::stringc &excluded_bytecode, bool at_root,
                    irr::core::stringc &error) const
   {
     const irr::core::array<irr::core::stringc> contents = dir::contents(path);
     const irr::core::stringc normalized_excluded_output = NormalizeForCompare(excluded_output);
     const irr::core::stringc normalized_excluded_data = NormalizeForCompare(excluded_data);
+    const irr::core::stringc normalized_excluded_bytecode =
+        NormalizeForCompare(excluded_bytecode);
     for (irr::u32 i = 0; i < contents.size(); ++i)
     {
       if (contents[i].subString(0, 1) == ".")
@@ -489,20 +550,24 @@ private:
       if (normalized_excluded_data.size() > 0 &&
           normalized_filepath == normalized_excluded_data)
         continue;
+      if (normalized_excluded_bytecode.size() > 0 &&
+          normalized_filepath == normalized_excluded_bytecode)
+        continue;
       if (filetype(filepath.c_str()) == fdir)
       {
         if (EndsWithIgnoreCase(contents[i], ".app") ||
             EndsWithIgnoreCase(contents[i], ".build"))
           continue;
         if (!AddZipFiles(zip, filepath, root_dir, excluded_output, excluded_data,
-                         false, error))
+                         excluded_bytecode, false, error))
           return false;
         continue;
       }
       if (at_root && (EqualsIgnoreCase(contents[i], "data.bin") ||
                       EndsWithIgnoreCase(contents[i], ".exe")))
         continue;
-      if (EndsWithIgnoreCase(filepath, ".sb"))
+      if (EndsWithIgnoreCase(filepath, ".sb") ||
+          EndsWithIgnoreCase(filepath, ".bcd"))
         continue;
       {
         const irr::core::stringc rel_filepath = strmanip::replaceall(filepath, root_dir + "/", "");
@@ -585,6 +650,33 @@ private:
     if (!filecopy(src.c_str(), dst.c_str()))
     {
       error = irr::core::stringc("Could not copy runtime executable to ") + dst;
+      return false;
+    }
+    return true;
+  }
+
+  bool WriteBytecodeFile(const irr::core::stringc &path, const unsigned char *data,
+                         size_t size, irr::core::stringc &error) const
+  {
+    if (m_print)
+    {
+      char msg[MSG_LEN];
+      sprintf(msg, "Writing bytecode '%s' ...", path.c_str());
+      m_print(msg);
+    }
+    FILE *file = fopen(path.c_str(), "wb");
+    if (!file)
+    {
+      error = irr::core::stringc("Could not create bytecode file: ") + path;
+      return false;
+    }
+    bool ok = size == 0 || fwrite(data, 1, size, file) == size;
+    if (fclose(file) != 0)
+      ok = false;
+    if (!ok)
+    {
+      remove(path.c_str());
+      error = irr::core::stringc("Could not write bytecode file: ") + path;
       return false;
     }
     return true;

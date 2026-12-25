@@ -43,18 +43,26 @@ irr::core::stringc RealDir(const irr::core::stringc &dir)
   return irr::core::stringc(out_dir);
 }
 
-irr::core::stringc BinDir()
+irr::core::stringc BinPath()
 {
   char path[FILENAME_MAX];
+  path[0] = 0;
 #if defined(_WIN32)
   path[GetModuleFileNameA(NULL, path, FILENAME_MAX)] = 0;
 #elif defined(__APPLE__) && defined(__MACH__)
   unsigned int size = FILENAME_MAX;
   _NSGetExecutablePath(path, &size);
 #else
-  path[readlink("/proc/self/exe", path, FILENAME_MAX)] = 0;
+  const long length = (long)readlink("/proc/self/exe", path, FILENAME_MAX - 1);
+  if (length > 0)
+    path[length] = 0;
 #endif
-  return ExtractDir(path);
+  return irr::core::stringc(path);
+}
+
+irr::core::stringc BinDir()
+{
+  return ExtractDir(BinPath());
 }
 
 bool IsDir(const irr::core::stringc &path)

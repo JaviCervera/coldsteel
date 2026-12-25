@@ -5,7 +5,7 @@ A 3D game engine for Windows 95, macOS, Linux and the web (using Emscripten) rel
 ## Features
 
 - **SteelBasic scripting** - modern, strictly typed Basic compiled to Lua bytecode (Lua 5.1 by default, optional LuaJIT)
-- **Built-in editor** - syntax highlighting, completion, symbols, help viewer, run and package actions
+- **Built-in editor** - syntax highlighting, completion, symbols, help viewer, run, build and package actions
 - **3D rendering** - hardware-accelerated via Irrlicht (OpenGL, Direct3D)
 - **Audio** - positional sound and music via SoLoud
 - **GUI** - built-in UI controls (buttons, edit boxes, lists, etc.)
@@ -51,8 +51,11 @@ Source files are compiled in-process to Lua source and then to precompiled Lua b
 # Compile and run a script (working directory becomes the script directory)
 steelbasic run path/to/game.sb
 
-# Package path/to/game.sb as path/to/game.exe (or .app) plus path/to/data.bin
+# Build a standalone path/to/game.exe (or .app) plus path/to/game.bcd (no data.bin)
 steelbasic build path/to/game.sb
+
+# Package path/to/game.sb and its assets as path/to/game.exe (or .app) plus path/to/data.bin
+steelbasic package path/to/game.sb
 
 # Package a web bundle into path/to/game.build/
 steelbasic build-web path/to/game.sb
@@ -61,7 +64,7 @@ steelbasic build-web path/to/game.sb
 steelbasic edit path/to/game.sb
 ```
 
-A packaged application contains its assets and `__bytecode__` in `data.bin`. Starting the executable without arguments loads `data.bin` from the working directory, or from the executable directory as a fallback. Starting `steelbasic` without arguments opens the editor unless a `data.bin` is available.
+A standalone executable loads the matching `<program>.bcd` file next to it (`game.exe` loads `game.bcd`). A packaged application contains its assets and the matching `<program>.bcd` in `data.bin`; other `.sb` and `.bcd` files in the project directory are not included. Starting the executable without arguments loads `data.bin` from the working directory, or from the executable directory as a fallback. Starting `steelbasic` without arguments opens the editor unless a `data.bin` or matching `.bcd` file is available.
 
 ## Building
 

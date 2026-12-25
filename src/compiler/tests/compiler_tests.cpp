@@ -892,6 +892,36 @@ static void testRuntimeFloatSemantics()
       "42\n1.500000\n123\n2.500000\n", __LINE__);
 }
 
+static bool bytesContainText(const unsigned char *data, size_t size, const char *text)
+{
+  const size_t textLength = strlen(text);
+  if (textLength == 0 || size < textLength)
+    return false;
+  for (size_t i = 0; i + textLength <= size; ++i)
+  {
+    if (memcmp(data + i, text, textLength) == 0)
+      return true;
+  }
+  return false;
+}
+
+static void testBytecodeChunkName()
+{
+  unsigned char *bytes = 0;
+  size_t size = 0;
+  sb_compile_error error;
+  const char *path = "C:/Users/developer/secret-project/scripts/main.sb";
+  const char *source = "End 3\n";
+
+  CHECK(sb_compile_source(path, source, strlen(source), &bytes, &size, &error));
+  CHECK(bytes != 0 && size > 0);
+  CHECK(!bytesContainText(bytes, size, path));
+  CHECK(!bytesContainText(bytes, size, "C:/Users/developer"));
+  CHECK(!bytesContainText(bytes, size, "secret-project"));
+  CHECK(bytesContainText(bytes, size, "@main.sb"));
+  sb_compile_free(bytes);
+}
+
 static void testStrictConversions()
 {
   blitz_sem *sem = semOk(
@@ -1272,6 +1302,7 @@ int main(int argc, char **argv)
   testRuntimeFloatSemantics();
   testRuntimeIsolation();
   testRuntimeLanguageParity();
+  testBytecodeChunkName();
   testStrictConversions();
 
   if (g_failures > 0)

@@ -101,6 +101,12 @@ enum PendingAction
   ACTION_PACKAGE
 };
 
+enum BuildKind
+{
+  BUILD_EXECUTABLE,
+  BUILD_PACKAGE
+};
+
 enum DialogKind
 {
   DIALOG_NONE,
@@ -353,20 +359,23 @@ class EditorApp
 {
 public:
   EditorApp(Control *tabbar, Control *programMenu, Control *runToolbarButton,
-            Texture *runIcon, Texture *runDisabledIcon, Control *packageToolbarButton,
-            Texture *packageIcon, Texture *packageDisabledIcon, const HelpUi &helpUi,
+            Texture *runIcon, Texture *runDisabledIcon,
+            Control *buildExecutableToolbarButton, Control *buildPackageToolbarButton,
+            Texture *buildIcon, Texture *buildDisabledIcon, const HelpUi &helpUi,
             Control *statusBar, Control *statusText, Control *statusCursor,
             Font *statusFont, int headerHeight, Control *completionList)
       : m_tabbar(tabbar), m_programMenu(programMenu), m_runToolbarButton(runToolbarButton),
         m_runIcon(runIcon), m_runDisabledIcon(runDisabledIcon),
-        m_packageToolbarButton(packageToolbarButton), m_packageIcon(packageIcon),
-        m_packageDisabledIcon(packageDisabledIcon),
+        m_buildExecutableToolbarButton(buildExecutableToolbarButton),
+        m_buildPackageToolbarButton(buildPackageToolbarButton), m_buildIcon(buildIcon),
+        m_buildDisabledIcon(buildDisabledIcon),
         m_statusBar(statusBar), m_statusText(statusText),
         m_statusCursor(statusCursor), m_statusFont(statusFont), m_headerHeight(headerHeight),
         m_completionList(completionList), m_completionBuiltinNames(), m_completionCandidates(),
         m_completionItems(), m_completionPrefix(), m_completionOpen(false), m_completionManual(false),
         m_completionSelection(0), m_completionTab(0),
-        m_tabs(g_session.tabs), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
+        m_tabs(g_session.tabs), m_lastActive(-1), m_dialogKind(DIALOG_NONE),
+        m_buildKind(BUILD_EXECUTABLE), m_pendingAction(ACTION_NONE),
         m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
         m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false), m_runRequested(false),
         m_reopenRequested(false),
@@ -466,9 +475,10 @@ private:
   Control *m_runToolbarButton;
   Texture *m_runIcon;
   Texture *m_runDisabledIcon;
-  Control *m_packageToolbarButton;
-  Texture *m_packageIcon;
-  Texture *m_packageDisabledIcon;
+  Control *m_buildExecutableToolbarButton;
+  Control *m_buildPackageToolbarButton;
+  Texture *m_buildIcon;
+  Texture *m_buildDisabledIcon;
   Control *m_statusBar;
   Control *m_statusText;
   Control *m_statusCursor;
@@ -486,6 +496,7 @@ private:
   irr::core::array<EditorTab *> &m_tabs;
   int m_lastActive;
   DialogKind m_dialogKind;
+  BuildKind m_buildKind;
   PendingAction m_pendingAction;
   int m_pendingTab;
   irr::core::stringc m_pendingPath;
@@ -1166,6 +1177,8 @@ private:
       g_sdk->SetControlItemEnabled(m_programMenu, 1, canRun);
     if (m_programMenu && g_sdk->ControlNumItems(m_programMenu) >= 2)
       g_sdk->SetControlItemEnabled(m_programMenu, 2, canRun);
+    if (m_programMenu && g_sdk->ControlNumItems(m_programMenu) >= 3)
+      g_sdk->SetControlItemEnabled(m_programMenu, 3, canRun);
     if (m_runToolbarButton)
     {
       g_sdk->SetControlEnabled(m_runToolbarButton, canRun);
@@ -1173,12 +1186,18 @@ private:
       if (icon)
         g_sdk->SetControlTexture(m_runToolbarButton, icon, 1);
     }
-    if (m_packageToolbarButton)
+    Texture *buildIcon = canRun ? m_buildIcon : m_buildDisabledIcon;
+    if (m_buildExecutableToolbarButton)
     {
-      g_sdk->SetControlEnabled(m_packageToolbarButton, canRun);
-      Texture *icon = canRun ? m_packageIcon : m_packageDisabledIcon;
-      if (icon)
-        g_sdk->SetControlTexture(m_packageToolbarButton, icon, 1);
+      g_sdk->SetControlEnabled(m_buildExecutableToolbarButton, canRun);
+      if (buildIcon)
+        g_sdk->SetControlTexture(m_buildExecutableToolbarButton, buildIcon, 1);
+    }
+    if (m_buildPackageToolbarButton)
+    {
+      g_sdk->SetControlEnabled(m_buildPackageToolbarButton, canRun);
+      if (buildIcon)
+        g_sdk->SetControlTexture(m_buildPackageToolbarButton, buildIcon, 1);
     }
   }
 
@@ -1658,6 +1677,18 @@ private:
     startRun();
   }
 
+  void actionBuildExecutable()
+  {
+    m_buildKind = BUILD_EXECUTABLE;
+    actionPackage();
+  }
+
+  void actionBuildPackage()
+  {
+    m_buildKind = BUILD_PACKAGE;
+    actionPackage();
+  }
+
   void actionPackage()
   {
     if (m_dialogKind != DIALOG_NONE)
@@ -1760,7 +1791,8 @@ private:
     }
     const irr::core::stringc initial = editor::defaultPackagePath(scriptPath);
     m_dialogKind = DIALOG_PACKAGE;
-    m_fileDialog = g_sdk->CreateFileOpenDialog("Build Executable", NULL);
+    m_fileDialog = g_sdk->CreateFileOpenDialog(
+        m_buildKind == BUILD_PACKAGE ? "Build Package" : "Build Executable", NULL);
     if (!m_fileDialog)
     {
       m_dialogKind = DIALOG_NONE;
@@ -1796,18 +1828,24 @@ private:
 #if !(defined(__APPLE__) && defined(__MACH__))
     if (isDirectory(outputPath.c_str()))
     {
-      showError("Package destination is a directory.");
+      showError("Build destination is a directory.");
       return;
     }
 #endif
     outputPath = editor::ensurePackageExtension(outputPath);
+    const bool packageMode = m_buildKind == BUILD_PACKAGE;
     irr::core::stringc error;
-    if (!editor::packageScript(scriptPath, outputPath, error))
+    const bool ok = packageMode
+        ? editor::packageScript(scriptPath, outputPath, error)
+        : editor::buildExecutableScript(scriptPath, outputPath, error);
+    if (!ok)
     {
-      showError(error.size() > 0 ? error.c_str() : "Could not package script.");
+      showError(error.size() > 0
+                    ? error.c_str()
+                    : (packageMode ? "Could not package script." : "Could not build executable."));
       return;
     }
-    setStatus(irr::core::stringc("Packaged ") + outputPath);
+    setStatus(irr::core::stringc(packageMode ? "Packaged " : "Built ") + outputPath);
     g_sdk->SetFocusedControl(NULL);
     m_suppressEditorInput = true;
   }
@@ -2723,7 +2761,8 @@ private:
     case 207: actionFind(); return;
     case 208: actionReplace(); return;
     case 301: actionRun(); break;
-    case 302: actionPackage(); break;
+    case 302: actionBuildExecutable(); break;
+    case 303: actionBuildPackage(); break;
     case 401: actionHelpHome(); break;
     case 402: actionHelpPrevious(); break;
     case 403: actionHelpNext(); break;
@@ -2746,7 +2785,8 @@ private:
     case 104: actionClose(); break;
     case 207: actionFind(); return;
     case 301: actionRun(); break;
-    case 302: actionPackage(); break;
+    case 302: actionBuildExecutable(); break;
+    case 303: actionBuildPackage(); break;
     case 401: actionHelpHome(); break;
     case 402: actionHelpPrevious(); break;
     case 403: actionHelpNext(); break;
@@ -3158,14 +3198,16 @@ extern "C"
     addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H", editShortcutColumn, 208);
 
     static const char *const programLabels[] = {
-        "Run", "Build Executable"};
+        "Run", "Build Executable", "Build Package"};
     int programShortcutColumn =
-        maxMenuLabelWidth(uiFont, programLabels, 2) + 20;
+        maxMenuLabelWidth(uiFont, programLabels, 3) + 20;
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
     addMenuItem(programMenu, uiFont, "Run", "F5",
                 programShortcutColumn, 301);
     addMenuItem(programMenu, uiFont, "Build Executable", NULL,
                 programShortcutColumn, 302);
+    addMenuItem(programMenu, uiFont, "Build Package", NULL,
+                programShortcutColumn, 303);
 
     static const char *const helpLabels[] = {
         "Home", "Previous Page", "Next Page", "Quick Help", "About SteelBasic..."};
@@ -3187,6 +3229,7 @@ extern "C"
     Control *toolbar = NULL;
     Control *runButton = NULL;
     Control *packageButton = NULL;
+    Control *buildPackageButton = NULL;
     Control *helpHomeButton = NULL;
     Control *helpPrevButton = NULL;
     Control *helpNextButton = NULL;
@@ -3242,6 +3285,14 @@ extern "C"
           g_sdk->SetControlTexture(packageButton, packageIcon, 1);
         g_sdk->SetControlTooltip(packageButton, "Build Executable");
       }
+      g_sdk->AddControlItem(toolbar, "   ", 303);
+      buildPackageButton = g_sdk->ControlChild(toolbar, 8);
+      if (buildPackageButton)
+      {
+        if (packageIcon)
+          g_sdk->SetControlTexture(buildPackageButton, packageIcon, 1);
+        g_sdk->SetControlTooltip(buildPackageButton, "Build Package");
+      }
 
       Texture *homeIcon = g_sdk->LoadTexture((g_bindir + "/editor/home.png").c_str());
       prevIcon = g_sdk->LoadTexture((g_bindir + "/editor/prev.png").c_str());
@@ -3250,7 +3301,7 @@ extern "C"
       nextDisabledIcon = createDisabledIcon((g_bindir + "/editor/next.png").c_str());
 
       g_sdk->AddControlItem(toolbar, "   ", 401);
-      helpHomeButton = g_sdk->ControlChild(toolbar, 8);
+      helpHomeButton = g_sdk->ControlChild(toolbar, 9);
       if (helpHomeButton)
       {
         if (homeIcon)
@@ -3258,7 +3309,7 @@ extern "C"
         g_sdk->SetControlTooltip(helpHomeButton, "Home");
       }
       g_sdk->AddControlItem(toolbar, "   ", 402);
-      helpPrevButton = g_sdk->ControlChild(toolbar, 9);
+      helpPrevButton = g_sdk->ControlChild(toolbar, 10);
       if (helpPrevButton)
       {
         if (prevIcon)
@@ -3266,7 +3317,7 @@ extern "C"
         g_sdk->SetControlTooltip(helpPrevButton, "Previous Page");
       }
       g_sdk->AddControlItem(toolbar, "   ", 403);
-      helpNextButton = g_sdk->ControlChild(toolbar, 10);
+      helpNextButton = g_sdk->ControlChild(toolbar, 11);
       if (helpNextButton)
       {
         if (nextIcon)
@@ -3329,7 +3380,7 @@ extern "C"
     int result = EDITOR_RESULT_EXIT;
     {
       EditorApp app(tabbar, programMenu, runButton, runIcon, runDisabledIcon,
-                    packageButton, packageIcon, packageDisabledIcon, helpUi,
+                    packageButton, buildPackageButton, packageIcon, packageDisabledIcon, helpUi,
                     statusBar, statusText, statusCursor, uiFont, headerHeight, completionList);
       app.run();
       app.saveToSession();

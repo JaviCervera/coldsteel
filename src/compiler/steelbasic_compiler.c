@@ -3,7 +3,7 @@
  *
  * The front end (lexer, parser and semantic pass) produces a fully typed AST.
  * The Lua emitter lowers it to readable Lua 5.1 source, then the embedded Lua
- * compiler produces a precompiled chunk for __bytecode__ / in-memory execution.
+ * compiler produces a precompiled chunk for <program>.bcd / in-memory execution.
  */
 
 #include "steelbasic_compiler.h"
@@ -45,6 +45,28 @@ static void set_error(sb_compile_error *error, const char *file, int line,
     copy_text(error->file, (int)sizeof(error->file), file);
     error->line = line;
     error->column = column;
+}
+
+static void set_chunk_name(char *out, int capacity, const char *filename)
+{
+    const char *base;
+    const char *cursor;
+
+    if (capacity <= 0)
+        return;
+    base = filename != 0 ? filename : "";
+    for (cursor = base; *cursor != '\0'; ++cursor) {
+        if (*cursor == '/' || *cursor == '\\')
+            base = cursor + 1;
+    }
+    if (*base == '\0')
+        base = "steelbasic";
+    if (capacity == 1) {
+        out[0] = '\0';
+        return;
+    }
+    out[0] = '@';
+    copy_text(out + 1, capacity - 1, base);
 }
 
 static char *read_text_file(const char *path, long *out_size)
@@ -120,6 +142,7 @@ int sb_compile_source(const char *filename, const char *source, size_t length,
     blitz_lua_emit *emit = 0;
     lua_State *L = 0;
     lua_output_buffer buffer;
+    char chunk_name[512];
     int load_status;
     int ok = 0;
 
@@ -201,9 +224,10 @@ int sb_compile_source(const char *filename, const char *source, size_t length,
         blitz_parser_destroy(parser);
         return 0;
     }
+    set_chunk_name(chunk_name, (int)sizeof(chunk_name), filename);
     load_status = luaL_loadbuffer(L, blitz_lua_emit_output(emit),
                                   strlen(blitz_lua_emit_output(emit)),
-                                  filename);
+                                  chunk_name);
     if (load_status != 0) {
         const char *message = lua_tostring(L, -1);
         set_error(error, filename, 1, 1,
