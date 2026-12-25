@@ -1,9 +1,9 @@
-Function CameraMode$(cam:Camera)
+Function CameraMode$(cam)
 	If CameraOrtho(cam) Then Return "ORTHOGRAPHIC"
 	Return "PERSPECTIVE"
 EndFunction
 
-Function DrawBanner(font:Font, cam:Camera)
+Function DrawBanner(font, cam)
 	Local text$ = ":: Press SPACE to change camera mode - Current mode: " + CameraMode$(cam) + " ::"
 	DrawRect 0, ScreenHeight() - 18, ScreenWidth(), 18, COLOR_BLACK
 	DrawText font, text$, (ScreenWidth() - TextWidth(font, text$)) / 2, ScreenHeight() - 16, COLOR_WHITE
@@ -11,15 +11,15 @@ EndFunction
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetEntityPosition cam, 0, 0, -5
 
-Local light:Light = CreateLight(LIGHT_DIRECTIONAL)
+Local light = CreateLight(LIGHT_DIRECTIONAL)
 SetEntityRotation light, 45, -45, 0
 
-Local model:Model = CreateCubeModel()
+Local model = CreateCubeModel()
 SetEntityName model, "This is a cube"
 Local name$ = ""
 

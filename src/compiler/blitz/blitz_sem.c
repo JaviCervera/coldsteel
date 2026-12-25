@@ -268,7 +268,8 @@ static int sem_can_assign(const sem_type *dest, const sem_type *src)
     }
     /* Numeric widening is allowed (int -> float), but narrowing float -> int
        requires an explicit Int() cast. Strings never convert implicitly. */
-    if (dest->kind == SEM_TYPE_INT && src->kind == SEM_TYPE_INT) {
+    if (dest->kind == SEM_TYPE_INT &&
+        (src->kind == SEM_TYPE_INT || src->kind == SEM_TYPE_NULL)) {
         return 1;
     }
     if (dest->kind == SEM_TYPE_FLOAT &&

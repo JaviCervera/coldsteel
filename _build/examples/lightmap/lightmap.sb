@@ -1,14 +1,14 @@
-Function CreateWall:Model(x#, y#, z#, sx#, sy#, sz#, tex:Texture)
-	Local wall:Model = CreateCubeModel()
+Function CreateWall(x#, y#, z#, sx#, sy#, sz#, tex)
+	Local wall = CreateCubeModel()
 	SetEntityScale wall, sx#, sy#, sz#
 	SetEntityPosition wall, x#, y#, z#
 	SetMaterialTexture EntityMaterial(wall, 1), 1, tex
 	Return wall
 EndFunction
 
-Function SetLightmapMode(vertexMode, entity:Entity)
+Function SetLightmapMode(vertexMode, entity)
 	For m = 1 To EntityNumMaterials(entity)
-		Local mat:Material = EntityMaterial(entity, m)
+		Local mat = EntityMaterial(entity, m)
 		If vertexMode Then
 			SetMaterialType mat, MATERIAL_SOLID
 			SetMaterialFlag mat, FLAG_VERTEXCOLORS, True
@@ -22,38 +22,38 @@ EndFunction
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 SetAmbient COLOR_BLACK
 
-Local tex:Texture = LoadTexture("tex.png")
+Local tex = LoadTexture("tex.png")
 
 ' Camera is inside the room
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetCameraClearColor cam, COLOR_BLACK
 SetEntityPosition cam, 0, 2, 0
 
 ' Floor
-Local floor:Model = CreateCubeModel()
+Local floor = CreateCubeModel()
 SetEntityScale floor, 20, 0.2, 20
 SetEntityPosition floor, 0, 0, 0
 SetMaterialTexture EntityMaterial(floor, 1), 1, tex
 
 ' Walls
-Dim walls:Model(4)
+Dim walls(4)
 walls(1) = CreateWall(0, 5, -10, 20, 10, 0.2, tex)
 walls(2) = CreateWall(0, 5, 10, 20, 10, 0.2, tex)
 walls(3) = CreateWall(-10, 5, 0, 0.2, 10, 20, tex)
 walls(4) = CreateWall(10, 5, 0, 0.2, 10, 20, tex)
 
 ' Occluder casting a shadow on the floor
-Local box:Model = CreateCubeModel()
+Local box = CreateCubeModel()
 SetEntityScale box, 2, 2, 2
 SetEntityPosition box, 2, 1.2, 2
 SetMaterialTexture EntityMaterial(box, 1), 1, tex
 
 ' Lights
-Local sun:Light = CreateLight(LIGHT_DIRECTIONAL)
+Local sun = CreateLight(LIGHT_DIRECTIONAL)
 SetEntityRotation sun, 35, -35, 0
 SetLightDiffuse sun, COLOR_WHITE
 
-Local lamp:Light = CreateLight(LIGHT_POINT)
+Local lamp = CreateLight(LIGHT_POINT)
 SetEntityPosition lamp, -3, 4, -2
 SetLightDiffuse lamp, COLOR_RED
 SetLightRadius lamp, 48
@@ -61,7 +61,7 @@ SetLightRadius lamp, 48
 ' Bake vertex lighting first (fast), then the texture lightmap. Baking the vertex lightmap before
 ' the texture lightmap keeps both the vertex colors and the lightmap UVs on the meshes.
 BakeVertexLightmap Null, 3, True
-Local atlas:Pixmap = BakeLightmap(Null, 8, 1024, 3, True)
+Local atlas = BakeLightmap(Null, 8, 1024, 3, True)
 If atlas <> Null
 	'SavePixmap(atlas, "lightmap.png")
 	FreePixmap atlas
@@ -71,7 +71,7 @@ EndIf
 
 ' Toggle between the vertex-colored lightmap and the texture lightmap. The texture lightmap
 ' requires FLAG_VERTEXCOLORS to be disabled on the materials so the baked vertex colors are ignored.
-Dim entities:Entity(5)
+Dim entities(5)
 entities(0) = floor
 entities(1) = box
 For i = 1 To 4

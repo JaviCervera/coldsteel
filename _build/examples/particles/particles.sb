@@ -1,14 +1,14 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 SetAmbient COLOR_WHITE
 
-Local tex:Texture = LoadTexture("particle.png")
-Local cam:Camera = CreateCamera()
+Local tex = LoadTexture("particle.png")
+Local cam = CreateCamera()
 SetCameraClearColor cam, COLOR_BLACK
 SetEntityRotation cam, 30, 0, 0
 
-Local ps:ParticleSystem = CreateParticleSystem()
+Local ps = CreateParticleSystem()
 SetEntityPosition ps, 0, 2, 0
-Local mat:Material = EntityMaterial(ps, 1)
+Local mat = EntityMaterial(ps, 1)
 SetMaterialTexture mat, 1, tex
 SetMaterialType mat, MATERIAL_ALPHA
 SetMaterialFlag mat, FLAG_LIGHTING, False

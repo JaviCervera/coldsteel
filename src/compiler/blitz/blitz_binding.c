@@ -59,7 +59,8 @@ const blitz_api_const *blitz_const_find(const char *name)
 
 int blitz_api_is_raw_type(const char *name)
 {
-    return blitz_name_eq(name, "Ptr") || blitz_name_eq(name, "Memblock");
+    (void)name;
+    return 0;
 }
 
 int blitz_api_is_opaque_type(const char *name)

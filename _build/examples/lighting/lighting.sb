@@ -1,16 +1,16 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
 ' Create and setup camera
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetCameraClearColor cam, COLOR_BLACK
 SetEntityPosition cam, 0, 32, -90
 SetEntityRotation cam, 16, 0, 0
 
 ' Setup lighting
 SetAmbient COLOR_BLACK
-Dim lights:Light(3)
+Dim lights(3)
 lights(1) = CreateLight(LIGHT_POINT)
 lights(2) = CreateLight(LIGHT_POINT)
 lights(3) = CreateLight(LIGHT_POINT)
@@ -25,13 +25,13 @@ SetLightDiffuse lights(3), COLOR_BLUE
 SetEntityRotation lights(3), 0, 240, 0
 
 ' Create spheres
-Dim spheres:Model(81)
-Local mesh:Mesh = CreateSphereMesh(32)
+Dim spheres(81)
+Local mesh = CreateSphereMesh(32)
 ScaleMesh mesh, 5, 5, 5
 Local x = -32
 Local z = -32
-Local sphere:Model = Null
-Local mat:Material = Null
+Local sphere = Null
+Local mat = Null
 For i = 1 To 81
 	sphere = CreateModel(mesh)
 	SetEntityPosition sphere, x, 0, z
@@ -44,7 +44,7 @@ For i = 1 To 81
 Next
 FreeMesh mesh
 
-Local current:Light = Null
+Local current = Null
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
 	' Update lights
 	For i = 1 To 3

@@ -614,6 +614,8 @@ static int emit_float_expr(blitz_lua_emit *emit, blitz_expr *expr)
     kind = expr_kind(expr);
     if (kind == LK_FLOAT)
         return emit_expr(emit, expr);
+    if (kind == LK_NULL)
+        return out_puts(&emit->out, "0.0");
     if (kind == LK_INT) {
         if (expr->sem_const)
             return emit_float_literal(emit, (float)expr->sem_int);
@@ -958,8 +960,7 @@ static int emit_binary(blitz_lua_emit *emit, blitz_expr *expr)
         default: break;
         }
         if (left == LK_OBJECT || right == LK_OBJECT ||
-            left == LK_POINTER || right == LK_POINTER ||
-            left == LK_NULL || right == LK_NULL) {
+            left == LK_POINTER || right == LK_POINTER) {
             if (expr->op != BLITZ_OP_EQ && expr->op != BLITZ_OP_NE)
                 return emit_fail(emit, expr->pos,
                                  "objects compare only with = and <>");

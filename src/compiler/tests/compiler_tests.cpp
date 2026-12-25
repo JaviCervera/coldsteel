@@ -395,17 +395,22 @@ static void testStrictMode()
   if (sem) blitz_sem_destroy(sem);
 
   sem = semOk(
-      "Local cam:Camera = CreateCamera()\n"
-      "Local model:Model = CreateCubeModel()\n"
-      "Local sprite:Sprite = CreateSprite(Null, 0)\n"
+      "Local cam = CreateCamera()\n"
+      "Local model = CreateCubeModel()\n"
+      "Local sprite = CreateSprite(Null, 0)\n"
       "SetEntityPosition(cam, 0, 0, 0)\n"
       "SetEntityPosition(model, 0, 0, 0)\n"
       "SetEntityPosition(sprite, 0, 0, 0)\n"
       "If cam <> Null Then SetEntityVisible(cam, True)\n",
       __LINE__);
   if (sem) blitz_sem_destroy(sem);
-  expectSemError("Local e:Entity = Null\nSetCameraClearColor(e, 0)\n",
-                 "parameter type mismatch", __LINE__);
+  sem = semOk(
+      "Local e = CreateCamera()\n"
+      "SetCameraClearColor(e, 0)\n"
+      "Local empty = Null\n"
+      "If empty = Null Then SetEntityVisible(e, False)\n",
+      __LINE__);
+  if (sem) blitz_sem_destroy(sem);
 
   expectSemError("Type T\nField x#\nEndType\ns:T = New T\ns.x$ = \"x\"\n",
                  "field type mismatch", __LINE__);
@@ -416,27 +421,35 @@ static void testStrictMode()
 static void testOpaqueTypes()
 {
   blitz_sem *sem = semOk(
-      "Local e:Entity = Null\n"
-      "Local t:Texture = Null\n"
-      "Local p:Ptr = Null\n"
-      "Local m:Memblock = p\n"
+      "Local e = Null\n"
+      "Local t = Null\n"
+      "Local p = Null\n"
+      "Local m = CreateMemblock(4)\n"
       "p = m\n"
       "m = Null\n"
       "e = Null\n"
-      "Function MakeCamera:Camera()\n"
+      "Function MakeCamera()\n"
       "    Return Null\n"
       "EndFunction\n"
-      "Local c:Camera = MakeCamera()\n",
+      "Local c = MakeCamera()\n",
       __LINE__);
   if (sem) blitz_sem_destroy(sem);
 
-  expectSemError("Local e:Entity = Null\nLocal t:Texture = Null\ne = t\n",
-                 "assignment type mismatch", __LINE__);
-  expectSemError("Function F(e:Entity)\nEndFunction\nF(1)\n",
-                 "parameter type mismatch", __LINE__);
-  expectSemError("Type Entity\nField x\nEndType\n",
-                 "built-in type", __LINE__);
-  expectSemError("Local x = Null\n", "local type mismatch", __LINE__);
+  sem = semOk(
+      "Type Entity\n"
+      "    Field x\n"
+      "EndType\n"
+      "Local e:Entity = New Entity\n"
+      "e.x = 1\n"
+      "Local cam = CreateCamera()\n"
+      "SetCameraClearColor(cam, 0)\n",
+      __LINE__);
+  if (sem) blitz_sem_destroy(sem);
+
+  expectSemError("Local e:Entity = Null\n", "unknown custom type", __LINE__);
+  expectSemError("Local p:Ptr = Null\n", "unknown custom type", __LINE__);
+  expectSemError("Local m:Memblock = Null\n", "unknown custom type", __LINE__);
+  expectSemError("Function F(e:Camera)\nEndFunction\n", "unknown custom type", __LINE__);
 }
 
 static void testFloatConstants()
@@ -505,7 +518,7 @@ static void testEmitterModern()
       "Local s:Ship = New Ship\n"
       "s.x = Distance#(4.0, 1.5)\n"
       "s.name = \"ship\" + \"!\"\n"
-      "Local e:Entity = Null\n"
+      "Local e = Null\n"
       "SetScreenTitle s.name\n"
       "SetScreenTitle StrF(s.x)\n"
       "If s.x > 3.0 And s.x <> 0.0 Then\n"
@@ -558,18 +571,18 @@ static void testApiBinding()
   CHECK(f != 0);
   if (f)
   {
-    CHECK(f->ret == BLITZ_API_OPAQUE);
-    CHECK_TEXT(f->ret_type, "Camera");
+    CHECK(f->ret == BLITZ_API_INT);
+    CHECK_TEXT(f->ret_type, "");
     CHECK(f->param_count == 0);
   }
   f = blitz_api_find("LockTexture");
   CHECK(f != 0);
   if (f)
   {
-    CHECK(f->ret == BLITZ_API_RAW);
-    CHECK_TEXT(f->ret_type, "Ptr");
-    CHECK(f->param_count == 1 && f->params[0] == BLITZ_API_OPAQUE);
-    CHECK_TEXT(f->param_types[0], "Texture");
+    CHECK(f->ret == BLITZ_API_INT);
+    CHECK_TEXT(f->ret_type, "");
+    CHECK(f->param_count == 1 && f->params[0] == BLITZ_API_INT);
+    CHECK_TEXT(f->param_types[0], "");
   }
   f = blitz_api_find("PeekInt");
   CHECK(f != 0);
@@ -577,15 +590,15 @@ static void testApiBinding()
   {
     CHECK(f->ret == BLITZ_API_INT);
     CHECK(f->param_count == 2);
-    CHECK(f->params[0] == BLITZ_API_RAW);
-    CHECK_TEXT(f->param_types[0], "Memblock");
+    CHECK(f->params[0] == BLITZ_API_INT);
+    CHECK_TEXT(f->param_types[0], "");
   }
   f = blitz_api_find("PokeFloat");
   CHECK(f != 0);
   if (f)
   {
     CHECK(f->param_count == 3);
-    CHECK(f->params[0] == BLITZ_API_RAW);
+    CHECK(f->params[0] == BLITZ_API_INT);
     CHECK(f->params[1] == BLITZ_API_INT);
     CHECK(f->params[2] == BLITZ_API_FLOAT);
   }
@@ -594,8 +607,8 @@ static void testApiBinding()
   if (f)
   {
     CHECK(f->param_count == 5);
-    CHECK(f->params[0] == BLITZ_API_OPAQUE);
-    CHECK_TEXT(f->param_types[0], "Font");
+    CHECK(f->params[0] == BLITZ_API_INT);
+    CHECK_TEXT(f->param_types[0], "");
     CHECK(f->params[1] == BLITZ_API_STRING);
   }
   f = blitz_api_find("DrawOval");
@@ -618,13 +631,14 @@ static void testApiBinding()
     CHECK_TEXT(f->defaults[0], "0");
   }
   f = blitz_api_find("SetEntityPosition");
-  CHECK(f != 0 && f->param_count == 4 && f->params[0] == BLITZ_API_OPAQUE &&
+  CHECK(f != 0 && f->param_count == 4 && f->params[0] == BLITZ_API_INT &&
         f->params[1] == BLITZ_API_FLOAT);
-  CHECK(blitz_api_is_opaque_type("Entity"));
-  CHECK(blitz_api_is_opaque_type("Texture"));
+  CHECK(blitz_api_opaque_type_count == 0);
+  CHECK(!blitz_api_is_opaque_type("Entity"));
+  CHECK(!blitz_api_is_opaque_type("Texture"));
   CHECK(!blitz_api_is_opaque_type("Ptr"));
-  CHECK(blitz_api_is_raw_type("Ptr"));
-  CHECK(blitz_api_is_raw_type("Memblock"));
+  CHECK(!blitz_api_is_raw_type("Ptr"));
+  CHECK(!blitz_api_is_raw_type("Memblock"));
   CHECK(!blitz_api_is_raw_type("Entity"));
   CHECK(blitz_const_find("COLOR_RED") != 0 && blitz_const_find("COLOR_RED")->value == -65536);
   CHECK(blitz_const_find("KEY_A") != 0 && blitz_const_find("KEY_A")->value == 0x41);

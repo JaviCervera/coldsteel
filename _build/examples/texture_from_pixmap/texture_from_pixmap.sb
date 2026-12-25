@@ -1,25 +1,25 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
-Local pixmap:Pixmap = CreatePixmap(128, 128)
+Local pixmap = CreatePixmap(128, 128)
 For y = 0 To PixmapHeight(pixmap) - 1
 	For x = 0 To PixmapWidth(pixmap) - 1
 		WritePixel pixmap, x, y, RGB(Rand(0, 255), Rand(0, 255), Rand(0, 255))
 	Next
 Next
 
-Local tex:Texture = CreateTextureFromPixmap(pixmap)
+Local tex = CreateTextureFromPixmap(pixmap)
 FreePixmap pixmap
 
-Local light:Light = CreateLight(LIGHT_DIRECTIONAL)
+Local light = CreateLight(LIGHT_DIRECTIONAL)
 SetEntityRotation light, 45, -45, 0
 
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetEntityPosition cam, 0, 2, -2
 SetEntityRotation cam, 45, 0, 0
 
-Local cube:Model = CreateCubeModel()
+Local cube = CreateCubeModel()
 SetMaterialTexture EntityMaterial(cube, 1), 1, tex
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)

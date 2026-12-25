@@ -22,7 +22,7 @@ Scripts use the `.sb` extension and modern/strict Blitz-style syntax:
 Const MESSAGE$ = "Hello, world!"
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 Local textX# = 2.0
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)

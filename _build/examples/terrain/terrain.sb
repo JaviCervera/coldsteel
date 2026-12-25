@@ -7,27 +7,27 @@ Const WORLD_GROUP = 1
 OpenScreen 640, 480, DesktopDepth(), SCREEN_FULLSCREEN
 SetCursorVisible False
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
 ' Camera
-Local player:Entity = CreateEntity()
-Local cam:Camera = CreateCamera()
+Local player = CreateEntity()
+Local cam = CreateCamera()
 SetCameraClearMode cam, False, True
 SetEntityParent cam, player
 SetEntityPosition player, 1024, 64, 1024
 SetSkydome LoadTexture("skydome.jpg"), 0.75, True
 
 ' Load terrain
-Local terrain:Terrain = LoadTerrain("terrain-heightmap.bmp", 2048, 128, 2048)
+Local terrain = LoadTerrain("terrain-heightmap.bmp", 2048, 128, 2048)
 ScaleTerrainTexture terrain, 1, 64
-Local mat:Material = EntityMaterial(terrain, 1)
+Local mat = EntityMaterial(terrain, 1)
 SetMaterialType mat, MATERIAL_DETAIL
 SetMaterialTexture mat, 1, LoadTexture("terrain-texture.jpg")
 SetMaterialTexture mat, 2, LoadTexture("detailmap3.jpg")
 SetEntityCollision terrain, COLLISION_MESH, WORLD_GROUP
 
 ' Create water volume
-Local water:Entity = CreateWaterVolume(2048, 2048, 64, 64, 0.25, 500, 1)
+Local water = CreateWaterVolume(2048, 2048, 64, 64, 0.25, 500, 1)
 SetEntityPosition water, 0, 16, 0
 mat = EntityMaterial(water, 1)
 SetMaterialType mat, MATERIAL_ALPHA

@@ -1,22 +1,22 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
 ' Create and setup camera
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetCameraClearColor cam, COLOR_BLACK
 SetEntityPosition cam, 0, 2, -2
 SetEntityRotation cam, 45, 0, 0
 
 ' Create cube
-Local cube:Model = CreateCubeModel()
-Local mat:Material = EntityMaterial(cube, 1)
+Local cube = CreateCubeModel()
+Local mat = EntityMaterial(cube, 1)
 SetMaterialType mat, MATERIAL_LIGHTMAP
 SetMaterialTexture mat, 1, LoadTexture("box.png")
 SetMaterialTexture mat, 2, LoadTexture("lightmap.png")
 
 ' Create light (it can darken the lightmap, but not brighten it)
-Local light:Light = CreateLight(LIGHT_POINT)
+Local light = CreateLight(LIGHT_POINT)
 SetEntityPosition light, 2, 2, -2
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)

@@ -1366,10 +1366,10 @@ static void testBasicCompletionNames()
   CHECK(containsCompletionName(builtins, "EndFunction"));
   CHECK(containsCompletionName(builtins, "Type"));
   CHECK(containsCompletionName(builtins, "Local"));
-  CHECK(containsCompletionName(builtins, "Entity"));
-  CHECK(containsCompletionName(builtins, "Texture"));
-  CHECK(containsCompletionName(builtins, "Ptr"));
-  CHECK(containsCompletionName(builtins, "Memblock"));
+  CHECK(!containsCompletionName(builtins, "Entity"));
+  CHECK(!containsCompletionName(builtins, "Texture"));
+  CHECK(!containsCompletionName(builtins, "Ptr"));
+  CHECK(!containsCompletionName(builtins, "Memblock"));
   CHECK(!containsCompletionName(builtins, "import"));
   CHECK(!containsCompletionName(builtins, "load"));
   CHECK(!containsCompletionName(builtins, "print"));

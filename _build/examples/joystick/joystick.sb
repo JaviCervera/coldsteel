@@ -1,6 +1,6 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 Local pressed$ = " not pressed."
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)

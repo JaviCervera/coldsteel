@@ -1,12 +1,12 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 SetAmbient COLOR_WHITE
 
-Local tex:Texture = LoadTexture("logo.png")
-Local cam:Camera = CreateCamera()
+Local tex = LoadTexture("logo.png")
+Local cam = CreateCamera()
 SetCameraClearColor cam, COLOR_BLACK
 SetEntityRotation cam, 30, 0, 0
 
-Local tree:Sprite = Null
+Local tree = Null
 For z = -8 To 8 Step 2
 	For x = -8 To 8 Step 2
 		tree = CreateSprite(tex, MATERIAL_ALPHA)

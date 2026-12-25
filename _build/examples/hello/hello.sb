@@ -3,7 +3,7 @@ Const TEXT$ = "Hello, world!"
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("fsex300_16.xml")
+Local font = LoadFont("fsex300_16.xml")
 Local textX# = 2.0
 Local textDir = 1
 Local textWidth = 0

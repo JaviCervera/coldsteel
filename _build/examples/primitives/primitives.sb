@@ -28,7 +28,7 @@ EndFunction
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 Local count = 0
 Local p:Primitive = Null
 

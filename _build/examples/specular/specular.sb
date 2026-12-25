@@ -1,18 +1,18 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
 SetAmbient COLOR_BLACK
-Local light:Light = CreateLight(LIGHT_DIRECTIONAL)
+Local light = CreateLight(LIGHT_DIRECTIONAL)
 SetEntityRotation light, 30, 40, 0
 
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetCameraClearColor cam, COLOR_BLACK
 SetEntityPosition cam, 0, 0, -2
 
-Local model:Model = CreateSphereModel(64)
+Local model = CreateSphereModel(64)
 SetMeshColor ModelMesh(model), COLOR_ORANGE
-Local mat:Material = EntityMaterial(model, 1)
+Local mat = EntityMaterial(model, 1)
 SetMaterialShininess mat, 0.5
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)

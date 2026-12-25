@@ -1,10 +1,10 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
-Local tex:Texture = LoadTexture("tex.png")
+Local font = LoadFont("greenscr_12.xml")
+Local tex = LoadTexture("tex.png")
 
 ' Load a shader shared by both cubes
-Local shader:Shader = LoadShader("shader.vert", "shader.frag", MATERIAL_SOLID)
+Local shader = LoadShader("shader.vert", "shader.frag", MATERIAL_SOLID)
 If shader = Null
 	CreateMessageBox "SteelBasic", "Failed to load shader. Make sure the OpenGL driver is active.", MESSAGEBOX_OK
 	Local dismissed = False
@@ -20,27 +20,27 @@ If shader = Null
 EndIf
 
 ' Setup camera and lighting
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetEntityPosition cam, 0, 2, -3
 SetEntityRotation cam, 25, 0, 0
 SetAmbient COLOR_BLACK
-Local dirLight:Light = CreateLight(LIGHT_DIRECTIONAL)
+Local dirLight = CreateLight(LIGHT_DIRECTIONAL)
 SetEntityRotation dirLight, 45, -45, 0
 
 ' Memblock holding the animated 4x4 UV matrix (16 floats)
-Local uMat:Memblock = CreateMemblock(64)
+Local uMat = CreateMemblock(64)
 
 ' Two cubes sharing the same shader, differing in diffuse color and mParam1
-Local cube1:Model = CreateCubeModel()
-Local mat1:Material = EntityMaterial(cube1, 1)
+Local cube1 = CreateCubeModel()
+Local mat1 = EntityMaterial(cube1, 1)
 SetMaterialTexture mat1, 1, tex
 SetMaterialShader mat1, shader
 SetMaterialDiffuse mat1, RGB(255, 60, 60)
 SetMaterialParam1 mat1, 2.0
 SetEntityPosition cube1, -1.5, 1, 0
 
-Local cube2:Model = CreateCubeModel()
-Local mat2:Material = EntityMaterial(cube2, 1)
+Local cube2 = CreateCubeModel()
+Local mat2 = EntityMaterial(cube2, 1)
 SetMaterialTexture mat2, 1, tex
 SetMaterialShader mat2, shader
 SetMaterialDiffuse mat2, RGB(60, 60, 255)

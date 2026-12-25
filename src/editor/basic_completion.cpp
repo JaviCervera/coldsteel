@@ -90,10 +90,6 @@ void appendBasicBuiltinNames(irr::core::array<irr::core::stringc> &names)
               "Mod New Next Not Null Object Or Pi Read Repeat Restore Return Sar Select "
               "Sgn Shl Shr Step Str Then To True Type Until Wend While Xor",
               names);
-  appendWords("Entity Texture Camera Mesh Surface Material Font Control Light Pixmap "
-              "Memblock Model Shader Sound Channel Sprite ParticleSystem Terrain CSGBuilder "
-              "Ptr",
-              names);
 }
 
 void appendScriptSymbolNames(const irr::core::array<ScriptSymbol> &symbols, bool globalsOnly,

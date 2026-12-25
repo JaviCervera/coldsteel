@@ -1,23 +1,23 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
 ' Create and setup camera
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetEntityPosition cam, 0, 2, -2
 SetEntityRotation cam, 45, 0, 0
 
 ' Setup lighting
-Local light:Light = CreateLight(LIGHT_DIRECTIONAL)
+Local light = CreateLight(LIGHT_DIRECTIONAL)
 SetEntityRotation light, 45, -45, 0
 
 ' Create cube
-Local cube:Model = CreateCubeModel()
+Local cube = CreateCubeModel()
 SetEntityPosition cube, 0, 0, 2
 SetEntityCollision cube, COLLISION_BOX, 1
 
 ' Create cone
-Local cone:Model = CreateConeModel(8)
+Local cone = CreateConeModel(8)
 RotateMesh ModelMesh(cone), 90, 0, 0
 SetEntityPosition cone, 0, 0, -1
 

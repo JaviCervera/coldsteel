@@ -4,8 +4,8 @@ Const ROT_SPEED# = 15.0
 Const MOVE_SPEED# = 16.0
 Const SOUND_RADIUS# = 25.0
 
-Function CreatePillar(mesh:Mesh, x#, z#)
-	Local pillar:Model = CreateModel(mesh)
+Function CreatePillar(mesh, x#, z#)
+	Local pillar = CreateModel(mesh)
 	SetModelCastShadows pillar, True
 	SetEntityCollision pillar, COLLISION_BOX, WORLD_GROUP
 	SetEntityPosition pillar, x#, 4, z#
@@ -14,28 +14,28 @@ EndFunction
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 SetCursorVisible False
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
 ' Create player entity
-Local player:Entity = CreateEntity()
+Local player = CreateEntity()
 SetEntityPosition player, 0, 2, 0
 
 ' Create and setup camera
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetCameraClearMode cam, False, True
 SetEntityParent cam, player
 
 ' Setup environment
 SetSkybox LoadTexture("irrlicht2_up.jpg"), LoadTexture("irrlicht2_dn.jpg"), LoadTexture("irrlicht2_lf.jpg"), LoadTexture("irrlicht2_rt.jpg"), LoadTexture("irrlicht2_ft.jpg"), LoadTexture("irrlicht2_bk.jpg")
 SetAmbient RGB(155, 155, 255)
-Local light:Light = CreateLight(LIGHT_POINT)
+Local light = CreateLight(LIGHT_POINT)
 SetEntityRotation light, 45, 215, 0
 
 ' Create floor
-Local mesh:Mesh = CreateCubeMesh()
+Local mesh = CreateCubeMesh()
 SetMeshColor mesh, RGB(55, 55, 55)
 ScaleMesh mesh, 50, 1, 50
-Local floor:Model = CreateModel(mesh)
+Local floor = CreateModel(mesh)
 SetEntityCollision floor, COLLISION_BOX, WORLD_GROUP
 SetEntityPosition floor, 0, -0.5, 0
 FreeMesh mesh
@@ -54,11 +54,11 @@ FreeMesh mesh
 ' Create floating sphere
 mesh = CreateSphereMesh(32)
 SetMaterialEmissive SurfaceMaterial(MeshSurface(mesh, 1)), RGB(155, 155, 255)
-Local sphere:Model = CreateModel(mesh)
+Local sphere = CreateModel(mesh)
 FreeMesh mesh
 
 ' Play sound
-Local sound:Sound = LoadSound("heli.ogg")
+Local sound = LoadSound("heli.ogg")
 Local channel = PlaySound3D(sound, EntityX(sphere), EntityY(sphere), EntityZ(sphere), SOUND_RADIUS#, True)
 
 Local mxSpeed# = 0.0

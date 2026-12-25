@@ -4,23 +4,23 @@ OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 SetAmbient COLOR_DARKGRAY
 SetFog COLOR_DARKGRAY, 0, 20
 
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetEntityPosition cam, 0, 0, -7
 SetCameraRange cam, 1, 5000
 SetCameraClearColor cam, COLOR_DARKGRAY
 
-Local light:Light = CreateLight(LIGHT_DIRECTIONAL)
+Local light = CreateLight(LIGHT_DIRECTIONAL)
 SetEntityRotation light, 45, -45, 0
 
-Local mesh:Mesh = CreateCubeMesh()
-Local mat:Material = SurfaceMaterial(MeshSurface(mesh, 1))
+Local mesh = CreateCubeMesh()
+Local mat = SurfaceMaterial(MeshSurface(mesh, 1))
 SetMaterialFlag mat, FLAG_VERTEXCOLORS, False
 SetMaterialDiffuse mat, COLOR_BROWN
 SetMaterialAmbient mat, COLOR_BROWN
 
-Dim cubes:Model(NUM_CUBES)
+Dim cubes(NUM_CUBES)
 Local x = -7
 Local z = NUM_CUBES / 16 * 2 - 2
 For i = 1 To NUM_CUBES Step 2
@@ -38,7 +38,7 @@ For i = 1 To NUM_CUBES Step 2
 Next
 
 Local spacePressed = False
-Local cube:Model = Null
+Local cube = Null
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
 	If KeyDown(KEY_SPACE)

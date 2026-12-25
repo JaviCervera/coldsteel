@@ -4,7 +4,7 @@ Const MOVE_SPEED# = 32.0
 Const GRAVITY# = -9.81 * 4.0
 Const WORLD_GROUP = 1
 
-Function DrawBanner(font:Font)
+Function DrawBanner(font)
 	Local text$ = ":: Parking Lot gile[s] sample scene - by Mikkel Fredborg ::"
 	DrawRect 0, ScreenHeight() - 22, ScreenWidth(), 22, COLOR_BLACK
 	DrawText font, text$, (ScreenWidth() - TextWidth(font, text$)) / 2, ScreenHeight() - 16, COLOR_WHITE
@@ -12,20 +12,20 @@ EndFunction
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_FULLSCREEN
 SetCursorVisible False
-Local font:Font = LoadFont("greenscr_12.xml")
+Local font = LoadFont("greenscr_12.xml")
 
 ' Create player entity
-Local player:Entity = CreateEntity()
+Local player = CreateEntity()
 SetEntityPosition player, 32, 16, 32
 
 ' Create and setup camera
-Local cam:Camera = CreateCamera()
+Local cam = CreateCamera()
 SetCameraClearMode cam, False, True
 SetEntityParent cam, player
 SetSkydome LoadTexture("skydome.jpg"), 0.5, True
 
 ' Load scene
-Local scene:Model = LoadModel("parking_lot.b3d")
+Local scene = LoadModel("parking_lot.b3d")
 SetEntityCollision scene, COLLISION_OCTREE, WORLD_GROUP
 
 Local mxSpeed# = 0.0

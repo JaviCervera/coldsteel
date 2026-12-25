@@ -366,7 +366,7 @@ def parse_type(type):
   else:
     base = type
   if is_pointer and base == 'void':
-    return 'Ptr'
+    return 'int'
   if base == 'bool_t':
     return 'bool'
   if base == 'bool':
@@ -379,46 +379,16 @@ def parse_type(type):
     return 'void'
   if base == 'char':
     return 'string'
-  if base == 'void':
-    return 'void'
-  if base == 'Memblock':
-    return 'Memblock'
-  if base == 'ICameraSceneNode':
-    return 'Camera'
-  if base == 'ITexture':
-    return 'Texture'
-  if base == 'ISceneNode':
-    return 'Entity'
-  if base == 'SMaterial':
-    return 'Material'
-  if base == 'IGUIElement' or base == 'IGUIFont':
-    return 'Control' if base == 'IGUIElement' else 'Font'
-  if base == 'Font':
-    return 'Font'
-  if base == 'ILightSceneNode':
-    return 'Light'
-  if base == 'IMesh':
-    return 'Mesh'
-  if base == 'IImage':
-    return 'Pixmap'
-  if base == 'IMeshBuffer':
-    return 'Surface'
-  if base == 'IMeshSceneNode':
-    return 'Model'
-  if base == 'Sound':
-    return 'Sound'
-  if base == 'IBillboardSceneNode':
-    return 'Sprite'
-  if base == 'IParticleSystemSceneNode':
-    return 'ParticleSystem'
-  if base == 'ITerrainSceneNode':
-    return 'Terrain'
-  if base == 'CSGBuilder':
-    return 'CSGBuilder'
-  if base == 'Shader':
-    return 'Shader'
+  # Built-in engine handles are exposed to SteelBasic as plain integers.
+  if base in ('Memblock', 'ICameraSceneNode', 'ITexture', 'ISceneNode',
+              'SMaterial', 'IGUIElement', 'IGUIFont', 'Font',
+              'ILightSceneNode', 'IMesh', 'IImage', 'IMeshBuffer',
+              'IMeshSceneNode', 'Sound', 'IBillboardSceneNode',
+              'IParticleSystemSceneNode', 'ITerrainSceneNode', 'CSGBuilder',
+              'Shader'):
+    return 'int'
   if is_pointer:
-    return base
+    return 'int'
   return type
 
 

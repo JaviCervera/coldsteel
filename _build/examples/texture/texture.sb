@@ -1,7 +1,7 @@
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
 
-Local font:Font = LoadFont("greenscr_12.xml")
-Local tex:Texture = LoadTexture("logo_small.png")
+Local font = LoadFont("greenscr_12.xml")
+Local tex = LoadTexture("logo_small.png")
 Local cx = 0
 Local cy = 0
 
