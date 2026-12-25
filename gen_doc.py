@@ -97,14 +97,20 @@ def tokenize_markup(text):
       if close_bracket != -1:
         close_paren = text.find(')', close_bracket + 2)
         if close_paren != -1:
-          tokens.append(text[i:close_paren + 1])
-          i = close_paren + 1
+          end = close_paren + 1
+          while end < length and not text[end].isspace():
+            end += 1
+          tokens.append(text[i:end])
+          i = end
           continue
     if text[i] == '`':
       close_tick = text.find('`', i + 1)
       if close_tick != -1:
-        tokens.append(text[i:close_tick + 1])
-        i = close_tick + 1
+        end = close_tick + 1
+        while end < length and not text[end].isspace():
+          end += 1
+        tokens.append(text[i:end])
+        i = end
         continue
     start = i
     while i < length and not text[i].isspace():
@@ -192,19 +198,17 @@ def function_page(module, func, module_files, function_file):
     lines.append('')
     for param in func.params:
       description = normalize_whitespace(param.description)
-      item = f'`{param.name}` ({param.type})'
+      item = f'`{parameter_signature(param)}`'
       if description:
         item += f': {description}'
       add_list_item(lines, item)
     lines.append('')
 
-  if func.type != 'void':
+  return_desc = normalize_whitespace(func.return_desc)
+  if func.type != 'void' and return_desc:
     lines.append('## Returns')
     lines.append('')
-    returns = func.type
-    if func.return_desc:
-      returns += f' - {normalize_whitespace(func.return_desc)}'
-    add_paragraph(lines, returns)
+    add_paragraph(lines, return_desc)
 
   return '\n'.join(lines).rstrip() + '\n'
 
