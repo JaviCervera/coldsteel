@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include "../compiler/steelbasic_compiler.h"
+#include "../internal/embedded_bytecode.h"
 #include "zip_writer.h"
 #include "dir.hh"
 #include "file.hh"
@@ -36,7 +37,6 @@ struct Builder
     irr::core::stringc runtime_path;
     irr::core::stringc data_path;
     irr::core::stringc bytecode_path;
-    irr::core::stringc bytecode_name;
     irr::core::stringc excluded_output;
   };
 
@@ -55,8 +55,8 @@ struct Builder
     return BuildExecutable(script_path, "", precompile, error);
   }
 
-  // Builds a standalone executable and its matching <program>.bcd bytecode
-  // file next to it. No data.bin is produced.
+  // Builds a standalone executable with embedded bytecode (or a __bytecode__
+  // resource in the macOS app bundle). No data.bin or sidecar .bcd is produced.
   bool BuildExecutable(const char *script_path_raw, const char *output_path_raw,
                        bool precompile, irr::core::stringc &error) const
   {
@@ -70,12 +70,37 @@ struct Builder
       return false;
     if (!CompileScript(info.script_path, &bytecode, &bytecode_size, error))
       return false;
+#if defined(__APPLE__) && defined(__MACH__)
     ok = WriteBytecodeFile(info.bytecode_path, bytecode, bytecode_size, error);
     sb_compile_free(bytecode);
     if (!ok)
       return false;
     if (!CopyRuntimeFile(info.runtime_path, error))
+    {
+      remove(info.bytecode_path.c_str());
       return false;
+    }
+#else
+    if (!CopyRuntimeFile(info.runtime_path, error))
+    {
+      sb_compile_free(bytecode);
+      return false;
+    }
+    if (m_print)
+    {
+      char msg[MSG_LEN];
+      sprintf(msg, "Embedding bytecode in '%s' ...", info.runtime_path.c_str());
+      m_print(msg);
+    }
+    ok = embedded_bytecode::AppendToExecutable(
+        info.runtime_path.c_str(), bytecode, bytecode_size, error);
+    sb_compile_free(bytecode);
+    if (!ok)
+    {
+      remove(info.runtime_path.c_str());
+      return false;
+    }
+#endif
     remove(info.data_path.c_str());
     (void)precompile;
     return true;
@@ -108,11 +133,9 @@ struct Builder
       return false;
 
     const irr::core::stringc zip_path = out_dir + "/" + base + ".data";
-    const irr::core::stringc bytecode_name = base + ".bcd";
-    const irr::core::stringc bytecode_path = script_dir + "/" + bytecode_name;
     size_t pkg_size = 0;
-    if (!WriteZip(script_dir, zip_path, bytecode, bytecode_size, bytecode_name,
-                  "", zip_path, bytecode_path, pkg_size, error))
+    if (!WriteZip(script_dir, zip_path, bytecode, bytecode_size,
+                  "", zip_path, pkg_size, error))
     {
       sb_compile_free(bytecode);
       return false;
@@ -144,14 +167,14 @@ struct Builder
     if (!CompileScript(info.script_path, &bytecode, &bytecode_size, error))
       return false;
     ok = WriteZip(info.script_dir, info.data_path, bytecode, bytecode_size,
-                  info.bytecode_name, info.excluded_output, info.data_path,
-                  info.bytecode_path, package_size, error);
+                  info.excluded_output, info.data_path, package_size, error);
     sb_compile_free(bytecode);
     if (!ok)
       return false;
     if (!CopyRuntimeFile(info.runtime_path, error))
       return false;
-    remove(info.bytecode_path.c_str());
+    if (info.bytecode_path.size() > 0)
+      remove(info.bytecode_path.c_str());
     (void)precompile;
     return true;
   }
@@ -235,7 +258,7 @@ private:
       info.program_name = app_name;
       info.runtime_path = runtime_dir + "/" + app_name;
       info.data_path = runtime_dir + "/data.bin";
-      info.bytecode_path = runtime_dir + "/" + app_name + ".bcd";
+      info.bytecode_path = resources_dir + "/__bytecode__";
       info.excluded_output = info.output_path;
     }
 #else
@@ -256,11 +279,9 @@ private:
       }
       info.runtime_path = info.output_path;
       info.data_path = output_dir + "/data.bin";
-      info.bytecode_path = output_dir + "/" + info.program_name + ".bcd";
       info.excluded_output = info.output_path;
     }
 #endif
-    info.bytecode_name = info.program_name + ".bcd";
     if (SamePath(info.runtime_path, info.data_path))
     {
       error = "Package file name conflicts with data.bin.";
@@ -461,10 +482,8 @@ private:
 
   bool WriteZip(const irr::core::stringc &script_dir, const irr::core::stringc &zip_path,
                 const unsigned char *bytecode, size_t bytecode_size,
-                const irr::core::stringc &bytecode_name,
                 const irr::core::stringc &excluded_output,
                 const irr::core::stringc &excluded_data,
-                const irr::core::stringc &excluded_bytecode,
                 size_t &out_size, irr::core::stringc &error) const
   {
     out_size = 0;
@@ -480,7 +499,8 @@ private:
       error = irr::core::stringc("Could not create package archive: ") + zip_path;
       return false;
     }
-    if (!zip.AddMemory(bytecode_name.c_str(), bytecode, bytecode_size))
+    if (!zip.AddMemory(embedded_bytecode::ARCHIVE_BYTECODE_NAME, bytecode,
+                       bytecode_size))
     {
       zip.Close();
       remove(zip_path.c_str());
@@ -488,14 +508,14 @@ private:
       return false;
     }
     if (!AddZipFiles(zip, script_dir, script_dir, excluded_output, excluded_data,
-                     excluded_bytecode, true, error))
+                     true, error))
     {
       zip.Close();
       remove(zip_path.c_str());
       return false;
     }
     if (!AddZipFiles(zip, BinDir() + "/media", BinDir(), excluded_output,
-                     excluded_data, excluded_bytecode, false, error))
+                     excluded_data, false, error))
     {
       zip.Close();
       remove(zip_path.c_str());
@@ -529,15 +549,12 @@ private:
   bool AddZipFiles(zipwriter::Writer &zip, const irr::core::stringc &path,
                    const irr::core::stringc &root_dir,
                    const irr::core::stringc &excluded_output,
-                   const irr::core::stringc &excluded_data,
-                   const irr::core::stringc &excluded_bytecode, bool at_root,
+                   const irr::core::stringc &excluded_data, bool at_root,
                    irr::core::stringc &error) const
   {
     const irr::core::array<irr::core::stringc> contents = dir::contents(path);
     const irr::core::stringc normalized_excluded_output = NormalizeForCompare(excluded_output);
     const irr::core::stringc normalized_excluded_data = NormalizeForCompare(excluded_data);
-    const irr::core::stringc normalized_excluded_bytecode =
-        NormalizeForCompare(excluded_bytecode);
     for (irr::u32 i = 0; i < contents.size(); ++i)
     {
       if (contents[i].subString(0, 1) == ".")
@@ -550,20 +567,18 @@ private:
       if (normalized_excluded_data.size() > 0 &&
           normalized_filepath == normalized_excluded_data)
         continue;
-      if (normalized_excluded_bytecode.size() > 0 &&
-          normalized_filepath == normalized_excluded_bytecode)
-        continue;
       if (filetype(filepath.c_str()) == fdir)
       {
         if (EndsWithIgnoreCase(contents[i], ".app") ||
             EndsWithIgnoreCase(contents[i], ".build"))
           continue;
         if (!AddZipFiles(zip, filepath, root_dir, excluded_output, excluded_data,
-                         excluded_bytecode, false, error))
+                         false, error))
           return false;
         continue;
       }
       if (at_root && (EqualsIgnoreCase(contents[i], "data.bin") ||
+                      EqualsIgnoreCase(contents[i], "__bytecode__") ||
                       EndsWithIgnoreCase(contents[i], ".exe")))
         continue;
       if (EndsWithIgnoreCase(filepath, ".sb") ||

@@ -51,17 +51,14 @@ Source files are compiled in-process to Lua source and then to precompiled Lua b
 # Compile and run a script (working directory becomes the script directory)
 steelbasic run path/to/game.sb
 
-# Build a standalone path/to/game.exe (or .app) plus path/to/game.bcd (no data.bin)
+# Build a standalone path/to/game.exe (or .app) with embedded bytecode (no data.bin)
 steelbasic build path/to/game.sb
-
-# Package a web bundle into path/to/game.build/
-steelbasic build-web path/to/game.sb
 
 # Open the editor on one or more files
 steelbasic edit path/to/game.sb
 ```
 
-A standalone executable loads the matching `<program>.bcd` file next to it (`game.exe` loads `game.bcd`). Starting the executable without arguments loads `data.bin` from the working directory, or from the executable directory as a fallback. Starting `steelbasic` without arguments opens the editor unless a `data.bin` or matching `.bcd` file is available.
+A standalone executable embeds its bytecode: Windows and Linux append it to the executable, while macOS stores `__bytecode__` in the app bundle's `Contents/Resources/`. Packaged applications and web builds load `__bytecode__` from `data.bin`, which is searched for in the working directory and then next to the executable. Starting `steelbasic` without arguments opens the editor unless embedded bytecode or a `data.bin` is available.
 
 ## Building
 

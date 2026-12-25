@@ -21,6 +21,7 @@
 #ifdef _WIN32
 #include <Windows.h>
 #endif
+#include "internal/embedded_bytecode.h"
 #include "internal/scripting.h"
 #include "internal/utils.h"
 #include "core.h"
@@ -39,53 +40,6 @@ static void Error(const char *msg)
   MessageBoxA(NULL, msg, "Error", MB_OK | MB_ICONERROR);
 #endif
   exit(-1);
-}
-
-static bool EndsWithIgnoreCase(const stringc &text, const char *suffix)
-{
-  const int suffixLength = (int)strlen(suffix);
-  if ((int)text.size() < suffixLength)
-    return false;
-  for (int i = 0; i < suffixLength; ++i)
-  {
-    char a = text[text.size() - suffixLength + i];
-    char b = suffix[i];
-    if (a >= 'A' && a <= 'Z')
-      a = (char)(a - 'A' + 'a');
-    if (b >= 'A' && b <= 'Z')
-      b = (char)(b - 'A' + 'a');
-    if (a != b)
-      return false;
-  }
-  return true;
-}
-
-static stringc ProgramNameFromExecutable(const char *argv0)
-{
-#ifdef __EMSCRIPTEN__
-  stringc path = argv0 ? argv0 : "";
-#else
-  stringc path = BinPath();
-  if (path.size() == 0)
-    path = argv0 ? argv0 : "";
-#endif
-  int slash = (int)path.findLast('/');
-  int backslash = (int)path.findLast('\\');
-  int pos = backslash > slash ? backslash : slash;
-  stringc name = pos >= 0 ? path.subString((irr::u32)(pos + 1),
-                                           path.size() - (irr::u32)pos - 1)
-                          : path;
-  if (EndsWithIgnoreCase(name, ".exe"))
-    name = name.subString(0, name.size() - 4);
-  return name;
-}
-
-static stringc BytecodeFileNameForExecutable(const char *argv0)
-{
-  stringc base = ProgramNameFromExecutable(argv0);
-  if (base.size() == 0)
-    return stringc();
-  return base + ".bcd";
 }
 
 #ifndef STEELBASIC_RUNTIME_ONLY
@@ -107,22 +61,23 @@ struct Options
   Mode mode;
   stringc dir;
   stringc scriptPath;
-  stringc bytecodeName;
   irr::core::array<stringc> editPaths;
   bool precompile;
   bool no_args;
   bool hasProgram;
 
   Options()
-      : mode(MODE_RUN), dir(), scriptPath(), bytecodeName(), editPaths(),
-        precompile(true), no_args(false), hasProgram(false) {}
+      : mode(MODE_RUN), dir(), scriptPath(), editPaths(), precompile(true),
+        no_args(false), hasProgram(false) {}
 
   static Options Parse(int argc, char *argv[]);
 };
 
 static void Usage()
 {
-  Error("Usage: steelbasic [run <script.sb> | edit [path ...] | build <script.sb> | build-web <script.sb> | path ...]");
+  // build-web is temporarily disabled.
+  // Error("Usage: steelbasic [run <script.sb> | edit [path ...] | build <script.sb> | build-web <script.sb> | path ...]");
+  Error("Usage: steelbasic [run <script.sb> | edit [path ...] | build <script.sb> | path ...]");
 }
 
 static stringc TrimTrailingSlash(const stringc &dir)
@@ -222,14 +177,13 @@ Options Options::Parse(int argc, char *argv[])
   if (argc <= 1)
   {
     opts.no_args = true;
-    opts.bytecodeName = BytecodeFileNameForExecutable(argc > 0 ? argv[0] : "");
     const stringc bindir = BinDir();
-    if (FileExists("data.bin"))
+    if (embedded_bytecode::HasPackagedBytecode())
     {
       opts.hasProgram = true;
+      opts.dir = bindir;
     }
-    else if (opts.bytecodeName.size() != 0 &&
-             FileExists(opts.bytecodeName.c_str()))
+    else if (FileExists("data.bin"))
     {
       opts.hasProgram = true;
     }
@@ -238,15 +192,9 @@ Options Options::Parse(int argc, char *argv[])
       opts.hasProgram = true;
       opts.dir = bindir;
     }
-    else if (opts.bytecodeName.size() != 0 &&
-             FileExists((bindir + "/" + opts.bytecodeName).c_str()))
-    {
-      opts.hasProgram = true;
-      opts.dir = bindir;
-    }
 #ifdef __APPLE__
     if (opts.dir == "")
-      opts.dir = BinDir().c_str();
+      opts.dir = bindir;
 #endif
     return opts;
   }
@@ -264,12 +212,15 @@ Options Options::Parse(int argc, char *argv[])
     return opts;
   }
 
-  if (strcmp(command, "build") == 0 ||
-      strcmp(command, "build-web") == 0)
+  // build-web is temporarily disabled.
+  // if (strcmp(command, "build") == 0 ||
+  //     strcmp(command, "build-web") == 0)
+  if (strcmp(command, "build") == 0)
   {
     if (argc != 3)
       Usage();
-    opts.mode = (strcmp(command, "build") == 0) ? MODE_BUILD : MODE_BUILD_WEB;
+    // opts.mode = (strcmp(command, "build") == 0) ? MODE_BUILD : MODE_BUILD_WEB;
+    opts.mode = MODE_BUILD;
     opts.scriptPath = ResolveScriptPath(argv[2]);
     if (opts.scriptPath == "")
       Error("Script path is not a file.");
@@ -451,7 +402,7 @@ static void Run(const Options &opts)
   {
     if (opts.hasProgram)
     {
-      if (!scripting.LoadBytecode(opts.bytecodeName.c_str()))
+      if (!scripting.LoadBytecode())
         Error(scripting.Error());
       RefreshScreen();
       CloseScreen();
@@ -504,6 +455,8 @@ static void BuildPackage(const stringc &scriptPath, bool precompile)
     Error(error.c_str());
 }
 
+// build-web is temporarily disabled.
+/*
 static void BuildWeb(const stringc &scriptPath, bool precompile)
 {
   Builder builder(PrintInfo, BinDir().c_str(), false);
@@ -513,6 +466,7 @@ static void BuildWeb(const stringc &scriptPath, bool precompile)
   if (!builder.BuildWeb(scriptPath.c_str(), precompile, error))
     Error(error.c_str());
 }
+*/
 
 int main(
 #ifdef __EMSCRIPTEN__
@@ -548,9 +502,12 @@ int main(
   case MODE_PACKAGE:
     BuildPackage(opts.scriptPath, opts.precompile);
     break;
+  // build-web is temporarily disabled.
+  /*
   case MODE_BUILD_WEB:
     BuildWeb(opts.scriptPath, opts.precompile);
     break;
+  */
   }
   _Finish();
   return 0;
@@ -569,23 +526,24 @@ static bool RuntimeFileExists(const char *path)
 
 int main(int argc, char *argv[])
 {
-  stringc bytecodeName = BytecodeFileNameForExecutable(argc > 0 ? argv[0] : "");
+  (void)argc;
+  (void)argv;
   stringc dir = "";
-  if (!RuntimeFileExists("data.bin") &&
-      (bytecodeName.size() == 0 || !RuntimeFileExists(bytecodeName.c_str())))
+  const stringc bindir = BinDir();
+  if (embedded_bytecode::HasPackagedBytecode())
   {
-    const stringc bindir = BinDir();
-    if (RuntimeFileExists((bindir + "/data.bin").c_str()) ||
-        (bytecodeName.size() != 0 &&
-         RuntimeFileExists((bindir + "/" + bytecodeName).c_str())))
-    {
-      dir = bindir;
-      SetOsCwd(dir.c_str());
-    }
+    dir = bindir;
+    SetOsCwd(dir.c_str());
+  }
+  else if (!RuntimeFileExists("data.bin") &&
+           RuntimeFileExists((bindir + "/data.bin").c_str()))
+  {
+    dir = bindir;
+    SetOsCwd(dir.c_str());
   }
   _Init(dir.c_str());
   Scripting &scripting = Scripting::Get();
-  if (!scripting.LoadBytecode(bytecodeName.c_str()))
+  if (!scripting.LoadBytecode())
     Error(scripting.Error());
   RefreshScreen();
   CloseScreen();

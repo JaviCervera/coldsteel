@@ -13,6 +13,7 @@ extern "C" {
 #endif
 #include "../engine.h"
 #include "../lua_runtime.h"
+#include "embedded_bytecode.h"
 #include "scripting.h"
 
 #undef DrawText
@@ -127,44 +128,45 @@ public:
   }
 #endif
 
-  bool LoadBytecode(const char *filename)
+  bool LoadBytecode()
   {
-    Memblock *memblock;
-    int size;
-    bool result;
-    stringc bytecode_name = filename ? filename : "";
+    unsigned char *embedded = NULL;
+    size_t embeddedSize = 0;
+    stringc embeddedError;
 
     Reset();
     if (m_state == NULL)
       return false;
-    memblock = NULL;
-    if (bytecode_name.size() > 0) {
-      memblock = LoadMemblock(bytecode_name.c_str());
-      if (!memblock)
-        memblock = LoadMemblock((stringc("/") + bytecode_name).c_str());
-    }
-    if (!memblock) {
-      bytecode_name = FindArchiveBytecode();
-      if (bytecode_name.size() > 0) {
-        memblock = LoadMemblock(bytecode_name.c_str());
-        if (!memblock)
-          memblock = LoadMemblock((stringc("/") + bytecode_name).c_str());
-      }
-    }
-    if (!memblock) {
-      if (bytecode_name.size() > 0)
-        m_error = stringc("Cannot find packaged bytecode: ") + bytecode_name;
-      else
-        m_error = "Cannot find packaged bytecode.";
+    const embedded_bytecode::ReadResult embeddedResult =
+        embedded_bytecode::ReadPackagedBytecode(embedded, embeddedSize,
+                                                embeddedError);
+    if (embeddedResult == embedded_bytecode::READ_ERROR) {
+      m_error = embeddedError.size() > 0
+                    ? embeddedError
+                    : stringc("Could not read packaged bytecode.");
       return false;
     }
-    size = MemblockSize(memblock);
+    if (embeddedResult == embedded_bytecode::READ_OK) {
+      const bool result = RunBytecode(embedded, embeddedSize);
+      embedded_bytecode::FreeBytecode(embedded);
+      return result;
+    }
+
+    const char *bytecodeName = embedded_bytecode::ARCHIVE_BYTECODE_NAME;
+    Memblock *memblock = LoadMemblock(bytecodeName);
+    if (!memblock)
+      memblock = LoadMemblock((stringc("/") + bytecodeName).c_str());
+    if (!memblock) {
+      m_error = stringc("Cannot find packaged bytecode: ") + bytecodeName;
+      return false;
+    }
+    const int size = MemblockSize(memblock);
     if (size <= 0) {
       FreeMemblock(memblock);
-      m_error = stringc("Packaged bytecode is empty: ") + bytecode_name;
+      m_error = stringc("Packaged bytecode is empty: ") + bytecodeName;
       return false;
     }
-    result = RunBytecode((const unsigned char *)memblock, (size_t)size);
+    const bool result = RunBytecode((const unsigned char *)memblock, (size_t)size);
     FreeMemblock(memblock);
     return result;
   }
@@ -198,61 +200,6 @@ private:
   int m_errorLine;
   int m_errorColumn;
   SteelBasicSDK m_sdk;
-
-  static bool EndsWithIgnoreCase(const stringc &text, const char *suffix)
-  {
-    const irr::u32 suffix_length = (irr::u32)strlen(suffix);
-    if (text.size() < suffix_length)
-      return false;
-    for (irr::u32 i = 0; i < suffix_length; ++i)
-    {
-      char a = text[text.size() - suffix_length + i];
-      char b = suffix[i];
-      if (a >= 'A' && a <= 'Z')
-        a = (char)(a - 'A' + 'a');
-      if (b >= 'A' && b <= 'Z')
-        b = (char)(b - 'A' + 'a');
-      if (a != b)
-        return false;
-    }
-    return true;
-  }
-
-  static stringc FindArchiveBytecode()
-  {
-    if (!_Device())
-      return "";
-    IFileSystem *file_system = _Device()->getFileSystem();
-    if (!file_system)
-      return "";
-    for (int pass = 0; pass < 2; ++pass)
-    {
-      for (irr::u32 i = 0; i < file_system->getFileArchiveCount(); ++i)
-      {
-        IFileArchive *archive = file_system->getFileArchive(i);
-        if (!archive)
-          continue;
-        const IFileList *list = archive->getFileList();
-        if (!list)
-          continue;
-        for (irr::u32 j = 0; j < list->getFileCount(); ++j)
-        {
-          if (list->isDirectory(j))
-            continue;
-          const stringc name(list->getFullFileName(j).c_str());
-          if (!EndsWithIgnoreCase(name, ".bcd"))
-            continue;
-          const bool nested = name.find("/") >= 0 || name.find("\\") >= 0;
-          if (pass == 0 && nested)
-            continue;
-          if (pass == 1 && !nested)
-            continue;
-          return name;
-        }
-      }
-    }
-    return "";
-  }
 
 #ifndef STEELBASIC_RUNTIME_ONLY
   static stringc FormatCompileError(const sb_compile_error &error,

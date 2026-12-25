@@ -3,7 +3,7 @@
  *
  * The front end (lexer, parser and semantic pass) produces a fully typed AST.
  * The Lua emitter lowers it to readable Lua 5.1 source, then the embedded Lua
- * compiler produces a precompiled chunk for <program>.bcd / in-memory execution.
+ * compiler produces a precompiled chunk for embedding / data.bin / in-memory execution.
  */
 
 #include "steelbasic_compiler.h"
