@@ -20,7 +20,7 @@ FreeCsg csg
 ' Disable lighting on all surfaces so the scene is visible purely through the texturing.
 Local mats = EntityNumMaterials(room)
 For i = 1 To mats
-    SetMaterialFlag EntityMaterial(room, i), FLAG_LIGHTING, False
+	SetMaterialFlag EntityMaterial(room, i), FLAG_LIGHTING, False
 Next
 
 ' Camera outside the room, looking in through the culled front wall.
@@ -29,9 +29,9 @@ SetCameraClearColor cam, COLOR_BLACK
 SetEntityPosition cam, 0, 1.5, -10
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity room, 0, 30.0 * DeltaTime(), 0
-    DrawWorld
-    DrawText Null, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    DrawText Null, "Surfaces: " + Str(mats), 2, 22, COLOR_WHITE
-    RefreshScreen
+	TurnEntity room, 0, 30.0 * DeltaTime(), 0
+	DrawWorld
+	DrawText Null, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	DrawText Null, "Surfaces: " + Str(mats), 2, 22, COLOR_WHITE
+	RefreshScreen
 Wend

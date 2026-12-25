@@ -22,20 +22,12 @@ RotateMesh ModelMesh(cone), 90, 0, 0
 SetEntityPosition cone, 0, 0, -1
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    If KeyDown(KEY_LEFT) Then
-        TurnEntity cone, 0, -32.0 * DeltaTime(), 0
-    EndIf
-    If KeyDown(KEY_RIGHT) Then
-        TurnEntity cone, 0, 32.0 * DeltaTime(), 0
-    EndIf
-    If KeyDown(KEY_UP) Then
-        SlideEntity(cone, 0, 0, DeltaTime(), 1, 1, 1, 1)
-    EndIf
-    If KeyDown(KEY_DOWN) Then
-        SlideEntity(cone, 0, 0, -DeltaTime(), 1, 1, 1, 1)
-    EndIf
+	If KeyDown(KEY_LEFT) Then TurnEntity cone, 0, -32.0 * DeltaTime(), 0
+	If KeyDown(KEY_RIGHT) Then TurnEntity cone, 0, 32.0 * DeltaTime(), 0
+	If KeyDown(KEY_UP) Then SlideEntity(cone, 0, 0, DeltaTime(), 1, 1, 1, 1)
+	If KeyDown(KEY_DOWN) Then SlideEntity(cone, 0, 0, -DeltaTime(), 1, 1, 1, 1)
 
-    DrawWorld
-    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    RefreshScreen
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	RefreshScreen
 Wend

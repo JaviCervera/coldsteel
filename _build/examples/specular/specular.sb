@@ -16,16 +16,12 @@ Local mat:Material = EntityMaterial(model, 1)
 SetMaterialShininess mat, 0.5
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    If KeyDown(KEY_LEFT) Then
-        SetMaterialShininess mat, MaterialShininess(mat) - 0.2 * DeltaTime()
-    EndIf
-    If KeyDown(KEY_RIGHT) Then
-        SetMaterialShininess mat, MaterialShininess(mat) + 0.2 * DeltaTime()
-    EndIf
-    SetMaterialSpecular mat, MultiplyColor(COLOR_WHITE, MaterialShininess(mat) * 2)
+	If KeyDown(KEY_LEFT) Then SetMaterialShininess mat, MaterialShininess(mat) - 0.2 * DeltaTime()
+	If KeyDown(KEY_RIGHT) Then SetMaterialShininess mat, MaterialShininess(mat) + 0.2 * DeltaTime()
+	SetMaterialSpecular mat, MultiplyColor(COLOR_WHITE, MaterialShininess(mat) * 2)
 
-    DrawWorld
-    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    DrawText font, "Shininess: " + StrF(MaterialShininess(mat)) + " (LEFT and RIGHT to change)", 2, 16, COLOR_WHITE
-    RefreshScreen
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	DrawText font, "Shininess: " + StrF(MaterialShininess(mat)) + " (LEFT and RIGHT to change)", 2, 16, COLOR_WHITE
+	RefreshScreen
 Wend

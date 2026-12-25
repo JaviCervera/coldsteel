@@ -20,9 +20,9 @@ Local light:Light = CreateLight(LIGHT_POINT)
 SetEntityPosition light, 2, 2, -2
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity cube, 0, 64.0 * DeltaTime(), 0
+	TurnEntity cube, 0, 64.0 * DeltaTime(), 0
 
-    DrawWorld
-    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    RefreshScreen
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	RefreshScreen
 Wend

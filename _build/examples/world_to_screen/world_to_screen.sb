@@ -1,0 +1,53 @@
+Function CameraMode$(cam:Camera)
+	If CameraOrtho(cam) Then Return "ORTHOGRAPHIC"
+	Return "PERSPECTIVE"
+EndFunction
+
+Function DrawBanner(font:Font, cam:Camera)
+	Local text$ = ":: Press SPACE to change camera mode - Current mode: " + CameraMode$(cam) + " ::"
+	DrawRect 0, ScreenHeight() - 18, ScreenWidth(), 18, COLOR_BLACK
+	DrawText font, text$, (ScreenWidth() - TextWidth(font, text$)) / 2, ScreenHeight() - 16, COLOR_WHITE
+EndFunction
+
+OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
+
+Local font:Font = LoadFont("greenscr_12.xml")
+
+Local cam:Camera = CreateCamera()
+SetEntityPosition cam, 0, 0, -5
+
+Local light:Light = CreateLight(LIGHT_DIRECTIONAL)
+SetEntityRotation light, 45, -45, 0
+
+Local model:Model = CreateCubeModel()
+SetEntityName model, "This is a cube"
+Local name$ = ""
+
+Local spacePressed = False
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+	' Update
+	TurnEntity model, 45.0 * DeltaTime(), 90.0 * DeltaTime(), 0
+	If KeyDown(KEY_LEFT) Then TranslateEntity model, -DeltaTime(), 0, 0
+	If KeyDown(KEY_RIGHT) Then TranslateEntity model, DeltaTime(), 0, 0
+	If KeyDown(KEY_UP) Then TranslateEntity model, 0, DeltaTime(), 0
+	If KeyDown(KEY_DOWN) Then TranslateEntity model, 0, -DeltaTime(), 0
+	If KeyDown(KEY_SPACE)
+		If Not spacePressed Then SetCameraOrtho cam, Not CameraOrtho(cam)
+		spacePressed = True
+	Else
+		spacePressed = False
+	EndIf
+	WorldToScreen cam, EntityX(model), EntityY(model), EntityZ(model)
+
+	' Draw
+	SetCameraViewport cam, ScreenWidth() / 2 - 200, ScreenHeight() / 2 - 200, 400, 400
+	ClearScreen COLOR_DARKGRAY
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	DrawText font, Str(Int(PointX())) + ", " + Str(Int(PointY())), 2, 16, COLOR_WHITE
+	DrawRect Int(PointX()) - 2, Int(PointY()) - 2, 4, 4, COLOR_RED
+	name$ = EntityName(model)
+	DrawText font, name$, Int(PointX()) - TextWidth(font, name$) / 2, Int(PointY()), COLOR_RED
+	DrawBanner font, cam
+	RefreshScreen
+Wend

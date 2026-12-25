@@ -4,9 +4,9 @@ Local font:Font = LoadFont("greenscr_12.xml")
 
 Local pixmap:Pixmap = CreatePixmap(128, 128)
 For y = 0 To PixmapHeight(pixmap) - 1
-    For x = 0 To PixmapWidth(pixmap) - 1
-        WritePixel pixmap, x, y, RGB(Rand(0, 255), Rand(0, 255), Rand(0, 255))
-    Next
+	For x = 0 To PixmapWidth(pixmap) - 1
+		WritePixel pixmap, x, y, RGB(Rand(0, 255), Rand(0, 255), Rand(0, 255))
+	Next
 Next
 
 Local tex:Texture = CreateTextureFromPixmap(pixmap)
@@ -23,9 +23,9 @@ Local cube:Model = CreateCubeModel()
 SetMaterialTexture EntityMaterial(cube, 1), 1, tex
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity cube, 30.0 * DeltaTime(), 60.0 * DeltaTime(), 0
+	TurnEntity cube, 30.0 * DeltaTime(), 60.0 * DeltaTime(), 0
 
-    DrawWorld
-    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    RefreshScreen
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	RefreshScreen
 Wend

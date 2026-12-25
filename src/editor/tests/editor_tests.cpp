@@ -225,6 +225,12 @@ static void testEditorTypingAndUndo()
   ed.typeText("Y");
   CHECK(!ed.canRedo());
   CHECK_TEXT(ed.document().getText().c_str(), "abYc");
+
+  TextEditor tabEd;
+  tabEd.insertText("\t", 1);
+  CHECK_TEXT(tabEd.document().getText().c_str(), "\t");
+  CHECK_POS(tabEd.cursor(), 0, 1);
+  CHECK(tabEd.document().visualColumn(0, 1, tabEd.tabSize()) == tabEd.tabSize());
 }
 
 static void testDirtyState()

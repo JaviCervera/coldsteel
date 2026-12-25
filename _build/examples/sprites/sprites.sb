@@ -8,18 +8,18 @@ SetEntityRotation cam, 30, 0, 0
 
 Local tree:Sprite = Null
 For z = -8 To 8 Step 2
-    For x = -8 To 8 Step 2
-        tree = CreateSprite(tex, MATERIAL_ALPHA)
-        SetEntityPosition tree, x, 0, z
-        SetSpriteSize tree, 2, 2
-    Next
+	For x = -8 To 8 Step 2
+		tree = CreateSprite(tex, MATERIAL_ALPHA)
+		SetEntityPosition tree, x, 0, z
+		SetSpriteSize tree, 2, 2
+	Next
 Next
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity cam, 0, 15.0 * DeltaTime(), 0
-    SetEntityPosition cam, 0, 0, 0
-    MoveEntity cam, 0, 0, -8
+	TurnEntity cam, 0, 15.0 * DeltaTime(), 0
+	SetEntityPosition cam, 0, 0, 0
+	MoveEntity cam, 0, 0, -8
 
-    DrawWorld
-    RefreshScreen
+	DrawWorld
+	RefreshScreen
 Wend

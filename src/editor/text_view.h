@@ -103,7 +103,6 @@ private:
   void applyKey(int key, bool shift, bool control);
   void handleHelpMouse(int now);
   void copySelection();
-  void insertSpaces();
   bool hitTest(int relX, int relY, TextPosition &out) const;
   void expandLine(int lineIndex, irr::core::stringc &out) const;
   void drawSegment(const irr::core::stringc &expanded, int segmentStart, int segmentEnd,

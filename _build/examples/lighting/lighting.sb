@@ -33,31 +33,28 @@ Local z = -32
 Local sphere:Model = Null
 Local mat:Material = Null
 For i = 1 To 81
-    sphere = CreateModel(mesh)
-    SetEntityPosition sphere, x, 0, z
-    mat = EntityMaterial(sphere, 1)
-    SetMaterialShininess mat, 0.15
-    SetMaterialSpecular mat, COLOR_WHITE
-    spheres(i) = sphere
-    x = x + 8
-    If x > 32 Then
-        x = -32
-        z = z + 8
-    EndIf
+	sphere = CreateModel(mesh)
+	SetEntityPosition sphere, x, 0, z
+	mat = EntityMaterial(sphere, 1)
+	SetMaterialShininess mat, 0.15
+	SetMaterialSpecular mat, COLOR_WHITE
+	spheres(i) = sphere
+	x = x + 8
+	If x > 32 Then x = -32; z = z + 8
 Next
 FreeMesh mesh
 
 Local current:Light = Null
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    ' Update lights
-    For i = 1 To 3
-        current = lights(i)
-        TurnEntity current, 0, -32.0 * DeltaTime(), 0
-        SetEntityPosition current, 0, 0, 0
-        MoveEntity current, 0, 0, -48
-    Next
+	' Update lights
+	For i = 1 To 3
+		current = lights(i)
+		TurnEntity current, 0, -32.0 * DeltaTime(), 0
+		SetEntityPosition current, 0, 0, 0
+		MoveEntity current, 0, 0, -48
+	Next
 
-    DrawWorld
-    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    RefreshScreen
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	RefreshScreen
 Wend

@@ -2,16 +2,16 @@ Const VERTEX_SIZE = 36
 Const INDEX_SIZE = 2
 
 Function WriteVertex(memblock:Memblock, vertexIndex, x#, y#, z#, nx#, ny#, nz#, color, u#, v#)
-    Local offset = vertexIndex * VERTEX_SIZE
-    PokeFloat memblock, offset + 0, x#
-    PokeFloat memblock, offset + 4, y#
-    PokeFloat memblock, offset + 8, z#
-    PokeFloat memblock, offset + 12, nx#
-    PokeFloat memblock, offset + 16, ny#
-    PokeFloat memblock, offset + 20, nz#
-    PokeInt memblock, offset + 24, color
-    PokeFloat memblock, offset + 28, u#
-    PokeFloat memblock, offset + 32, v#
+	Local offset = vertexIndex * VERTEX_SIZE
+	PokeFloat memblock, offset + 0, x#
+	PokeFloat memblock, offset + 4, y#
+	PokeFloat memblock, offset + 8, z#
+	PokeFloat memblock, offset + 12, nx#
+	PokeFloat memblock, offset + 16, ny#
+	PokeFloat memblock, offset + 20, nz#
+	PokeInt memblock, offset + 24, color
+	PokeFloat memblock, offset + 28, u#
+	PokeFloat memblock, offset + 32, v#
 EndFunction
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
@@ -40,9 +40,9 @@ FreeMesh mesh
 SetMaterialFlag EntityMaterial(triangle, 1), FLAG_BACKFACECULLING, False
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity triangle, 0, 64.0 * DeltaTime(), 0
+	TurnEntity triangle, 0, 64.0 * DeltaTime(), 0
 
-    DrawWorld
-    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    RefreshScreen
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	RefreshScreen
 Wend

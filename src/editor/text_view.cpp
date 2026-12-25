@@ -495,17 +495,6 @@ void TextView::copySelection()
   m_sdk->CopyToClipboard(text.c_str());
 }
 
-void TextView::insertSpaces()
-{
-  int count = m_editor->tabSize();
-  if (count < 1)
-    count = 1;
-  irr::core::stringc spaces;
-  for (int i = 0; i < count; ++i)
-    spaces.append(' ');
-  m_editor->insertText(spaces.c_str(), (int)spaces.size());
-}
-
 void TextView::applyKey(int key, bool shift, bool control)
 {
   switch (key)
@@ -562,7 +551,7 @@ void TextView::applyKey(int key, bool shift, bool control)
     m_editor->insertNewline();
     break;
   case KEY_TAB:
-    insertSpaces();
+    m_editor->insertText("\t", 1);
     break;
   default:
     break;

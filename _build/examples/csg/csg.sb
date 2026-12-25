@@ -27,17 +27,17 @@ SetLightRadius blue, 14
 ' Bake the lightmap: every static mesh under the root (Null = whole scene) receives lightmap
 ' UVs and a lightmapped material. The returned atlas is a pixmap which must be freed.
 Local atlas:Pixmap = BakeLightmap(Null, 8, 1024, 0, False)
-If atlas <> Null Then
-    LogInfo "Baked CSG lightmap atlas " + Str(PixmapWidth(atlas)) + "x" + Str(PixmapHeight(atlas))
-    FreePixmap atlas
+If atlas <> Null
+	LogInfo "Baked CSG lightmap atlas " + Str(PixmapWidth(atlas)) + "x" + Str(PixmapHeight(atlas))
+	FreePixmap atlas
 Else
-    LogInfo "CSG lightmap bake failed!"
+	LogInfo "CSG lightmap bake failed!"
 EndIf
 
 ' Disable lighting on all surfaces so the lightmapped geometry shows without ambient light.
 Local mats = EntityNumMaterials(room)
 For i = 1 To mats
-    SetMaterialFlag EntityMaterial(room, i), FLAG_LIGHTING, False
+	SetMaterialFlag EntityMaterial(room, i), FLAG_LIGHTING, False
 Next
 
 ' Camera outside the room, looking in through the culled front wall. The white light sits
@@ -47,8 +47,8 @@ SetCameraClearColor cam, COLOR_BLACK
 SetEntityPosition cam, 0, 1.5, -8
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity room, 0, 30.0 * DeltaTime(), 0
-    DrawWorld
-    DrawText Null, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    RefreshScreen
+	TurnEntity room, 0, 30.0 * DeltaTime(), 0
+	DrawWorld
+	DrawText Null, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	RefreshScreen
 Wend

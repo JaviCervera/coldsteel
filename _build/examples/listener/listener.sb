@@ -5,10 +5,10 @@ Const MOVE_SPEED# = 16.0
 Const SOUND_RADIUS# = 25.0
 
 Function CreatePillar(mesh:Mesh, x#, z#)
-    Local pillar:Model = CreateModel(mesh)
-    SetModelCastShadows pillar, True
-    SetEntityCollision pillar, COLLISION_BOX, WORLD_GROUP
-    SetEntityPosition pillar, x#, 4, z#
+	Local pillar:Model = CreateModel(mesh)
+	SetModelCastShadows pillar, True
+	SetEntityCollision pillar, COLLISION_BOX, WORLD_GROUP
+	SetEntityPosition pillar, x#, 4, z#
 EndFunction
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
@@ -68,49 +68,37 @@ Local movZ# = 0.0
 SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    ' Player yaw
-    TurnEntity player, 0, mxSpeed# * ROT_SPEED# * DeltaTime(), 0
+	' Player yaw
+	TurnEntity player, 0, mxSpeed# * ROT_SPEED# * DeltaTime(), 0
 
-    ' Camera pitch
-    TurnEntity cam, mySpeed# * ROT_SPEED# * DeltaTime(), 0, 0
-    If EntityPitch(cam) > MAX_PITCH# Then
-        SetEntityRotation cam, MAX_PITCH#, EntityYaw(cam), 0
-    EndIf
-    If EntityPitch(cam) < -MAX_PITCH# Then
-        SetEntityRotation cam, -MAX_PITCH#, EntityYaw(cam), 0
-    EndIf
+	' Camera pitch
+	TurnEntity cam, mySpeed# * ROT_SPEED# * DeltaTime(), 0, 0
+	If EntityPitch(cam) > MAX_PITCH# Then SetEntityRotation cam, MAX_PITCH#, EntityYaw(cam), 0
+	If EntityPitch(cam) < -MAX_PITCH# Then SetEntityRotation cam, -MAX_PITCH#, EntityYaw(cam), 0
 
-    ' Move player
-    movX# = 0.0
-    movZ# = 0.0
-    If KeyDown(KEY_W) Then
-        movZ# = MOVE_SPEED# * DeltaTime()
-    EndIf
-    If KeyDown(KEY_S) Then
-        movZ# = -MOVE_SPEED# * DeltaTime()
-    EndIf
-    If KeyDown(KEY_A) Then
-        movX# = -MOVE_SPEED# * DeltaTime()
-    EndIf
-    If KeyDown(KEY_D) Then
-        movX# = MOVE_SPEED# * DeltaTime()
-    EndIf
-    SlideEntity(player, movX#, 0, movZ#, 1, 1, 1, WORLD_GROUP)
+	' Move player
+	movX# = 0.0
+	movZ# = 0.0
+	If KeyDown(KEY_W) Then movZ# = MOVE_SPEED# * DeltaTime()
+	If KeyDown(KEY_S) Then movZ# = -MOVE_SPEED# * DeltaTime()
+	If KeyDown(KEY_A) Then movX# = -MOVE_SPEED# * DeltaTime()
+	If KeyDown(KEY_D) Then movX# = MOVE_SPEED# * DeltaTime()
+	SlideEntity(player, movX#, 0, movZ#, 1, 1, 1, WORLD_GROUP)
 
-    ' Move sphere
-    SetEntityPosition sphere, 0, 3, 0
-    TurnEntity sphere, 0, 90.0 * DeltaTime(), 0
-    MoveEntity sphere, 0, 0, -20
-    SetEntityPosition light, EntityX(sphere), EntityY(sphere), EntityZ(sphere)
-    SetChannel3DPosition channel, EntityX(sphere), EntityY(sphere), EntityZ(sphere)
-    SetListener EntityX(cam), EntityY(cam), EntityZ(cam), EntityYaw(player)
+	' Move sphere
+	SetEntityPosition sphere, 0, 3, 0
+	TurnEntity sphere, 0, 90.0 * DeltaTime(), 0
+	MoveEntity sphere, 0, 0, -20
+	SetEntityPosition light, EntityX(sphere), EntityY(sphere), EntityZ(sphere)
+	SetChannel3DPosition channel, EntityX(sphere), EntityY(sphere), EntityZ(sphere)
+	SetListener EntityX(cam), EntityY(cam), EntityZ(cam), EntityYaw(player)
 
-    DrawWorld
-    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    RefreshScreen
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	RefreshScreen
 
-    ' Update mouse speed
-    mxSpeed# = CursorX() - ScreenWidth() / 2
-    mySpeed# = CursorY() - ScreenHeight() / 2
-    SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
+	' Update mouse speed
+	mxSpeed# = CursorX() - ScreenWidth() / 2
+	mySpeed# = CursorY() - ScreenHeight() / 2
+	SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
 Wend

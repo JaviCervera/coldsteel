@@ -23,10 +23,10 @@ AddFadeOutAffector ps, RGBA(255, 255, 0, 0), 1000
 AddGravityAffector ps, 0, -0.002, 0, 400
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity cam, 0, 15.0 * DeltaTime(), 0
-    SetEntityPosition cam, 0, 0, 0
-    MoveEntity cam, 0, 0, -20
+	TurnEntity cam, 0, 15.0 * DeltaTime(), 0
+	SetEntityPosition cam, 0, 0, 0
+	MoveEntity cam, 0, 0, -20
 
-    DrawWorld
-    RefreshScreen
+	DrawWorld
+	RefreshScreen
 Wend

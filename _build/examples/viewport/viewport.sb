@@ -22,12 +22,12 @@ SetEntityRotation cam2, 45, 0, 0
 Local cube:Model = CreateCubeModel()
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity cube, 32.0 * DeltaTime(), 64.0 * DeltaTime(), 0
+	TurnEntity cube, 32.0 * DeltaTime(), 64.0 * DeltaTime(), 0
 
-    SetCameraViewport cam, ScreenWidth() / 2, 0, ScreenWidth() / 2, ScreenHeight() / 2
-    SetCameraViewport cam2, 0, ScreenHeight() / 2, ScreenWidth() / 2, ScreenHeight() / 2
-    ClearScreen RGB(0, 0, 128)
-    DrawWorld
-    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
-    RefreshScreen
+	SetCameraViewport cam, ScreenWidth() / 2, 0, ScreenWidth() / 2, ScreenHeight() / 2
+	SetCameraViewport cam2, 0, ScreenHeight() / 2, ScreenWidth() / 2, ScreenHeight() / 2
+	ClearScreen RGB(0, 0, 128)
+	DrawWorld
+	DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+	RefreshScreen
 Wend

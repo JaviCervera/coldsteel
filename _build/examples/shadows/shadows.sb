@@ -14,9 +14,9 @@ Local texture:Texture = LoadTexture("wall.jpg")
 Local room:Model = LoadModel("room.3ds")
 Local mat:Material = Null
 For i = 1 To EntityNumMaterials(room)
-    mat = EntityMaterial(room, i)
-    SetMaterialSpecular mat, COLOR_BLACK
-    SetMaterialTexture mat, 1, texture
+	mat = EntityMaterial(room, i)
+	SetMaterialSpecular mat, COLOR_BLACK
+	SetMaterialTexture mat, 1, texture
 Next
 
 Local dwarf:Model = LoadModel("dwarf.x")
@@ -25,9 +25,9 @@ SetEntityScale dwarf, 2, 2, 2
 SetModelCastShadows dwarf, True
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    TurnEntity light, 0, 90.0 * DeltaTime(), 0
-    SetEntityPosition light, 0, 150, 0
-    MoveEntity light, 0, 0, -250
-    DrawWorld
-    RefreshScreen
+	TurnEntity light, 0, 90.0 * DeltaTime(), 0
+	SetEntityPosition light, 0, 150, 0
+	MoveEntity light, 0, 0, -250
+	DrawWorld
+	RefreshScreen
 Wend

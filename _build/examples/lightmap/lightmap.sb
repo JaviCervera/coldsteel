@@ -1,22 +1,22 @@
 Function CreateWall:Model(x#, y#, z#, sx#, sy#, sz#, tex:Texture)
-    Local wall:Model = CreateCubeModel()
-    SetEntityScale wall, sx#, sy#, sz#
-    SetEntityPosition wall, x#, y#, z#
-    SetMaterialTexture EntityMaterial(wall, 1), 1, tex
-    Return wall
+	Local wall:Model = CreateCubeModel()
+	SetEntityScale wall, sx#, sy#, sz#
+	SetEntityPosition wall, x#, y#, z#
+	SetMaterialTexture EntityMaterial(wall, 1), 1, tex
+	Return wall
 EndFunction
 
 Function SetLightmapMode(vertexMode, entity:Entity)
-    For m = 1 To EntityNumMaterials(entity)
-        Local mat:Material = EntityMaterial(entity, m)
-        If vertexMode Then
-            SetMaterialType mat, MATERIAL_SOLID
-            SetMaterialFlag mat, FLAG_VERTEXCOLORS, True
-        Else
-            SetMaterialType mat, MATERIAL_LIGHTMAP
-            SetMaterialFlag mat, FLAG_VERTEXCOLORS, False
-        EndIf
-    Next
+	For m = 1 To EntityNumMaterials(entity)
+		Local mat:Material = EntityMaterial(entity, m)
+		If vertexMode Then
+			SetMaterialType mat, MATERIAL_SOLID
+			SetMaterialFlag mat, FLAG_VERTEXCOLORS, True
+		Else
+			SetMaterialType mat, MATERIAL_LIGHTMAP
+			SetMaterialFlag mat, FLAG_VERTEXCOLORS, False
+		EndIf
+	Next
 EndFunction
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
@@ -62,12 +62,12 @@ SetLightRadius lamp, 48
 ' the texture lightmap keeps both the vertex colors and the lightmap UVs on the meshes.
 BakeVertexLightmap Null, 3, True
 Local atlas:Pixmap = BakeLightmap(Null, 8, 1024, 3, True)
-If atlas <> Null Then
-    'SavePixmap(atlas, "lightmap.png")
-    LogInfo "Baked lightmap atlas " + Str(PixmapWidth(atlas)) + "x" + Str(PixmapHeight(atlas))
-    FreePixmap atlas
+If atlas <> Null
+	'SavePixmap(atlas, "lightmap.png")
+	LogInfo "Baked lightmap atlas " + Str(PixmapWidth(atlas)) + "x" + Str(PixmapHeight(atlas))
+	FreePixmap atlas
 Else
-    LogInfo "Lightmap bake failed!"
+	LogInfo "Lightmap bake failed!"
 EndIf
 
 ' Toggle between the vertex-colored lightmap and the texture lightmap. The texture lightmap
@@ -76,24 +76,22 @@ Dim entities:Entity(5)
 entities(0) = floor
 entities(1) = box
 For i = 1 To 4
-    entities(i + 1) = walls(i)
+	entities(i + 1) = walls(i)
 Next
 Local showVertex = False
 Local mode$ = "Texture lightmap [SPACE]"
 
 While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
-    If KeyHit(KEY_SPACE) Then
-        showVertex = Not showVertex
-        For i = 0 To 5
-            SetLightmapMode showVertex, entities(i)
-        Next
-    EndIf
-    mode$ = "Texture lightmap [SPACE]"
-    If showVertex Then
-        mode$ = "Vertex lightmap [SPACE]"
-    EndIf
-    TurnEntity cam, 0, 45.0 * DeltaTime(), 0
-    DrawWorld
-    DrawText Null, Str(ScreenFPS()) + " FPS - " + mode$, 2, 2, COLOR_WHITE
-    RefreshScreen
+	If KeyHit(KEY_SPACE)
+		showVertex = Not showVertex
+		For i = 0 To 5
+			SetLightmapMode showVertex, entities(i)
+		Next
+	EndIf
+	mode$ = "Texture lightmap [SPACE]"
+	If showVertex Then mode$ = "Vertex lightmap [SPACE]"
+	TurnEntity cam, 0, 45.0 * DeltaTime(), 0
+	DrawWorld
+	DrawText Null, Str(ScreenFPS()) + " FPS - " + mode$, 2, 2, COLOR_WHITE
+	RefreshScreen
 Wend
