@@ -13,6 +13,7 @@
 #include "../input.h"
 #include "display_config.h"
 #include "editor.h"
+#include "../internal/scripting.h"
 #include "file_utils.h"
 #include "basic_completion.h"
 #include "project_package.h"
@@ -150,6 +151,9 @@ struct EditorSession
 static EditorSession g_session;
 static irr::core::stringc g_pendingStatus;
 static irr::core::stringc g_pendingError;
+static irr::core::stringc g_pendingErrorFile;
+static int g_pendingErrorLine = 0;
+static int g_pendingErrorColumn = 0;
 static irr::core::stringc g_runPath;
 static irr::core::array<irr::core::stringc> g_startupPaths;
 static bool g_editorFullscreen = false;
@@ -238,6 +242,45 @@ static bool fileExists(const char *path)
   if (!path || stat(path, &info) != 0)
     return false;
   return !S_ISDIR(info.st_mode);
+}
+
+static bool parseErrorLocation(const irr::core::stringc &message,
+                               irr::core::stringc &file, int &line, int &column)
+{
+  for (irr::u32 i = 0; i < message.size(); ++i)
+  {
+    if (message[i] != '(')
+      continue;
+    irr::u32 j = i + 1;
+    if (j >= message.size() || message[j] < '0' || message[j] > '9')
+      continue;
+    int parsedLine = 0;
+    while (j < message.size() && message[j] >= '0' && message[j] <= '9')
+    {
+      parsedLine = parsedLine * 10 + (message[j] - '0');
+      ++j;
+    }
+    if (j >= message.size() || message[j] != ',')
+      continue;
+    ++j;
+    if (j >= message.size() || message[j] < '0' || message[j] > '9')
+      continue;
+    int parsedColumn = 0;
+    while (j < message.size() && message[j] >= '0' && message[j] <= '9')
+    {
+      parsedColumn = parsedColumn * 10 + (message[j] - '0');
+      ++j;
+    }
+    if (j + 1 >= message.size() || message[j] != ')' || message[j + 1] != ':')
+      continue;
+    file = message.subString(0, (irr::s32)i);
+    if (file.size() == 0)
+      continue;
+    line = parsedLine;
+    column = parsedColumn;
+    return true;
+  }
+  return false;
 }
 
 static bool pathsEqual(const irr::core::stringc &a, const irr::core::stringc &b)
@@ -436,7 +479,15 @@ public:
     if (g_pendingError.size() > 0)
     {
       irr::core::stringc error = g_pendingError;
+      irr::core::stringc errorFile = g_pendingErrorFile;
+      int errorLine = g_pendingErrorLine;
+      int errorColumn = g_pendingErrorColumn;
       g_pendingError = "";
+      g_pendingErrorFile = "";
+      g_pendingErrorLine = 0;
+      g_pendingErrorColumn = 0;
+      if (errorFile.size() > 0 && errorLine > 0)
+        goToFileLine(errorFile, errorLine, errorColumn);
       showError(error.c_str());
     }
   }
@@ -2159,6 +2210,18 @@ private:
       showError("Could not find script file.");
       return;
     }
+    Scripting &scripting = Scripting::Get();
+    if (!scripting.Compile(scriptPath.c_str()))
+    {
+      const irr::core::stringc error = scripting.Error();
+      const irr::core::stringc errorFile = scripting.ErrorFile();
+      const int errorLine = scripting.ErrorLine();
+      const int errorColumn = scripting.ErrorColumn();
+      if (errorFile.size() > 0 && errorLine > 0)
+        goToFileLine(errorFile, errorLine, errorColumn);
+      showError(error.c_str());
+      return;
+    }
     g_runPath = scriptPath;
     m_runRequested = true;
   }
@@ -2227,6 +2290,11 @@ private:
         : editor::buildExecutableScript(scriptPath, outputPath, error);
     if (!ok)
     {
+      irr::core::stringc errorFile;
+      int errorLine = 0;
+      int errorColumn = 0;
+      if (parseErrorLocation(error, errorFile, errorLine, errorColumn))
+        goToFileLine(errorFile, errorLine, errorColumn);
       showError(error.size() > 0
                     ? error.c_str()
                     : (packageMode ? "Could not package script." : "Could not build executable."));
@@ -2620,7 +2688,7 @@ private:
     }
   }
 
-  void openFilePath(const char *rawPath)
+  void openFilePath(const char *rawPath, bool showOpenError = true)
   {
     if (!rawPath || !rawPath[0])
       return;
@@ -2638,12 +2706,48 @@ private:
     irr::core::stringc content;
     if (!readFile(path.c_str(), content))
     {
-      showError("Could not open file.");
+      if (showOpenError)
+        showError("Could not open file.");
       return;
     }
     removeCleanUntitledTabs();
     addTab(path.c_str(), content.c_str(), (int)content.size());
     setStatus(irr::core::stringc("Opened ") + path);
+  }
+
+  void goToFileLine(const irr::core::stringc &rawPath, int line, int column)
+  {
+    if (rawPath.size() == 0)
+      return;
+    const irr::core::stringc path =
+        editor::resolvePath(rawPath.c_str(), g_sdk->CurrentDir());
+    int tabIndex = findTabByPath(path);
+    if (tabIndex <= 0)
+    {
+      openFilePath(path.c_str(), false);
+      tabIndex = findTabByPath(path);
+    }
+    if (tabIndex <= 0)
+      return;
+    selectTab(tabIndex);
+    EditorTab *state = tabAt(tabIndex);
+    if (!state || state->isHelp)
+      return;
+    int lineIndex = line > 0 ? line - 1 : 0;
+    int lineCount = state->text.document().lineCount();
+    if (lineIndex >= lineCount)
+      lineIndex = lineCount - 1;
+    if (lineIndex < 0)
+      lineIndex = 0;
+    int columnIndex = column > 0 ? column - 1 : 0;
+    int lineLength = state->text.document().lineLength(lineIndex);
+    if (columnIndex > lineLength)
+      columnIndex = lineLength;
+    if (columnIndex < 0)
+      columnIndex = 0;
+    state->text.setCursor(editor::TextPosition(lineIndex, columnIndex));
+    state->view.invalidate();
+    state->view.ensureCursorVisible();
   }
 
   void handleFileSelected(Control *control, const char *path)
@@ -3488,6 +3592,13 @@ extern "C"
     g_pendingError = message ? message : "";
   }
 
+  void editor_set_error_location(const char *file, int line, int column)
+  {
+    g_pendingErrorFile = file ? file : "";
+    g_pendingErrorLine = line;
+    g_pendingErrorColumn = column;
+  }
+
   bool editor_is_fullscreen()
   {
     return g_editorFullscreen;
@@ -3802,6 +3913,9 @@ extern "C"
       clearEditorSession();
       g_pendingStatus = "";
       g_pendingError = "";
+      g_pendingErrorFile = "";
+      g_pendingErrorLine = 0;
+      g_pendingErrorColumn = 0;
       g_runPath = "";
     }
     return result;

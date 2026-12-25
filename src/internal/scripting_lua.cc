@@ -24,7 +24,8 @@ class Scripting_Lua : public Scripting
 {
 public:
   Scripting_Lua()
-      : m_state(NULL), m_error(), m_sdk()
+      : m_state(NULL), m_error(), m_errorFile(), m_errorLine(0), m_errorColumn(0),
+        m_sdk()
   {
     m_sdk = GetSDK();
     Reset();
@@ -44,6 +45,9 @@ public:
     }
     m_state = luaL_newstate();
     m_error = "";
+    m_errorFile = "";
+    m_errorLine = 0;
+    m_errorColumn = 0;
     if (m_state == NULL) {
       m_error = "Could not initialize Lua state.";
       return;
@@ -59,12 +63,43 @@ public:
   }
 
 #ifdef STEELBASIC_RUNTIME_ONLY
+  bool Compile(const char *)
+  {
+    m_error = "Script compilation is not available in the runtime.";
+    return false;
+  }
+
   bool Load(const char *)
   {
     m_error = "Script compilation is not available in the runtime.";
     return false;
   }
 #else
+  bool Compile(const char *filename)
+  {
+    unsigned char *bytes = NULL;
+    size_t size = 0;
+    sb_compile_error compileError;
+
+    m_error = "";
+    m_errorFile = "";
+    m_errorLine = 0;
+    m_errorColumn = 0;
+    if (!filename || !filename[0]) {
+      m_error = "No script file specified.";
+      return false;
+    }
+    if (!sb_compile_file(filename, &bytes, &size, &compileError)) {
+      m_error = FormatCompileError(compileError, filename);
+      m_errorFile = compileError.file[0] ? compileError.file : filename;
+      m_errorLine = compileError.line;
+      m_errorColumn = compileError.column;
+      return false;
+    }
+    sb_compile_free(bytes);
+    return true;
+  }
+
   bool Load(const char *filename)
   {
     unsigned char *bytes = NULL;
@@ -81,6 +116,9 @@ public:
     }
     if (!sb_compile_file(filename, &bytes, &size, &compileError)) {
       m_error = FormatCompileError(compileError, filename);
+      m_errorFile = compileError.file[0] ? compileError.file : filename;
+      m_errorLine = compileError.line;
+      m_errorColumn = compileError.column;
       return false;
     }
     result = RunBytecode(bytes, size);
@@ -136,11 +174,29 @@ public:
     return m_error.c_str();
   }
 
+  const char *ErrorFile() const
+  {
+    return m_errorFile.c_str();
+  }
+
+  int ErrorLine() const
+  {
+    return m_errorLine;
+  }
+
+  int ErrorColumn() const
+  {
+    return m_errorColumn;
+  }
+
   void *GetSDKPtr() { return &m_sdk; }
 
 private:
   lua_State *m_state;
   stringc m_error;
+  stringc m_errorFile;
+  int m_errorLine;
+  int m_errorColumn;
   SteelBasicSDK m_sdk;
 
   static bool EndsWithIgnoreCase(const stringc &text, const char *suffix)

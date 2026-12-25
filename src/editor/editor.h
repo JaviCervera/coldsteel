@@ -25,6 +25,7 @@ int editor_run();
 const char *editor_current_run_script();
 void editor_set_status_message(const char *message);
 void editor_set_error_message(const char *message);
+void editor_set_error_location(const char *file, int line, int column);
 bool editor_is_fullscreen();
 
 #ifdef __cplusplus

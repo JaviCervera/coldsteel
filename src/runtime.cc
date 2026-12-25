@@ -410,6 +410,8 @@ static void RunScriptFromEditor(const stringc &scriptPath)
   if (!ok)
   {
     editor_set_error_message(error.c_str());
+    editor_set_error_location(scripting.ErrorFile(), scripting.ErrorLine(),
+                              scripting.ErrorColumn());
   }
   else if (g_editorScriptAborted)
   {
