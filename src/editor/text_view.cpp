@@ -97,6 +97,17 @@ void TextView::init(SteelBasicSDK *sdk, Font *font, TextEditor *editor, Control 
   m_hScrollbar = m_sdk->CreateScrollbar(0, 0, 1, SCROLLBAR_WIDTH, true, 1, 1, parent);
   if (m_hScrollbar)
     m_sdk->SetControlVisible(m_hScrollbar, false);
+  /* init() recreates the controls whenever the editor screen is rebuilt
+     (for example after running a script), so their cached state must not
+     carry over from the previous screen. */
+  m_scrollbarVisible = false;
+  m_hScrollbarVisible = false;
+  m_lastScrollbarVisible = false;
+  m_lastHScrollbarVisible = false;
+  m_lastScrollbarMax = -1;
+  m_lastScrollbarLargeStep = -1;
+  m_lastHScrollbarMax = -1;
+  m_lastHScrollbarLargeStep = -1;
   m_contentWidth = surfaceWidth;
   m_contentHeight = surfaceHeight;
   m_forceRender = true;
