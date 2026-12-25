@@ -6,7 +6,7 @@ A 3D game engine for Windows 95, macOS, Linux and the web (using Emscripten) rel
 
 - **SteelBasic scripting** - modern, strictly typed Basic compiled to Lua bytecode (Lua 5.1 by default, optional LuaJIT)
 - **Built-in editor** - syntax highlighting, completion, symbol browser (`F8`), help viewer, run, build and package actions
-- **3D rendering** - hardware-accelerated via Irrlicht (OpenGL, Direct3D)
+- **3D rendering** - hardware-accelerated via Irrlicht (OpenGL)
 - **Audio** - positional sound and music via SoLoud
 - **GUI** - built-in UI controls (buttons, edit boxes, lists, etc.)
 - **Sprites & particles** - billboard sprites, terrain, water, lightmaps
@@ -74,7 +74,7 @@ A standalone executable loads the matching `<program>.bcd` file next to it (`gam
 build.bat
 ```
 
-Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `build.bat --emscripten` to build only the web runtime, `build.bat --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1, and `build.bat --all-drivers` to enable all Irrlicht drivers.
+Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `build.bat --emscripten` to build only the web runtime and `build.bat --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1.
 
 ### Linux / macOS
 
@@ -82,7 +82,7 @@ Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripte
 ./build.sh
 ```
 
-Requires g++/clang++, SWIG, CMake, Haxe, Python 3 and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `./build.sh --emscripten` to build only the web runtime, `./build.sh --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1, and `./build.sh --all-drivers` to enable all Irrlicht drivers.
+Requires g++/clang++, SWIG, CMake, Haxe, Python 3 and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `./build.sh --emscripten` to build only the web runtime and `./build.sh --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1.
 
 Build outputs go to `_build/`. Generated sources include:
 

@@ -4,7 +4,6 @@ _build/steelbasic run _build/examples/box_lightmap/main.sb
 _build/steelbasic run _build/examples/collision/main.sb
 _build/steelbasic run _build/examples/csg/main.sb
 _build/steelbasic run _build/examples/csg_textured/main.sb
-_build/steelbasic run _build/examples/driver/main.sb
 _build/steelbasic run _build/examples/fog/main.sb
 _build/steelbasic run _build/examples/hello/main.sb
 _build/steelbasic run _build/examples/joystick/main.sb

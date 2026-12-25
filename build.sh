@@ -41,15 +41,11 @@ emscripten_build() {
 }
 
 LUAJIT=0
-ALLDRIVERS=0
 EMSCRIPTEN_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --luajit)
       LUAJIT=1
-      ;;
-    --all-drivers)
-      ALLDRIVERS=1
       ;;
     --emscripten|--web)
       EMSCRIPTEN_ONLY=1
@@ -80,12 +76,8 @@ mkdir -p _CMAKE/_STEELBASIC
 mkdir -p _CMAKE/_IRRLICHT
 
 echo "# Building Irrlicht (Desktop) ..."
-ALLDRIVERS_FLAGS="-DIRRLICHT_ALL_DRIVERS=OFF"
-if [ "$ALLDRIVERS" = "1" ]; then
-  ALLDRIVERS_FLAGS="-DIRRLICHT_ALL_DRIVERS=ON"
-fi
 cd lib/irrlicht190_ogles
-cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DIRRLICHT_SHARED=OFF $ALLDRIVERS_FLAGS -B ../../_CMAKE/_IRRLICHT
+cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DIRRLICHT_SHARED=OFF -DIRRLICHT_ALL_DRIVERS=OFF -B ../../_CMAKE/_IRRLICHT
 cd ../../_CMAKE/_IRRLICHT
 make -j8
 cd ../..

@@ -3,11 +3,9 @@
 set PATH=%~dp0TDM-GCC-32\bin;%PATH%
 
 set LUAJIT=0
-set ALLDRIVERS=0
 set EMSCRIPTEN_ONLY=0
 for %%a in (%*) do (
   if /i "%%a"=="--luajit" set LUAJIT=1
-  if /i "%%a"=="--all-drivers" set ALLDRIVERS=1
   if /i "%%a"=="--emscripten" set EMSCRIPTEN_ONLY=1
   if /i "%%a"=="--web" set EMSCRIPTEN_ONLY=1
 )
@@ -26,10 +24,8 @@ if not exist _CMAKE\_IRRLICHT mkdir _CMAKE\_IRRLICHT
 if not exist _CMAKE\_STEELBASIC mkdir _CMAKE\_STEELBASIC
 
 echo # Building Irrlicht (Desktop) ...
-set ALLDRIVERS_FLAGS=-DIRRLICHT_ALL_DRIVERS=OFF
-if %ALLDRIVERS%==1 set ALLDRIVERS_FLAGS=-DIRRLICHT_ALL_DRIVERS=ON
 cd lib/irrlicht190_ogles
-cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DIRRLICHT_M32=ON -DIRRLICHT_SHARED=OFF %ALLDRIVERS_FLAGS% -B ../../_CMAKE/_IRRLICHT
+cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DIRRLICHT_M32=ON -DIRRLICHT_SHARED=OFF -DIRRLICHT_ALL_DRIVERS=OFF -B ../../_CMAKE/_IRRLICHT
 cd ../../_CMAKE/_IRRLICHT
 mingw32-make -j8
 cd ../..

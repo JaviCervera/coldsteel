@@ -182,9 +182,7 @@ static int _physicalWidth = 0;
 static int _physicalHeight = 0;
 
 static EventReceiver _eventReceiver;
-static int _selectedDriver = DRIVER_OPENGL;
 static bool _editorFullscreen = false;
-static int _triedDrivers = 0;
 static int _screenFrameMsecs = 0;
 static bool_t _run = true;
 static bool _fullscreenMode = false;
@@ -407,73 +405,12 @@ static void _ScaleFrameToPhysical()
   material.TextureLayer[0].TrilinearFilter = oldTrilinear;
 }
 
-static E_DRIVER_TYPE irrlichtDriver(int driver)
-{
-  switch (driver)
-  {
-  case DRIVER_SOFTWAREFAST:
-    return EDT_SOFTWARE;
-  case DRIVER_SOFTWARE:
-    return EDT_BURNINGSVIDEO;
-  case DRIVER_OPENGL:
-#ifdef __EMSCRIPTEN__
-    return EDT_WEBGL1;
-#else
-    return EDT_OPENGL;
-#endif
-  case DRIVER_DIRECT3D:
-    return EDT_DIRECT3D9;
-  default:
-    return EDT_BURNINGSVIDEO;
-  }
-}
-
 extern "C"
 {
-
-  EXPORT void CALL SetDriver(int driver)
-  {
-    if (driver >= DRIVER_SOFTWAREFAST && driver <= DRIVER_DIRECT3D)
-      _selectedDriver = driver;
-  }
 
   void _SetEditorFullscreen(bool_t fullscreen)
   {
     _editorFullscreen = fullscreen != 0;
-  }
-
-  EXPORT const char *CALL DriverName()
-  {
-    static stringc driverName;
-    switch (_Device()->getVideoDriver()->getDriverType())
-    {
-    case EDT_DIRECT3D9:
-      driverName = "Direct3D9";
-      break;
-
-    case EDT_OPENGL:
-      driverName = "OpenGL";
-      break;
-    case EDT_OGLES1:
-      driverName = "GLES1";
-      break;
-    case EDT_OGLES2:
-      driverName = "GLES2";
-      break;
-    case EDT_WEBGL1:
-      driverName = "WebGL1";
-      break;
-    case EDT_BURNINGSVIDEO:
-      driverName = "Software";
-      break;
-    case EDT_SOFTWARE:
-      driverName = "SoftwareFast";
-      break;
-    default:
-      driverName = "Unknown";
-      break;
-    }
-    return driverName.c_str();
   }
 
   EXPORT void CALL OpenScreen(int width, int height, int depth, int flags)
@@ -484,7 +421,11 @@ extern "C"
   EXPORT void CALL OpenScreenEx(int width, int height, int depth, int flags, int samples, void *win)
   {
     SIrrlichtCreationParameters params;
-    params.DriverType = irrlichtDriver(_selectedDriver);
+#ifdef __EMSCRIPTEN__
+    params.DriverType = EDT_WEBGL1;
+#else
+    params.DriverType = EDT_OPENGL;
+#endif
     params.AntiAlias = samples;
     params.Bits = depth;
 #ifdef __EMSCRIPTEN__
@@ -509,7 +450,6 @@ extern "C"
     IrrlichtDevice *device = createDeviceEx(params);
     if (device)
     {
-      _triedDrivers = 0;
       _SetDevice(device, NULL);
       _CaptureFullscreenMetrics(_Device()->getVideoDriver(), fullscreen && win == NULL);
       _Device()->setResizable(!fullscreen && (flags & SCREEN_RESIZABLE) == SCREEN_RESIZABLE);
@@ -540,21 +480,6 @@ extern "C"
           _Device()->getVideoDriver()->setRenderTarget(_frameTexture, false, false, SColor(0, 0, 0, 0));
       }
       _run = true;
-    }
-    else
-    {
-      _triedDrivers |= (1 << _selectedDriver);
-      for (int i = 1; i <= DRIVER_DIRECT3D; ++i)
-      {
-        int driver = (_selectedDriver - i + DRIVER_DIRECT3D + 1) % (DRIVER_DIRECT3D + 1);
-        if (!(_triedDrivers & (1 << driver)))
-        {
-          _selectedDriver = driver;
-          OpenScreenEx(width, height, depth, flags, samples, win);
-          return;
-        }
-      }
-      _triedDrivers = 0;
     }
   }
 

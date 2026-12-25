@@ -3632,7 +3632,6 @@ extern "C"
       depth = g_sdk->DesktopDepth();
     g_editorFullscreen = fullscreen;
 
-    g_sdk->SetDriver(DRIVER_OPENGL);
     g_sdk->OpenScreen(width, height, depth, fullscreen ? SCREEN_FULLSCREEN : SCREEN_RESIZABLE);
     if (display.maximize)
       g_sdk->MaximizeWindow();

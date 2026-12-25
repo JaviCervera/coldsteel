@@ -1,17 +1,11 @@
 /**
  * @file
- * Functions for creating and managing the application window and display settings. Use DRIVER_*
- * constants to select the graphics driver and SCREEN_* flags with OpenScreen.
+ * Functions for creating and managing the application window and display settings. Use SCREEN_*
+ * flags with OpenScreen.
  */
 #pragma once
 
 #include "common.h"
-
-// Drivers
-#define DRIVER_SOFTWAREFAST 0
-#define DRIVER_SOFTWARE 1
-#define DRIVER_OPENGL 2
-#define DRIVER_DIRECT3D 3
 
 // Flags
 #define SCREEN_FULLSCREEN 1
@@ -22,20 +16,6 @@
 extern "C"
 {
 #endif
-
-  /**
-   * Sets the graphics driver to use when opening the screen. This must be called before OpenScreen.
-   *
-   * @param driver The graphics driver to use (DRIVER_*).
-   */
-  EXPORT void CALL SetDriver(int driver);
-
-  /**
-   * Returns the name of the current graphics driver.
-   *
-   * @return The name of the current graphics driver.
-   */
-  EXPORT const char *CALL DriverName();
 
   /**
    * Opens the display window with the given resolution, color depth, and flags.
