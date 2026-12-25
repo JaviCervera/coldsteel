@@ -47,6 +47,11 @@ extern "C"
   void _SetDevice(IrrlichtDevice *device, const char *workingDir);
   IrrlichtDevice *_Device();
   bool _HandleEditorScriptExit(int code);
+#ifndef STEELBASIC_RUNTIME_ONLY
+  void _RequestEditorScriptAbort();
+  bool _TakeEditorScriptAbortRequest();
+  bool _AbortEditorScript();
+#endif
 #endif
 
 #ifdef __cplusplus

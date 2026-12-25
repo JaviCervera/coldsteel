@@ -41,6 +41,9 @@ static IrrlichtDevice *_device = NULL;
 static u32 _initMillisecs;
 static int _lastMillisecs;
 static float _delta = 0.0f;
+#ifndef STEELBASIC_RUNTIME_ONLY
+static bool _editorScriptAbortRequested = false;
+#endif
 
 extern "C"
 {
@@ -80,11 +83,29 @@ extern "C"
     Audio::Get().Finish();
   }
 
+#ifndef STEELBASIC_RUNTIME_ONLY
+  void _RequestEditorScriptAbort()
+  {
+    _editorScriptAbortRequested = true;
+  }
+
+  bool _TakeEditorScriptAbortRequest()
+  {
+    bool requested = _editorScriptAbortRequested;
+    _editorScriptAbortRequested = false;
+    return requested;
+  }
+#endif
+
   bool_t _Run()
   {
     Audio::Get().Update();
     _ClearInputs();
     bool result = _Device()->run() && _Device()->getVideoDriver() != NULL;
+#ifndef STEELBASIC_RUNTIME_ONLY
+    if (_TakeEditorScriptAbortRequest() && _AbortEditorScript())
+      return false;
+#endif
     const int msecs = Millisecs();
     const int deltaMsecs = msecs - _lastMillisecs;
     const int wait = _ScreenFrameMsecs() - deltaMsecs;

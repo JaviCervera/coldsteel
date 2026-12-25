@@ -249,6 +249,9 @@ Options Options::Parse(int argc, char *argv[])
 static jmp_buf g_editorScriptExit;
 static bool g_editorScriptExitActive = false;
 static int g_editorScriptExitCode = 0;
+#ifndef STEELBASIC_RUNTIME_ONLY
+static bool g_editorScriptAborted = false;
+#endif
 
 extern "C" bool _HandleEditorScriptExit(int code)
 {
@@ -258,6 +261,17 @@ extern "C" bool _HandleEditorScriptExit(int code)
   longjmp(g_editorScriptExit, 1);
   return true;
 }
+
+#ifndef STEELBASIC_RUNTIME_ONLY
+extern "C" bool _AbortEditorScript()
+{
+  if (!g_editorScriptExitActive)
+    return false;
+  g_editorScriptAborted = true;
+  longjmp(g_editorScriptExit, 1);
+  return true;
+}
+#endif
 
 #ifndef __EMSCRIPTEN__
 
@@ -296,6 +310,7 @@ static void RunScriptFromEditor(const stringc &scriptPath)
   _SetEditorFullscreen(editor_is_fullscreen());
   g_editorScriptExitActive = true;
   g_editorScriptExitCode = 0;
+  g_editorScriptAborted = false;
   bool ok = true;
   bool exited = false;
   stringc error;
@@ -330,6 +345,10 @@ static void RunScriptFromEditor(const stringc &scriptPath)
   if (!ok)
   {
     editor_set_error_message(error.c_str());
+  }
+  else if (g_editorScriptAborted)
+  {
+    editor_set_status_message("Program aborted");
   }
   else if (exited)
   {

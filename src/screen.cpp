@@ -98,6 +98,11 @@ class EventReceiver : public IEventReceiver
       _SetKeyDown(event.KeyInput.Key, event.KeyInput.PressedDown);
       if (event.KeyInput.PressedDown)
         _AddInputChar(event.KeyInput.Char);
+#ifndef STEELBASIC_RUNTIME_ONLY
+      if (event.KeyInput.PressedDown && event.KeyInput.Key == KEY_X &&
+          (KeyDown(KEY_MENU) || KeyDown(KEY_LMENU) || KeyDown(KEY_RMENU)))
+        _RequestEditorScriptAbort();
+#endif
       break;
     case EET_MOUSE_INPUT_EVENT:
       switch (event.MouseInput.Event)
