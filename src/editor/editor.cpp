@@ -1581,7 +1581,7 @@ private:
       actionNextTab();
     else if (control && g_sdk->KeyHit(KEY_Q))
       actionExit();
-    else if (control && g_sdk->KeyHit(KEY_R))
+    else if (g_sdk->KeyHit(KEY_F5))
       actionRun();
     else if (control && g_sdk->KeyHit(KEY_SPACE))
       openCompletion(true);
@@ -1672,7 +1672,7 @@ private:
       m_pendingPath = "";
       m_dialogKind = DIALOG_CONFIRM_PACKAGE;
       m_messageBox = g_sdk->CreateMessageBox(
-          "SteelBasic", "Save changes before packaging?",
+          "SteelBasic", "Save changes before building?",
           MESSAGEBOX_YES | MESSAGEBOX_NO | MESSAGEBOX_CANCEL);
       if (!m_messageBox)
       {
@@ -1760,7 +1760,7 @@ private:
     }
     const irr::core::stringc initial = editor::defaultPackagePath(scriptPath);
     m_dialogKind = DIALOG_PACKAGE;
-    m_fileDialog = g_sdk->CreateFileOpenDialog("Package Script", NULL);
+    m_fileDialog = g_sdk->CreateFileOpenDialog("Build Executable", NULL);
     if (!m_fileDialog)
     {
       m_dialogKind = DIALOG_NONE;
@@ -3158,13 +3158,13 @@ extern "C"
     addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H", editShortcutColumn, 208);
 
     static const char *const programLabels[] = {
-        "Run Script", "Package Script"};
+        "Run", "Build Executable"};
     int programShortcutColumn =
         maxMenuLabelWidth(uiFont, programLabels, 2) + 20;
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
-    addMenuItem(programMenu, uiFont, "Run Script", "Ctrl+R",
+    addMenuItem(programMenu, uiFont, "Run", "F5",
                 programShortcutColumn, 301);
-    addMenuItem(programMenu, uiFont, "Package Script", NULL,
+    addMenuItem(programMenu, uiFont, "Build Executable", NULL,
                 programShortcutColumn, 302);
 
     static const char *const helpLabels[] = {
@@ -3231,7 +3231,7 @@ extern "C"
       {
         if (icons[5])
           g_sdk->SetControlTexture(runButton, icons[5], 1);
-        g_sdk->SetControlTooltip(runButton, "Run (Ctrl+R)");
+        g_sdk->SetControlTooltip(runButton, "Run (F5)");
       }
       packageIcon = g_sdk->LoadTexture((g_bindir + "/editor/package.png").c_str());
       g_sdk->AddControlItem(toolbar, "   ", 302);
@@ -3240,7 +3240,7 @@ extern "C"
       {
         if (packageIcon)
           g_sdk->SetControlTexture(packageButton, packageIcon, 1);
-        g_sdk->SetControlTooltip(packageButton, "Package Script");
+        g_sdk->SetControlTooltip(packageButton, "Build Executable");
       }
 
       Texture *homeIcon = g_sdk->LoadTexture((g_bindir + "/editor/home.png").c_str());
