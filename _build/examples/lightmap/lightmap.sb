@@ -64,10 +64,9 @@ BakeVertexLightmap Null, 3, True
 Local atlas:Pixmap = BakeLightmap(Null, 8, 1024, 3, True)
 If atlas <> Null
 	'SavePixmap(atlas, "lightmap.png")
-	LogInfo "Baked lightmap atlas " + Str(PixmapWidth(atlas)) + "x" + Str(PixmapHeight(atlas))
 	FreePixmap atlas
 Else
-	LogInfo "Lightmap bake failed!"
+	CreateMessageBox "SteelBasic", "Lightmap bake failed!", MESSAGEBOX_OK
 EndIf
 
 ' Toggle between the vertex-colored lightmap and the texture lightmap. The texture lightmap

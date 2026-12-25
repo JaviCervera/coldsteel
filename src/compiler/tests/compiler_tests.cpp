@@ -247,7 +247,7 @@ static void testParserModernSyntax()
       "EndIf\n"
       "Select ship.name\n"
       "    Case \"ship\"\n"
-      "        LogInfo ship.name\n"
+      "        SetScreenTitle ship.name\n"
       "    Default\n"
       "EndSelect\n"
       "End 0\n";
@@ -506,8 +506,8 @@ static void testEmitterModern()
       "s.x = Distance#(4.0, 1.5)\n"
       "s.name = \"ship\" + \"!\"\n"
       "Local e:Entity = Null\n"
-      "LogInfo s.name\n"
-      "LogInfo StrF(s.x)\n"
+      "SetScreenTitle s.name\n"
+      "SetScreenTitle StrF(s.x)\n"
       "If s.x > 3.0 And s.x <> 0.0 Then\n"
       "    End 5\n"
       "EndIf\n"
@@ -534,7 +534,7 @@ static void testEmitterModern()
     CHECK_CONTAINS(out, "__sb_fmul(");
     CHECK_CONTAINS(out, "__sb_fabs(");
     CHECK_CONTAINS(out, "__sb_fcmp(");
-    CHECK_CONTAINS(out, "LogInfo(");
+    CHECK_CONTAINS(out, "SetScreenTitle(");
     CHECK_CONTAINS(out, "End((5))");
     CHECK_CONTAINS(out, "End((0))");
     CHECK_CONTAINS(out, "__sb_new(");
@@ -704,7 +704,7 @@ static int test_end_native(lua_State *L)
 static void registerTestGlobals(lua_State *L)
 {
   lua_pushcfunction(L, test_log_native);
-  lua_setglobal(L, "LogInfo");
+  lua_setglobal(L, "SetScreenTitle");
   lua_pushcfunction(L, test_strf_native);
   lua_setglobal(L, "StrF");
   lua_pushcfunction(L, test_val_native);
@@ -787,21 +787,21 @@ static void runAndExpect(const char *source, const char *expected, int line)
 static void testRuntimeExecution()
 {
   runAndExpect(
-      "LogInfo StrF(1.5 + 2.25 * 2.0)\n"
-      "LogInfo StrF(10.0 / 4.0)\n"
-      "LogInfo Str(Int(2.5))\n"
-      "LogInfo Str(Int(3.5))\n"
-      "LogInfo StrF(-1.25)\n",
+      "SetScreenTitle StrF(1.5 + 2.25 * 2.0)\n"
+      "SetScreenTitle StrF(10.0 / 4.0)\n"
+      "SetScreenTitle Str(Int(2.5))\n"
+      "SetScreenTitle Str(Int(3.5))\n"
+      "SetScreenTitle StrF(-1.25)\n",
       "6.000000\n2.500000\n2\n4\n-1.250000\n", __LINE__);
 
   runAndExpect(
       "Local s$ = \"a\" + \"b\"\n"
-      "LogInfo s$\n"
-      "LogInfo Str(3) + \"!\"\n"
+      "SetScreenTitle s$\n"
+      "SetScreenTitle Str(3) + \"!\"\n"
       "If s$ = \"ab\" Then\n"
-      "    LogInfo \"yes\"\n"
+      "    SetScreenTitle \"yes\"\n"
       "Else\n"
-      "    LogInfo \"no\"\n"
+      "    SetScreenTitle \"no\"\n"
       "EndIf\n",
       "ab\n3!\nyes\n", __LINE__);
 
@@ -814,18 +814,18 @@ static void testRuntimeExecution()
       "For i = 0 To 3\n"
       "    sum = sum + a(i)\n"
       "Next\n"
-      "LogInfo Str(sum)\n"
+      "SetScreenTitle Str(sum)\n"
       "Local k = 0\n"
       "Repeat\n"
       "    k = k + 1\n"
       "Until k = 3\n"
-      "LogInfo Str(k)\n",
+      "SetScreenTitle Str(k)\n",
       "12\n3\n", __LINE__);
 
   runAndExpect(
       "Data 1, 2.5, \"hi\"\n"
       "Read a, b#, c$\n"
-      "LogInfo Str(a) + \" \" + StrF(b#) + \" \" + c$\n",
+      "SetScreenTitle Str(a) + \" \" + StrF(b#) + \" \" + c$\n",
       "1 2.500000 hi\n", __LINE__);
 
   runAndExpect(
@@ -836,11 +836,11 @@ static void testRuntimeExecution()
       "Local s:Ship = New Ship\n"
       "s.x = 1.5\n"
       "s.name = \"alpha\"\n"
-      "LogInfo s.name\n"
-      "LogInfo StrF(s.x)\n"
+      "SetScreenTitle s.name\n"
+      "SetScreenTitle StrF(s.x)\n"
       "Local h = Handle(s)\n"
       "Local copy:Ship = Object:Ship(h)\n"
-      "LogInfo copy.name\n"
+      "SetScreenTitle copy.name\n"
       "Delete copy\n"
       "Delete Each Ship\n",
       "alpha\n1.500000\nalpha\n", __LINE__);
@@ -849,30 +849,30 @@ static void testRuntimeExecution()
       "Function Square#(x#)\n"
       "    Return x# * x#\n"
       "EndFunction\n"
-      "LogInfo StrF(Square#(3.0))\n"
+      "SetScreenTitle StrF(Square#(3.0))\n"
       "Select 2\n"
       "    Case 1\n"
-      "        LogInfo \"one\"\n"
+      "        SetScreenTitle \"one\"\n"
       "    Case 2\n"
-      "        LogInfo \"two\"\n"
+      "        SetScreenTitle \"two\"\n"
       "    Default\n"
-      "        LogInfo \"other\"\n"
+      "        SetScreenTitle \"other\"\n"
       "EndSelect\n",
       "9.000000\ntwo\n", __LINE__);
 
   runAndExpect(
-      "LogInfo \"n=\" + Str(3)\n"
-      "LogInfo \"f=\" + StrF(1.5)\n"
+      "SetScreenTitle \"n=\" + Str(3)\n"
+      "SetScreenTitle \"f=\" + StrF(1.5)\n"
       "If 1 And Not 0 Then\n"
-      "    LogInfo \"not\"\n"
+      "    SetScreenTitle \"not\"\n"
       "EndIf\n"
       "If Not 0 And Not 1 Then\n"
-      "    LogInfo \"bad\"\n"
+      "    SetScreenTitle \"bad\"\n"
       "Else\n"
-      "    LogInfo \"escaped\"\n"
+      "    SetScreenTitle \"escaped\"\n"
       "EndIf\n"
       "If Not 0 = 1 Then\n"
-      "    LogInfo \"precedence\"\n"
+      "    SetScreenTitle \"precedence\"\n"
       "EndIf\n",
       "n=3\nf=1.500000\nnot\nescaped\nprecedence\n", __LINE__);
 }
@@ -882,9 +882,9 @@ static void testRuntimeFloatSemantics()
   /* Constant folding and runtime IEEE arithmetic must agree. */
   char error[512];
   bool ok = runScript(
-      "LogInfo StrF(1.0 / 3.0)\n"
-      "LogInfo StrF(0.1 + 0.2)\n"
-      "LogInfo StrF(2.0 ^ 10.0)\n",
+      "SetScreenTitle StrF(1.0 / 3.0)\n"
+      "SetScreenTitle StrF(0.1 + 0.2)\n"
+      "SetScreenTitle StrF(2.0 ^ 10.0)\n",
       error, (int)sizeof(error));
   CHECK(ok);
   if (ok)
@@ -894,10 +894,10 @@ static void testRuntimeFloatSemantics()
   }
 
   runAndExpect(
-      "LogInfo Str(42)\n"
-      "LogInfo StrF(1.5)\n"
-      "LogInfo Str(Val(\"123\"))\n"
-      "LogInfo StrF(ValF(\"2.5\"))\n",
+      "SetScreenTitle Str(42)\n"
+      "SetScreenTitle StrF(1.5)\n"
+      "SetScreenTitle Str(Val(\"123\"))\n"
+      "SetScreenTitle StrF(ValF(\"2.5\"))\n",
       "42\n1.500000\n123\n2.500000\n", __LINE__);
 }
 
@@ -961,10 +961,10 @@ static void testStrictConversions()
   expectSemError("If 1 + \"2\" Then\nEndIf\n", "cannot concatenate these types", __LINE__);
   expectSemError("If \"x\" = 1 Then\nEndIf\n", "cannot compare these types", __LINE__);
   expectSemError("Local x = 1 * \"2\"\n", "arithmetic requires numeric values", __LINE__);
-  expectSemError("LogInfo Str(1.5)\n", "use StrF", __LINE__);
+  expectSemError("SetScreenTitle Str(1.5)\n", "use StrF", __LINE__);
   expectSemError("Local x = Int(\"123\")\n", "use Val", __LINE__);
   expectSemError("Local x# = Float(\"1.5\")\n", "use ValF", __LINE__);
-  expectSemError("LogInfo StrF(\"1.5\")\n", "parameter type mismatch", __LINE__);
+  expectSemError("SetScreenTitle StrF(\"1.5\")\n", "parameter type mismatch", __LINE__);
   expectSemError("Local x = Val(123)\n", "parameter type mismatch", __LINE__);
   expectSemError("Dim a(1.5)\n", "array bound must be an integer", __LINE__);
 }
@@ -1000,30 +1000,30 @@ static void testRuntimeLanguageParity()
       "Local n = 2\n"
       "Local p = 7\n"
       "Local q = -2\n"
-      "LogInfo Str(2000000000 + 2000000000)\n"
-      "LogInfo Str(m / n)\n"
-      "LogInfo Str(m Mod n)\n"
-      "LogInfo Str(p / q)\n"
-      "LogInfo Str(p Mod q)\n"
-      "LogInfo Str(1 Shl 31)\n"
-      "LogInfo Str(-1 Shr 1)\n"
-      "LogInfo Str(-8 Sar 1)\n"
-      "LogInfo Str(5 Xor 3)\n"
-      "LogInfo Str(Abs(-5))\n"
-      "LogInfo Str(Sgn(-5))\n",
+      "SetScreenTitle Str(2000000000 + 2000000000)\n"
+      "SetScreenTitle Str(m / n)\n"
+      "SetScreenTitle Str(m Mod n)\n"
+      "SetScreenTitle Str(p / q)\n"
+      "SetScreenTitle Str(p Mod q)\n"
+      "SetScreenTitle Str(1 Shl 31)\n"
+      "SetScreenTitle Str(-1 Shr 1)\n"
+      "SetScreenTitle Str(-8 Sar 1)\n"
+      "SetScreenTitle Str(5 Xor 3)\n"
+      "SetScreenTitle Str(Abs(-5))\n"
+      "SetScreenTitle Str(Sgn(-5))\n",
       "-294967296\n-4\n1\n-4\n-1\n-2147483648\n2147483647\n-4\n6\n5\n-1\n",
       __LINE__);
 
   runAndExpect(
       "Local a# = 1.0 / 3.0\n"
-      "LogInfo StrF(a#)\n"
-      "LogInfo Str(Int(2.5))\n"
-      "LogInfo Str(Int(3.5))\n"
-      "LogInfo Str(Int(-2.5))\n"
-      "LogInfo StrF(2.0 ^ 10.0)\n"
-      "LogInfo StrF(7.5 Mod 2.0)\n"
-      "LogInfo StrF(Abs(-1.5))\n"
-      "LogInfo StrF(Sgn(-1.5))\n",
+      "SetScreenTitle StrF(a#)\n"
+      "SetScreenTitle Str(Int(2.5))\n"
+      "SetScreenTitle Str(Int(3.5))\n"
+      "SetScreenTitle Str(Int(-2.5))\n"
+      "SetScreenTitle StrF(2.0 ^ 10.0)\n"
+      "SetScreenTitle StrF(7.5 Mod 2.0)\n"
+      "SetScreenTitle StrF(Abs(-1.5))\n"
+      "SetScreenTitle StrF(Sgn(-1.5))\n",
       "0.333333\n2\n4\n-2\n1024.000000\n1.500000\n1.500000\n-1.000000\n",
       __LINE__);
 
@@ -1031,24 +1031,24 @@ static void testRuntimeLanguageParity()
       "Local a$ = \"abc\"\n"
       "Local b$ = \"abd\"\n"
       "If a$ < b$ Then\n"
-      "    LogInfo \"lt\"\n"
+      "    SetScreenTitle \"lt\"\n"
       "EndIf\n"
       "If a$ <> b$ Then\n"
-      "    LogInfo \"ne\"\n"
+      "    SetScreenTitle \"ne\"\n"
       "EndIf\n"
       "If \"\" Then\n"
-      "    LogInfo \"bad\"\n"
+      "    SetScreenTitle \"bad\"\n"
       "Else\n"
-      "    LogInfo \"empty\"\n"
+      "    SetScreenTitle \"empty\"\n"
       "EndIf\n"
       "If ((1 Or 4) = 5) And (Not 0) Then\n"
-      "    LogInfo \"bits\"\n"
+      "    SetScreenTitle \"bits\"\n"
       "EndIf\n"
       "If ((1 = 1) = 1) And (((1 = 1) = 0) = 0) Then\n"
-      "    LogInfo \"cmp\"\n"
+      "    SetScreenTitle \"cmp\"\n"
       "EndIf\n"
       "If ((Not 1) = 0) And ((Not 0) = 1) Then\n"
-      "    LogInfo \"notcmp\"\n"
+      "    SetScreenTitle \"notcmp\"\n"
       "EndIf\n",
       "lt\nne\nempty\nbits\ncmp\nnotcmp\n", __LINE__);
 
@@ -1066,29 +1066,29 @@ static void testRuntimeLanguageParity()
       "Function NoRet()\n"
       "    Local x = 3\n"
       "EndFunction\n"
-      "LogInfo Str(Fact(5))\n"
-      "LogInfo Str(Add(2))\n"
-      "LogInfo Str(Add(2, 3))\n"
-      "LogInfo Str(NoRet())\n"
-      "LogInfo Str(g)\n",
+      "SetScreenTitle Str(Fact(5))\n"
+      "SetScreenTitle Str(Add(2))\n"
+      "SetScreenTitle Str(Add(2, 3))\n"
+      "SetScreenTitle Str(NoRet())\n"
+      "SetScreenTitle Str(g)\n",
       "120\n12\n5\n0\n5\n", __LINE__);
 
   runAndExpect(
       "Dim a(2, 1)\n"
       "a(1, 0) = 5\n"
-      "LogInfo Str(a(1, 0) + a(2, 1))\n"
+      "SetScreenTitle Str(a(1, 0) + a(2, 1))\n"
       "Dim s$(2)\n"
       "s$(1) = \"hi\"\n"
-      "LogInfo s$(1) + \"-\" + s$(2)\n"
+      "SetScreenTitle s$(1) + \"-\" + s$(2)\n"
       "Dim f#(2)\n"
       "f#(1) = 1.5\n"
-      "LogInfo StrF(f#(1) + f#(2))\n"
+      "SetScreenTitle StrF(f#(1) + f#(2))\n"
       "Local v[4]\n"
       "v[1] = 7\n"
-      "LogInfo Str(v[1] + v[2])\n"
+      "SetScreenTitle Str(v[1] + v[2])\n"
       "Global gv[2]\n"
       "gv[1] = 9\n"
-      "LogInfo Str(gv[1] + gv[0])\n",
+      "SetScreenTitle Str(gv[1] + gv[0])\n",
       "5\nhi-\n1.500000\n7\n9\n", __LINE__);
 
   runAndExpect(
@@ -1107,21 +1107,21 @@ static void testRuntimeLanguageParity()
       "Insert c Before a\n"
       "Local f:Node = First Node\n"
       "Local l:Node = Last Node\n"
-      "LogInfo Str(f.value) + \",\" + Str(l.value)\n"
+      "SetScreenTitle Str(f.value) + \",\" + Str(l.value)\n"
       "Local total = 0\n"
       "For n:Node = Each Node\n"
       "    total = total + n.value\n"
       "Next\n"
-      "LogInfo Str(total)\n"
-      "LogInfo Str(f.value) + \",\" + StrF(a.pos[1])\n"
+      "SetScreenTitle Str(total)\n"
+      "SetScreenTitle Str(f.value) + \",\" + StrF(a.pos[1])\n"
       "Local h = Handle(a)\n"
       "Delete a\n"
       "Local d:Node = Object:Node(h)\n"
-      "LogInfo Str(d.value)\n"
+      "SetScreenTitle Str(d.value)\n"
       "Delete Each Node\n"
       "Local empty:Node = First Node\n"
       "If empty = Null Then\n"
-      "    LogInfo \"gone\"\n"
+      "    SetScreenTitle \"gone\"\n"
       "EndIf\n",
       "3,2\n6\n3,4.500000\n1\ngone\n", __LINE__);
 
@@ -1132,39 +1132,39 @@ static void testRuntimeLanguageParity()
       "    Field s$\n"
       "EndType\n"
       "Local t:Box = Null\n"
-      "LogInfo Str(t.x) + \"|\" + StrF(t.f#) + \"|\" + t.s$ + \"|\"\n"
+      "SetScreenTitle Str(t.x) + \"|\" + StrF(t.f#) + \"|\" + t.s$ + \"|\"\n"
       "t.x = 2\n"
-      "LogInfo Str(t.x)\n",
+      "SetScreenTitle Str(t.x)\n",
       "0|0.000000||\n0\n", __LINE__);
 
   runAndExpect(
       "Data 10, \"20\", 3.5, \"hello\"\n"
       "Read a, b$, c#, d$\n"
-      "LogInfo Str(a) + \"|\" + b$ + \"|\" + StrF(c#) + \"|\" + d$\n"
+      "SetScreenTitle Str(a) + \"|\" + b$ + \"|\" + StrF(c#) + \"|\" + d$\n"
       "Restore\n"
       "Read x\n"
-      "LogInfo Str(x)\n"
+      "SetScreenTitle Str(x)\n"
       "Select \"b\"\n"
       "    Case \"a\"\n"
-      "        LogInfo \"A\"\n"
+      "        SetScreenTitle \"A\"\n"
       "    Case \"b\", \"c\"\n"
-      "        LogInfo \"BC\"\n"
+      "        SetScreenTitle \"BC\"\n"
       "    Default\n"
-      "        LogInfo \"D\"\n"
+      "        SetScreenTitle \"D\"\n"
       "EndSelect\n"
       "Local i = 0\n"
       "While True\n"
       "    i = i + 1\n"
       "    If i = 3 Then Exit\n"
       "Wend\n"
-      "LogInfo Str(i)\n"
+      "SetScreenTitle Str(i)\n"
       "Repeat\n"
       "    i = i + 1\n"
       "    If i = 5 Then Exit\n"
       "Forever\n"
-      "LogInfo Str(i)\n"
+      "SetScreenTitle Str(i)\n"
       "For j = 3 To 1 Step -1\n"
-      "    LogInfo Str(j)\n"
+      "    SetScreenTitle Str(j)\n"
       "Next\n",
       "10|20|3.500000|hello\n10\nBC\n3\n5\n3\n2\n1\n", __LINE__);
 
@@ -1174,11 +1174,11 @@ static void testRuntimeLanguageParity()
       "Goto Skip\n"
       "x = 2\n"
       ".Skip\n"
-      "LogInfo Str(x)\n"
+      "SetScreenTitle Str(x)\n"
       "Local count = 0\n"
       "Gosub AddTwo\n"
       "Gosub AddTwo\n"
-      "LogInfo Str(count)\n"
+      "SetScreenTitle Str(count)\n"
       "Goto Done\n"
       ".AddTwo\n"
       "count = count + 2\n"
@@ -1245,10 +1245,10 @@ static void testRuntimeLanguageParity()
       "Local b:Item = New Item\n"
       "a.v = 1\n"
       "b.v = 5\n"
-      "LogInfo Str(FindFirst())\n"
-      "LogInfo Str(CountDown())\n"
-      "LogInfo Str(FlowMix())\n"
-      "LogInfo Str(CountItems())\n"
+      "SetScreenTitle Str(FindFirst())\n"
+      "SetScreenTitle Str(CountDown())\n"
+      "SetScreenTitle Str(FlowMix())\n"
+      "SetScreenTitle Str(CountItems())\n"
       "Local g = 0\n"
       "If 1 Then\n"
       "    Gosub Increment\n"
@@ -1257,7 +1257,7 @@ static void testRuntimeLanguageParity()
       "    If i = 4 Then Exit\n"
       "    g = g + i\n"
       "Next\n"
-      "LogInfo Str(g)\n"
+      "SetScreenTitle Str(g)\n"
       "Goto Finish\n"
       ".Increment\n"
       "g = g + 500\n"

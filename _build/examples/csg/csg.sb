@@ -28,10 +28,9 @@ SetLightRadius blue, 14
 ' UVs and a lightmapped material. The returned atlas is a pixmap which must be freed.
 Local atlas:Pixmap = BakeLightmap(Null, 8, 1024, 0, False)
 If atlas <> Null
-	LogInfo "Baked CSG lightmap atlas " + Str(PixmapWidth(atlas)) + "x" + Str(PixmapHeight(atlas))
 	FreePixmap atlas
 Else
-	LogInfo "CSG lightmap bake failed!"
+	CreateMessageBox "SteelBasic", "CSG lightmap bake failed!", MESSAGEBOX_OK
 EndIf
 
 ' Disable lighting on all surfaces so the lightmapped geometry shows without ambient light.

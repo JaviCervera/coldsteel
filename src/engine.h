@@ -15,7 +15,6 @@
 #include "light.h"
 #include "lightmap.h"
 #include "listener.h"
-#include "log.h"
 #include "material.h"
 #include "memblock.h"
 #include "math.h"

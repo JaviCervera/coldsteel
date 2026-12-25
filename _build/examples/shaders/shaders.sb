@@ -6,7 +6,16 @@ Local tex:Texture = LoadTexture("tex.png")
 ' Load a shader shared by both cubes
 Local shader:Shader = LoadShader("shader.vert", "shader.frag", MATERIAL_SOLID)
 If shader = Null
-	LogInfo "Failed to load shader. Make sure the OpenGL driver is active."
+	CreateMessageBox "SteelBasic", "Failed to load shader. Make sure the OpenGL driver is active.", MESSAGEBOX_OK
+	Local dismissed = False
+	While Not dismissed And Not ScreenShouldClose()
+		RefreshScreen
+		While PrepareNextGUIEvent()
+			If GUIEventType() = CONTROL_MESSAGEBOX_OK Or GUIEventType() = CONTROL_MESSAGEBOX_CANCEL
+				dismissed = True
+			EndIf
+		Wend
+	Wend
 	End 0
 EndIf
 

@@ -761,7 +761,7 @@ static void testBasicHighlighter()
 {
   {
     TextDocument doc;
-    doc.loadText("Local x# = 42.5 ' comment\nLogInfo \"hi\"");
+    doc.loadText("Local x# = 42.5 ' comment\nSetScreenTitle \"hi\"");
     BasicHighlighter highlighter;
     highlighter.update(doc);
     CHECK((int)highlighter.spansForLine(0).size() == 4);
@@ -770,7 +770,7 @@ static void testBasicHighlighter()
     CHECK_SPAN(highlighter, 0, 2, 11, 15, BASIC_TOKEN_NUMBER);
     CHECK_SPAN(highlighter, 0, 3, 16, 25, BASIC_TOKEN_COMMENT);
     CHECK((int)highlighter.spansForLine(1).size() == 1);
-    CHECK_SPAN(highlighter, 1, 0, 8, 12, BASIC_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 1, 0, 15, 19, BASIC_TOKEN_STRING);
     CHECK(highlighter.spansForLine(99).empty());
   }
 
@@ -1196,7 +1196,7 @@ static void testBasicSymbols()
   CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 18);
   CHECK(findScriptSymbol(symbols, "nope") == NULL);
   CHECK(findScriptSymbol(symbols, "hidden") == NULL);
-  CHECK(findScriptSymbol(symbols, "LogInfo") == NULL);
+  CHECK(findScriptSymbol(symbols, "SetScreenTitle") == NULL);
 
   irr::core::array<stringc> globals;
   appendScriptSymbolNames(symbols, true, globals);

@@ -6,7 +6,6 @@
 #include <string.h>
 
 #include "core.h"
-#include "log.h"
 #include "material.h"
 #include <ITexture.h>
 #include <IVideoDriver.h>
