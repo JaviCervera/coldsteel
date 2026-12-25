@@ -3710,16 +3710,14 @@ extern "C"
     addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H", editShortcutColumn, 208);
 
     static const char *const programLabels[] = {
-        "Run", "Build Executable", "Build Package", "Symbol Browser"};
+        "Run", "Build Executable", "Symbol Browser"};
     int programShortcutColumn =
-        maxMenuLabelWidth(uiFont, programLabels, 4) + 20;
+        maxMenuLabelWidth(uiFont, programLabels, 3) + 20;
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
     addMenuItem(programMenu, uiFont, "Run", "F5",
                 programShortcutColumn, 301);
     addMenuItem(programMenu, uiFont, "Build Executable", NULL,
                 programShortcutColumn, 302);
-    addMenuItem(programMenu, uiFont, "Build Package", NULL,
-                programShortcutColumn, 303);
     g_sdk->AddMenuSeparator(programMenu);
     addMenuItem(programMenu, uiFont, "Symbol Browser", "F8",
                 programShortcutColumn, 304);
@@ -3800,14 +3798,6 @@ extern "C"
           g_sdk->SetControlTexture(packageButton, packageIcon, 1);
         g_sdk->SetControlTooltip(packageButton, "Build Executable");
       }
-      g_sdk->AddControlItem(toolbar, "   ", 303);
-      buildPackageButton = g_sdk->ControlChild(toolbar, 8);
-      if (buildPackageButton)
-      {
-        if (packageIcon)
-          g_sdk->SetControlTexture(buildPackageButton, packageIcon, 1);
-        g_sdk->SetControlTooltip(buildPackageButton, "Build Package");
-      }
 
       Texture *homeIcon = g_sdk->LoadTexture((g_bindir + "/editor/home.png").c_str());
       prevIcon = g_sdk->LoadTexture((g_bindir + "/editor/prev.png").c_str());
@@ -3816,7 +3806,7 @@ extern "C"
       nextDisabledIcon = createDisabledIcon((g_bindir + "/editor/next.png").c_str());
 
       g_sdk->AddControlItem(toolbar, "   ", 401);
-      helpHomeButton = g_sdk->ControlChild(toolbar, 9);
+      helpHomeButton = g_sdk->ControlChild(toolbar, 8);
       if (helpHomeButton)
       {
         if (homeIcon)
@@ -3824,7 +3814,7 @@ extern "C"
         g_sdk->SetControlTooltip(helpHomeButton, "Home");
       }
       g_sdk->AddControlItem(toolbar, "   ", 402);
-      helpPrevButton = g_sdk->ControlChild(toolbar, 10);
+      helpPrevButton = g_sdk->ControlChild(toolbar, 9);
       if (helpPrevButton)
       {
         if (prevIcon)
@@ -3832,7 +3822,7 @@ extern "C"
         g_sdk->SetControlTooltip(helpPrevButton, "Previous Page");
       }
       g_sdk->AddControlItem(toolbar, "   ", 403);
-      helpNextButton = g_sdk->ControlChild(toolbar, 11);
+      helpNextButton = g_sdk->ControlChild(toolbar, 10);
       if (helpNextButton)
       {
         if (nextIcon)

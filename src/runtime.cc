@@ -122,7 +122,7 @@ struct Options
 
 static void Usage()
 {
-  Error("Usage: steelbasic [run <script.sb> | edit [path ...] | build <script.sb> | package <script.sb> | build-web <script.sb> | path ...]");
+  Error("Usage: steelbasic [run <script.sb> | edit [path ...] | build <script.sb> | build-web <script.sb> | path ...]");
 }
 
 static stringc TrimTrailingSlash(const stringc &dir)
@@ -265,18 +265,11 @@ Options Options::Parse(int argc, char *argv[])
   }
 
   if (strcmp(command, "build") == 0 ||
-      strcmp(command, "package") == 0 ||
-      strcmp(command, "build-package") == 0 ||
       strcmp(command, "build-web") == 0)
   {
     if (argc != 3)
       Usage();
-    if (strcmp(command, "build") == 0)
-      opts.mode = MODE_BUILD;
-    else if (strcmp(command, "package") == 0 || strcmp(command, "build-package") == 0)
-      opts.mode = MODE_PACKAGE;
-    else
-      opts.mode = MODE_BUILD_WEB;
+    opts.mode = (strcmp(command, "build") == 0) ? MODE_BUILD : MODE_BUILD_WEB;
     opts.scriptPath = ResolveScriptPath(argv[2]);
     if (opts.scriptPath == "")
       Error("Script path is not a file.");
@@ -497,7 +490,7 @@ static void Build(const stringc &scriptPath, bool precompile)
   if (!builder.IsReady())
     Error("Could not initialize builder");
   stringc error;
-  if (!builder.Build(scriptPath.c_str(), precompile, error))
+  if (!builder.BuildExecutable(scriptPath.c_str(), "", precompile, error))
     Error(error.c_str());
 }
 
