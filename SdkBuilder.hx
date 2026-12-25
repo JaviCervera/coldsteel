@@ -8,7 +8,7 @@ class SdkBuilder {
 	public static inline var SDK_VERSION = 106;
 
 	public static function main():Void {
-		final root = Xml.parse(File.getContent("coldsteel.xml")).firstElement();
+		final root = Xml.parse(File.getContent("steelbasic.xml")).firstElement();
 		if (!FileSystem.isDirectory("_build/sdk"))
 			FileSystem.createDirectory("_build/sdk");
 		File.saveContent("_build/sdk/sdk.h", getSdkContent(root));
@@ -99,10 +99,10 @@ class SdkBuilder {
 
 	private static function getSdkHeader():String {
 		return '
-#ifndef COLDSTEEL_SDK_H_INCLUDED
-#define COLDSTEEL_SDK_H_INCLUDED
+#ifndef STEELBASIC_SDK_H_INCLUDED
+#define STEELBASIC_SDK_H_INCLUDED
 
-#define COLDSTEEL_SDK_VERSION $SDK_VERSION
+#define STEELBASIC_SDK_VERSION $SDK_VERSION
 
 #ifdef __cplusplus
 extern "C"
@@ -132,32 +132,32 @@ extern "C"
 
 	private static function getSdkFooter():String {
 		return "
-} ColdSteelSDK;
+} SteelBasicSDK;
 
 #ifdef __cplusplus
 } /* extern \"C\" */
 #endif
 
-#endif /* COLDSTEEL_SDK_H_INCLUDED */
+#endif /* STEELBASIC_SDK_H_INCLUDED */
 ";
 	}
 
 	private static function getCreateSdkHeader():String {
 		return "
-inline ColdSteelSDK Scripting_Lua::GetSDK()
+inline SteelBasicSDK Scripting_Pawn::GetSDK()
 {
-  ColdSteelSDK sdk;
-  sdk.RegisterFunction = &Scripting_Lua::RegisterFunction;
-  sdk.GetBoolArg = &Scripting_Lua::GetBoolArg;
-  sdk.GetIntArg = &Scripting_Lua::GetIntArg;
-  sdk.GetFloatArg = &Scripting_Lua::GetFloatArg;
-  sdk.GetStringArg = &Scripting_Lua::GetStringArg;
-  sdk.GetPointerArg = &Scripting_Lua::GetPointerArg;
-  sdk.PushBool = &Scripting_Lua::PushBool;
-  sdk.PushInt = &Scripting_Lua::PushInt;
-  sdk.PushFloat = &Scripting_Lua::PushFloat;
-  sdk.PushString = &Scripting_Lua::PushString;
-  sdk.PushPointer = &Scripting_Lua::PushPointer;
+  SteelBasicSDK sdk;
+  sdk.RegisterFunction = &Scripting_Pawn::RegisterFunction;
+  sdk.GetBoolArg = &Scripting_Pawn::GetBoolArg;
+  sdk.GetIntArg = &Scripting_Pawn::GetIntArg;
+  sdk.GetFloatArg = &Scripting_Pawn::GetFloatArg;
+  sdk.GetStringArg = &Scripting_Pawn::GetStringArg;
+  sdk.GetPointerArg = &Scripting_Pawn::GetPointerArg;
+  sdk.PushBool = &Scripting_Pawn::PushBool;
+  sdk.PushInt = &Scripting_Pawn::PushInt;
+  sdk.PushFloat = &Scripting_Pawn::PushFloat;
+  sdk.PushString = &Scripting_Pawn::PushString;
+  sdk.PushPointer = &Scripting_Pawn::PushPointer;
 ";
 	}
 

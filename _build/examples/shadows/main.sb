@@ -1,0 +1,33 @@
+OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
+SetAmbient RGB(75, 75, 75)
+
+Local cam:Camera = CreateCamera()
+SetCameraClearMode cam, False, True
+SetEntityPosition cam, -150, 150, -200
+SetEntityRotation cam, 30, 30, 0
+
+Local light:Light = CreateLight(LIGHT_POINT)
+SetLightDiffuse light, RGB(255, 155, 180)
+SetLightRadius light, 800
+
+Local texture:Texture = LoadTexture("wall.jpg")
+Local room:Model = LoadModel("room.3ds")
+Local mat:Material = Null
+For i = 1 To EntityNumMaterials(room)
+    mat = EntityMaterial(room, i)
+    SetMaterialSpecular mat, COLOR_BLACK
+    SetMaterialTexture mat, 1, texture
+Next
+
+Local dwarf:Model = LoadModel("dwarf.x")
+SetEntityPosition dwarf, -50, 20, -60
+SetEntityScale dwarf, 2, 2, 2
+SetModelCastShadows dwarf, True
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+    TurnEntity light, 0, 90.0 * DeltaTime(), 0
+    SetEntityPosition light, 0, 150, 0
+    MoveEntity light, 0, 0, -250
+    DrawWorld
+    RefreshScreen
+Wend

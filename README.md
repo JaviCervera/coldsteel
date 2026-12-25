@@ -1,19 +1,67 @@
 ![icon](logo.png)
 
-[![build_emscripten](https://github.com/JaviCervera/coldsteel/actions/workflows/build_emscripten.yml/badge.svg)](https://github.com/JaviCervera/coldsteel/actions/workflows/build_emscripten.yml)
-
-A 3D game engine for Windows 95, macOS, Linux and the web (using Emscripten) released under the GPL3 license. Based on Irrlicht, Lua and SoLoud.
+A 3D game engine for Windows 95, macOS, Linux and the web (using Emscripten) released under the GPL3 license. Scripted with SteelBasic and based on Irrlicht, SoLoud and Pawn.
 
 ## Features
 
-- **Lua scripting** — full game logic in Lua with automatic bindings
-- **3D rendering** — hardware-accelerated via Irrlicht (OpenGL, Direct3D)
-- **Audio** — positional sound and music via SoLoud
-- **GUI** — built-in UI controls (buttons, edit boxes, lists, etc.)
-- **Sprites & particles** — billboard sprites, terrain, water, lightmaps
-- **Builder SDK** — extend the engine with C++ plugins
-- **Cross-platform** — Windows, Linux, macOS, **Web** (Emscripten)
-- **Haxe bindings** — use ColdSteel from Haxe
+- **SteelBasic scripting** - modern, strictly typed Basic compiled to Pawn AMX bytecode
+- **Built-in editor** - syntax highlighting, completion, symbols, help viewer, run and package actions
+- **3D rendering** - hardware-accelerated via Irrlicht (OpenGL, Direct3D)
+- **Audio** - positional sound and music via SoLoud
+- **GUI** - built-in UI controls (buttons, edit boxes, lists, etc.)
+- **Sprites & particles** - billboard sprites, terrain, water, lightmaps
+- **Builder SDK** - generated C header for engine integrations
+- **Cross-platform** - Windows, Linux, macOS, **Web** (Emscripten)
+- **Haxe bindings** - use the engine API from Haxe
+
+## SteelBasic
+
+Scripts use the `.sb` extension and modern/strict Blitz-style syntax:
+
+```basic
+Const MESSAGE$ = "Hello, world!"
+
+OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
+Local font:Font = LoadFont("greenscr_12.xml")
+Local textX# = 2.0
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+    ClearScreen COLOR_DARKGRAY
+    DrawText font, MESSAGE$, Int(textX#), 20, COLOR_WHITE
+    textX# = textX# + 100.0 * DeltaTime()
+    RefreshScreen
+Wend
+```
+
+- `'` line comments and `/* ... */` block comments
+- `;` separates statements on one line
+- Type tags: `#` float (IEEE-754), `$` string, `:Type` opaque/custom types, optional `%` integer
+- Single-word closers: `EndIf`, `ElseIf`, `EndFunction`, `EndType`, `EndSelect`
+- `.` accesses fields; `\` and spaced closers are rejected
+- Strict declarations: first assignment declares a local; reading an undeclared or unassigned variable is an error
+- Strongly typed values: integers widen to floats automatically, but floats require `Int()` to narrow and number/string conversions require explicit calls (`Str`, `StrF`, `Val`, `ValF`)
+- Built-in `Type` objects and lists, `Dim` arrays, `Data`/`Read`, functions, loops and `End` program termination
+- Engine API and constants are generated from the C headers; language extras such as `Int`, `Float`, `Str`, `Abs`, `Sgn` and `Pi` remain intrinsics
+
+Source files are compiled in-process through the embedded Pawn compiler into AMX bytecode. The runtime executes the bytecode in the portable Pawn interpreter.
+
+## Running and building scripts
+
+```bash
+# Compile and run a script (working directory becomes the script directory)
+steelbasic run path/to/game.sb
+
+# Package path/to/game.sb as path/to/game.exe (or .app) plus path/to/data.bin
+steelbasic build path/to/game.sb
+
+# Package a web bundle into path/to/game.build/
+steelbasic build-web path/to/game.sb
+
+# Open the editor on one or more files
+steelbasic edit path/to/game.sb
+```
+
+A packaged application contains its assets and `__bytecode__` in `data.bin`. Starting the executable without arguments loads `data.bin` from the working directory, or from the executable directory as a fallback. Starting `steelbasic` without arguments opens the editor unless a `data.bin` is available.
 
 ## Building
 
@@ -23,8 +71,7 @@ A 3D game engine for Windows 95, macOS, Linux and the web (using Emscripten) rel
 build.bat
 ```
 
-Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python, Doxygen.
-When [Emscripten](https://emscripten.org) is installed the web build runs automatically.
+Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `build.bat --emscripten` to build only the web runtime and `build.bat --all-drivers` to enable all Irrlicht drivers.
 
 ### Linux / macOS
 
@@ -32,86 +79,30 @@ When [Emscripten](https://emscripten.org) is installed the web build runs automa
 ./build.sh
 ```
 
-Requires g++/clang++, SWIG, CMake, Haxe, Python 3, Doxygen.
-When [Emscripten](https://emscripten.org) is installed the web build runs automatically.
+Requires g++/clang++, SWIG, CMake, Haxe, Python 3 and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `./build.sh --emscripten` to build only the web runtime and `./build.sh --all-drivers` to enable all Irrlicht drivers.
 
-To build only the web target (used by CI):
+Build outputs go to `_build/`. Generated sources include:
 
-```
-./build.sh --emscripten
-```
+- `steelbasic.xml` from `swig -xml -xmllite -c++ steelbasic.i`
+- `_build/sdk/sdk.h` and `src/internal/get_sdk_impl.h` from `SdkBuilder`
+- `_build/sdk/steelbasic.inc`, `src/compiler/blitz/steelbasic_api.c`, `src/compiler/blitz/steelbasic_pawn_embed.c` and `src/pawn_wrapper.cc` from `PawnWrapperBuilder`
+- `_build/help` and `_build/help/symbols.txt` from Doxygen plus `gen_doc.py`
 
-Build outputs go to `_build/`.
+## Examples
 
-## Creating a module
-
-ColdSteel can be extended with C/C++ shared libraries (`.dll`/`.dylib`/`.so`) that are loaded at runtime.
-
-### Module structure
-
-A module is a shared library that exports one entry point: `<name>_load`. ColdSteel calls it when Lua runs `load("<name>")`.
-
-```c
-// mymodule.c
-#include "sdk.h"
-
-static ColdSteelSDK *g_sdk = NULL;
-
-static int MyFunc(void *context)
-{
-    int a = g_sdk->GetIntArg(context, 1);
-    int b = g_sdk->GetIntArg(context, 2);
-    g_sdk->PushInt(context, a + b);
-    return 1;
-}
-
-extern "C" int mymodule_load(ColdSteelSDK *sdk)
-{
-    g_sdk = sdk;
-    g_sdk->RegisterFunction("MyFunc", MyFunc);
-    return COLDSTEEL_SDK_VERSION;
-}
-```
-
-### Compiling
-
-Point your compiler at the ColdSteel SDK headers and link nothing else — the SDK struct provides all engine access.
+The `_build/examples` directory contains complete `.sb` examples covering rendering, lighting, lightmaps, CSG, shaders, terrain, particles, sprites, sound, input and procedural geometry. Build or run an example with its `main.sb`, for example:
 
 ```bash
-g++ -shared -o mymodule.so mymodule.c -I path/to/coldsteel/_build/sdk
+steelbasic run _build/examples/box/main.sb
 ```
 
-(Replace `.so` with `.dll` on Windows or `.dylib` on macOS.)
+## Tests
 
-### Emscripten (Web)
-
-Modules work on the web target too. Compile with the same Emscripten SDK used to build ColdSteel:
+The CMake build produces two console test executables on desktop platforms:
 
 ```bash
-emcc -shared -o mymodule.wasm mymodule.c -I path/to/coldsteel/_build/sdk
+_CMAKE/_STEELBASIC/compiler_tests
+_CMAKE/_STEELBASIC/editor_tests
 ```
 
-Deploy `mymodule.wasm` as a static asset alongside the game output (`.js`, `.wasm`, `.html`, `.data`). ColdSteel fetches it at runtime when `load()` is called.
-
-The Lua usage is identical to the desktop version.
-
-### Using from Lua
-
-```lua
-load("mymodule")
-print(MyFunc(3, 4))   --> 7
-```
-
-If the module was compiled against a different `COLDSTEEL_SDK_VERSION` than the running ColdSteel, `load` will fail with a clear error message.
-
-### Notes
-
-- The `_load` function **must** return `COLDSTEEL_SDK_VERSION` — otherwise loading fails.
-- The `context` pointer passed to your registered function is the Lua state; use the SDK's `Get*Arg` / `Push*` helpers to marshal arguments and return values.
-- The return value of your registered function is the number of values you pushed onto the Lua stack.
-
-## TODO
-
-* Built in editor.
-* Add Pelican gh page website.
-* Add itch.io page with precompiled binary for Win95 (7z self-extract archive?).
+`compiler_tests` covers modern syntax, strict analysis, IEEE-754 float semantics, binding metadata, the pointer handle table and end-to-end AMX execution. It also accepts `--check file.sb...` to compile scripts and print diagnostics. `editor_tests` covers the document model, SteelBasic highlighting, symbols, completion, file utilities, package paths and display configuration.

@@ -1,0 +1,54 @@
+OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
+SetAmbient COLOR_BLACK
+
+' Build the CSG solid: carve a rectangular room out of solid space, carve a hallway at
+' the far end, then add a column in the middle of the room. Save the result as a model.
+Local csg:CSGBuilder = CreateCsg()
+AddCsgBox csg, CSG_SUBTRACT, Null, 0, 0, 0, 0, 0, 0, 20, 10, 16, 0, 0, 0, 1, 1
+AddCsgBox csg, CSG_SUBTRACT, Null, 0, -2, -12, 0, 0, 0, 6, 6, 8, 0, 0, 0, 1, 1
+AddCsgBox csg, CSG_ADD, Null, 0, 0, 0, 0, 0, 0, 2, 10, 2, 0, 0, 0, 1, 1
+Local mesh:Mesh = CsgMesh(csg)
+Local room:Model = CreateModel(mesh)
+FreeMesh mesh
+FreeCsg csg
+
+' Lights: a white light on the ceiling, offset towards the far end so the column casts its
+' shadow towards the camera, and a blue light inside the hallway.
+Local white:Light = CreateLight(LIGHT_POINT)
+SetEntityPosition white, 0, 4.8, -3.5
+SetLightDiffuse white, COLOR_WHITE
+SetLightRadius white, 30
+
+Local blue:Light = CreateLight(LIGHT_POINT)
+SetEntityPosition blue, 0, 0, -12
+SetLightDiffuse blue, COLOR_BLUE
+SetLightRadius blue, 14
+
+' Bake the lightmap: every static mesh under the root (Null = whole scene) receives lightmap
+' UVs and a lightmapped material. The returned atlas is a pixmap which must be freed.
+Local atlas:Pixmap = BakeLightmap(Null, 8, 1024, 0, False)
+If atlas <> Null Then
+    LogInfo "Baked CSG lightmap atlas " + Str(PixmapWidth(atlas)) + "x" + Str(PixmapHeight(atlas))
+    FreePixmap atlas
+Else
+    LogInfo "CSG lightmap bake failed!"
+EndIf
+
+' Disable lighting on all surfaces so the lightmapped geometry shows without ambient light.
+Local mats = EntityNumMaterials(room)
+For i = 1 To mats
+    SetMaterialFlag EntityMaterial(room, i), FLAG_LIGHTING, False
+Next
+
+' Camera outside the room, looking in through the culled front wall. The white light sits
+' between the column and the far end, so the column's shadow stretches towards the camera.
+Local cam:Camera = CreateCamera()
+SetCameraClearColor cam, COLOR_BLACK
+SetEntityPosition cam, 0, 1.5, -8
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+    TurnEntity room, 0, 30.0 * DeltaTime(), 0
+    DrawWorld
+    DrawText Null, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+    RefreshScreen
+Wend

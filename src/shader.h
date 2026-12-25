@@ -1,7 +1,7 @@
 /**
  * @file
  * Custom shaders let you replace the default rendering pipeline with your own GLSL programs.
- * Shaders are attached to materials and expose uniform variables driven from Lua.
+ * Shaders are attached to materials and expose uniform variables driven from SteelBasic scripts.
  */
 #pragma once
 

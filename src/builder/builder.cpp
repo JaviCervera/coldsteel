@@ -3,14 +3,16 @@
 extern "C"
 {
 
-  void Build(const char *dir, bool precompile, Builder::PrintCallback print)
+  void Build(const char *script_path, bool precompile, Builder::PrintCallback print)
   {
-    Builder(print).Build(dir, precompile);
+    irr::core::stringc error;
+    Builder(print).Build(script_path, precompile, error);
   }
 
-  void BuildWeb(const char *dir, bool precompile, Builder::PrintCallback print)
+  void BuildWeb(const char *script_path, bool precompile, Builder::PrintCallback print)
   {
-    Builder(print).BuildWeb(dir, precompile);
+    irr::core::stringc error;
+    Builder(print).BuildWeb(script_path, precompile, error);
   }
 
 } // extern "C"

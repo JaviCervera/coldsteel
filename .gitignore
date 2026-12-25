@@ -36,7 +36,7 @@
 _build/*
 !_build/LICENSE
 !_build/README.md
-!_build/coldsteel.icns
+!_build/steelbasic.icns
 !_build/editor
 !_build/geany
 !_build/help
@@ -51,5 +51,7 @@ _CMAKE
 doc_out
 TDM-GCC-32
 src/internal/get_sdk_impl.h
-src/lua_wrapper.cc
+src/pawn_wrapper.cc
+src/compiler/blitz/steelbasic_api.c
+src/compiler/blitz/steelbasic_pawn_embed.c
 !upx.exe

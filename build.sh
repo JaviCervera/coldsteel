@@ -10,9 +10,17 @@ else
     FONTTOOL_LIBS="-lIrrlicht -lGL -lX11 -lXxf86vm -lEGL -lpthread -s -static-libgcc -static-libstdc++ -flto -Wl,--gc-sections"
 fi
 
+generate_bindings() {
+  echo "# Generating SDK header and Pawn binding ..."
+  swig -xml -xmllite -c++ -o steelbasic.xml steelbasic.i
+  haxe -m SdkBuilder --interp
+  haxe --run PawnWrapperBuilder
+  rm steelbasic.xml
+}
+
 emscripten_build() {
   mkdir -p _CMAKE/_IRRLICHT_EMSCRIPTEN
-  mkdir -p _CMAKE/_COLDSTEEL_EMSCRIPTEN
+  mkdir -p _CMAKE/_STEELBASIC_EMSCRIPTEN
 
   echo "# Building Irrlicht (Emscripten) ..."
   cd lib/irrlicht190_ogles
@@ -21,25 +29,21 @@ emscripten_build() {
   emmake make NDEBUG=1 CPATH="" -j8
   cd ../..
 
-  echo "# Building ColdSteel (Emscripten) ..."
-  emcmake cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_COLDSTEEL_EMSCRIPTEN
-  cd _CMAKE/_COLDSTEEL_EMSCRIPTEN
+  echo "# Building steelbasic (Emscripten) ..."
+  emcmake cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_STEELBASIC_EMSCRIPTEN
+  cd _CMAKE/_STEELBASIC_EMSCRIPTEN
   emmake make NDEBUG=1 -j8
-  mv coldsteel.html ../../_build/coldsteel.html
-  mv coldsteel.js ../../_build/coldsteel.js
-  mv coldsteel.data ../../_build/coldsteel.data
-  mv coldsteel.wasm ../../_build/coldsteel.wasm
+  mv steelbasic.html ../../_build/steelbasic.html
+  mv steelbasic.js ../../_build/steelbasic.js
+  mv steelbasic.data ../../_build/steelbasic.data
+  mv steelbasic.wasm ../../_build/steelbasic.wasm
   cd ../..
 }
 
-LUAJIT=0
 ALLDRIVERS=0
 EMSCRIPTEN_ONLY=0
 for arg in "$@"; do
   case "$arg" in
-    --luajit)
-      LUAJIT=1
-      ;;
     --all-drivers)
       ALLDRIVERS=1
       ;;
@@ -49,11 +53,9 @@ for arg in "$@"; do
   esac
 done
 
+generate_bindings
+
 if [ "$EMSCRIPTEN_ONLY" = "1" ]; then
-  echo "# Generating Lua wrapper ..."
-  swig -xml -xmllite -c++ -o coldsteel.xml coldsteel.i
-  haxe --run LuaWrapperBuilder
-  rm coldsteel.xml
   if ! command -v emcmake >/dev/null 2>&1; then
     echo "Emscripten SDK not found!" >&2
     exit 1
@@ -64,14 +66,8 @@ fi
 
 # ---- Desktop build ----
 
-echo "# Generating SDK header and Lua wrapper ..."
-swig -xml -xmllite -c++ -o coldsteel.xml coldsteel.i
-haxe -m SdkBuilder --interp
-haxe --run LuaWrapperBuilder
-rm coldsteel.xml
-
 echo "# Creating folders for CMake ..."
-mkdir -p _CMAKE/_COLDSTEEL
+mkdir -p _CMAKE/_STEELBASIC
 mkdir -p _CMAKE/_IRRLICHT
 
 echo "# Building Irrlicht (Desktop) ..."
@@ -85,28 +81,12 @@ cd ../../_CMAKE/_IRRLICHT
 make -j8
 cd ../..
 
-if [ "$LUAJIT" = "1" ]; then
-  echo "# Building LuaJIT ..."
-  mkdir -p _CMAKE/_LUAJIT
-  if [ "$(uname)" = "Darwin" ]; then
-    export MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | awk -F. '{print $1"."$2}')
-  fi
-  make -C lib/luajit-2.1/src -j8 BUILDMODE=static
-  cp lib/luajit-2.1/src/libluajit.a _CMAKE/_LUAJIT/libluajit.a
-  rm -f lib/luajit-2.1/src/*.o lib/luajit-2.1/src/host/*.o
-  rm -f lib/luajit-2.1/src/libluajit.a
-  rm -f lib/luajit-2.1/src/host/minilua lib/luajit-2.1/src/host/buildvm
-fi
-
-echo "# Building coldsteel (Desktop) ..."
-if [ "$LUAJIT" = "1" ]; then
-  cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DLUAJIT=ON -B _CMAKE/_COLDSTEEL
-else
-  cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_COLDSTEEL
-fi
-cd _CMAKE/_COLDSTEEL
+echo "# Building steelbasic (Desktop) ..."
+cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_STEELBASIC
+cd _CMAKE/_STEELBASIC
 make -j8
-mv coldsteel ../../_build/coldsteel
+mv steelbasic ../../_build/steelbasic
+mv runtime ../../_build/runtime.dat
 cd ../..
 
 echo "# Building fonttool ..."
@@ -114,9 +94,9 @@ $CXX -std=c++98 -Os -D_IRR_STATIC_LIB_ -ffunction-sections -fdata-sections -flto
 
 # ---- Web (Emscripten) build ----
 
-if [ "$LUAJIT" != "1" ] && command -v emcmake >/dev/null 2>&1; then
+if command -v emcmake >/dev/null 2>&1; then
   emscripten_build
-elif [ "$LUAJIT" != "1" ]; then
+else
   echo "# Emscripten SDK not found, skipping web build ..."
 fi
 
@@ -124,9 +104,9 @@ fi
 
 echo "# Generating Haxe wrappers ..."
 mkdir -p _build/haxe
-swig -xml -xmllite -c++ -o _build/haxe/coldsteel.xml coldsteel.i
+swig -xml -xmllite -c++ -o _build/haxe/steelbasic.xml steelbasic.i
 haxe --run HaxeWrapperBuilder
-rm _build/haxe/coldsteel.xml
+rm _build/haxe/steelbasic.xml
 
 # ---- Documentation ----
 

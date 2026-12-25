@@ -5,7 +5,10 @@ class Scripting
 public:
   static Scripting &Get();
   virtual void Reset() = 0;
+  // Compiles and executes a SteelBasic source file (.sb).
   virtual bool Load(const char *filename) = 0;
+  // Loads and executes a compiled AMX from the virtual filesystem/archive.
+  virtual bool LoadBytecode(const char *filename) = 0;
   virtual const char *Error() const = 0;
   virtual void *GetSDKPtr() = 0;
 };

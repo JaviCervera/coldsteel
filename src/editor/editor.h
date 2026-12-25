@@ -2,6 +2,11 @@
 
 #include "../../_build/sdk/sdk.h"
 
+enum
+{
+  EDITOR_FPS_LIMIT = 60
+};
+
 enum EditorRunResult
 {
   EDITOR_RESULT_EXIT = 0,
@@ -14,10 +19,10 @@ extern "C"
 {
 #endif
 
-int editor_load(ColdSteelSDK *sdk, const char *bindir);
+int editor_load(SteelBasicSDK *sdk, const char *bindir);
 void editor_queue_open_path(const char *path);
 int editor_run();
-const char *editor_current_run_dir();
+const char *editor_current_run_script();
 void editor_set_status_message(const char *message);
 void editor_set_error_message(const char *message);
 bool editor_is_fullscreen();

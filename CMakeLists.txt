@@ -2,34 +2,53 @@
 cmake_minimum_required(VERSION 3.5)
 
 #Define project
-project(coldsteel)
-
-#Options
-option(LUAJIT "Use LuaJIT instead of Lua" OFF)
-
-#LuaJIT is not compatible with Emscripten
-if (LUAJIT AND ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
-	message(FATAL_ERROR "LuaJIT is not compatible with Emscripten.")
-endif()
+project(steelbasic)
 
 #Define file groups
 file(
 	GLOB
-	COLDSTEEL_FILES
+	STEELBASIC_SOLOUD_FILES
 	"lib/soloud/src/audiosource/wav/*.cpp"
 	"lib/soloud/src/audiosource/wav/stb_vorbis.c"
 	"lib/soloud/src/backend/alsa/soloud_alsa.cpp"
 	"lib/soloud/src/backend/coreaudio/soloud_coreaudio.cpp"
 	"lib/soloud/src/backend/winmm/soloud_winmm.cpp"
-	"lib/soloud/src/core/*.cpp"
-	"src/*.cpp"
-	"src/internal/*.cpp")
+	"lib/soloud/src/core/*.cpp")
 file(
 	GLOB
-	COLDSTEEL_EXE_FILES
+	STEELBASIC_SRC_FILES
+	"src/*.cpp"
+	"src/internal/*.cpp"
+	"src/script/*.c")
+file(
+	GLOB
+	STEELBASIC_EXE_FILES
 	"src/*.cc"
 	"src/internal/*.cc"
 	"src/runtime.rc")
+file(
+	GLOB
+	STEELBASIC_COMPILER_FILES
+	"src/compiler/*.c"
+	"src/compiler/blitz/*.c"
+	"src/compiler/core/*.c")
+set(STEELBASIC_PAWN_FILES
+	lib/pawn/amx/amx.c
+	lib/pawn/amx/amxfloat.c
+	lib/pawn/compiler/sc2.c
+	lib/pawn/compiler/sc3.c
+	lib/pawn/compiler/sc4.c
+	lib/pawn/compiler/sc5.c
+	lib/pawn/compiler/sc6.c
+	lib/pawn/compiler/sc7.c
+	lib/pawn/compiler/scexpand.c
+	lib/pawn/compiler/sci18n.c
+	lib/pawn/compiler/sclist.c
+	lib/pawn/compiler/scmemfil.c
+	lib/pawn/compiler/scstate.c
+	lib/pawn/compiler/scvars.c
+	lib/pawn/compiler/lstring.c
+	lib/pawn/compiler/memfile.c)
 file(
 	GLOB
 	BUILDER_FILES
@@ -40,16 +59,11 @@ file(
 	EDITOR_FILES
 	"src/editor/*.cpp")
 
-#Handle Lua sources (LuaJIT uses a prebuilt static library instead)
-if (LUAJIT)
-	set(COLDSTEEL_LUA_SOURCES "")
-else()
-	file(GLOB COLDSTEEL_LUA_SOURCES "lib/lua/*.c")
-endif()
-
 #Add header and lib directories
 include_directories(
 	${INCLUDE_DIRECTORIES}
+	${CMAKE_CURRENT_SOURCE_DIR}/src/compiler
+	${CMAKE_CURRENT_SOURCE_DIR}/lib/pawn/amx
 	${CMAKE_CURRENT_SOURCE_DIR}/lib/irrlicht190_ogles/include
 	${CMAKE_CURRENT_SOURCE_DIR}/lib/stb
 	${CMAKE_CURRENT_SOURCE_DIR}/lib/soloud/include)
@@ -59,46 +73,72 @@ else (${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 	link_directories(${LINK_DIRECTORIES} ${CMAKE_CURRENT_SOURCE_DIR}/_CMAKE/_IRRLICHT)
 endif (${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 
+if (NOT MSVC)
+	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=gnu99")
+endif()
+
 #Add executable targets
-add_executable(coldsteel ${COLDSTEEL_FILES} ${COLDSTEEL_EXE_FILES} ${COLDSTEEL_LUA_SOURCES})
+add_executable(steelbasic
+	${STEELBASIC_SOLOUD_FILES}
+	${STEELBASIC_SRC_FILES}
+	${STEELBASIC_EXE_FILES}
+	${STEELBASIC_COMPILER_FILES}
+	${STEELBASIC_PAWN_FILES})
+target_sources(steelbasic PRIVATE ${BUILDER_FILES})
 if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
-	target_sources(coldsteel PRIVATE ${BUILDER_FILES} ${EDITOR_FILES})
+	target_sources(steelbasic PRIVATE ${EDITOR_FILES})
+	add_executable(runtime
+		${STEELBASIC_SOLOUD_FILES}
+		${STEELBASIC_SRC_FILES}
+		${STEELBASIC_EXE_FILES}
+		src/win95_fix.cpp
+		lib/pawn/amx/amx.c
+		lib/pawn/amx/amxfloat.c)
+	target_compile_definitions(runtime PRIVATE STEELBASIC_RUNTIME_ONLY)
 	add_executable(editor_tests
 		src/editor/tests/editor_tests.cpp
+		src/editor/basic_completion.cpp
+		src/editor/basic_highlighter.cpp
+		src/editor/basic_symbols.cpp
 		src/editor/display_config.cpp
 		src/editor/file_utils.cpp
 		src/editor/help_document.cpp
-		src/editor/lua_completion.cpp
-		src/editor/lua_highlighter.cpp
-		src/editor/lua_symbols.cpp
 		src/editor/project_package.cpp
 		src/editor/text_document.cpp
 		src/editor/text_editor.cpp
 		src/editor/text_search.cpp)
+	add_executable(compiler_tests
+		src/compiler/tests/compiler_tests.cpp
+		${STEELBASIC_COMPILER_FILES}
+		${STEELBASIC_PAWN_FILES}
+		src/script/script_pointer.c
+		src/script/script_string.c
+		src/script/script_float.c
+		src/script/script_object.c
+		src/script/script_array.c
+		src/script/script_data.c
+		src/script/script_math.c
+		src/script/script_blitz.c)
+	target_include_directories(compiler_tests PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/src/script
+		${CMAKE_CURRENT_SOURCE_DIR}/src/compiler)
 endif()
 
 enable_testing()
 if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 	add_test(NAME editor_tests COMMAND editor_tests)
+	add_test(NAME compiler_tests COMMAND compiler_tests)
 endif()
 
-#Lua include directories (target-specific)
-if (LUAJIT)
-	target_include_directories(coldsteel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/luajit-2.1/src)
-else()
-	target_include_directories(coldsteel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/lua)
-endif()
-target_include_directories(coldsteel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/_build/sdk)
-target_include_directories(coldsteel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/irrlicht190_ogles/source/Irrlicht/zlib)
-
-#Link LuaJIT static library (prebuilt by build script)
-if (LUAJIT)
-	set(LUAJIT_LIB "${CMAKE_CURRENT_SOURCE_DIR}/_CMAKE/_LUAJIT/libluajit.a")
-	if (NOT EXISTS ${LUAJIT_LIB})
-		message("Run build script with --luajit first.")
-		message(FATAL_ERROR "LuaJIT library not found at ${LUAJIT_LIB}.")
-	endif()
-	target_link_libraries(coldsteel ${LUAJIT_LIB})
+target_include_directories(steelbasic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/_build/sdk)
+target_include_directories(steelbasic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/irrlicht190_ogles/source/Irrlicht/zlib)
+if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+	target_include_directories(runtime PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/_build/sdk)
+	target_include_directories(runtime PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/lib/irrlicht190_ogles/source/Irrlicht/zlib)
+	target_include_directories(editor_tests PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/_build/sdk)
 endif()
 
 #Add platform specific options
@@ -111,44 +151,47 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Windows")
 		set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} /OPT:REF /OPT:ICF")
 	else (MSVC)
 		message("Platform is Windows (MinGW)")
-		set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -march=i586 -ffunction-sections -fdata-sections")
-		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=i586 -std=c++98 -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections")
+		set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -march=i586 -ffunction-sections")
+		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=i586 -std=c++98 -fno-exceptions -fno-rtti -ffunction-sections")
 		set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -s -static -Wl,--gc-sections -Wl,--major-subsystem-version,4 -Wl,--minor-subsystem-version,0")
 		set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -s -static -Wl,--gc-sections -Wl,--major-subsystem-version,4 -Wl,--minor-subsystem-version,0")
 	endif (MSVC)
-	target_link_libraries(coldsteel -mwindows -lIrrlicht -lopengl32 -lwinmm ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(steelbasic -mwindows -lIrrlicht -lopengl32 -lwinmm ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(runtime -mwindows -lIrrlicht -lopengl32 -lwinmm ${TARGET_LINK_LIBRARIES})
 elseif (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
 	message("Platform is macOS")
 	add_definitions(-DWITH_COREAUDIO)
-	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffunction-sections -fdata-sections -flto")
-	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++98 -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -flto")
+	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffunction-sections -flto")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++98 -fno-exceptions -fno-rtti -ffunction-sections -flto")
 	set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -flto -Wl,-dead_strip -Wl,-x")
 	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -flto -Wl,-dead_strip -Wl,-x")
-	target_link_libraries(coldsteel -lIrrlicht "-framework AudioToolbox" "-framework Cocoa" "-framework IOKit" "-framework OpenGL" ${TARGET_LINK_LIBRARIES})
-	target_link_libraries(coldsteel -ldl ${TARGET_LINK_LIBRARIES})
-	add_custom_command(TARGET coldsteel POST_BUILD COMMAND codesign --force --sign - $<TARGET_FILE:coldsteel>)
+	target_link_libraries(steelbasic -lIrrlicht "-framework AudioToolbox" "-framework Cocoa" "-framework IOKit" "-framework OpenGL" ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(steelbasic -ldl -lm ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(runtime -lIrrlicht "-framework AudioToolbox" "-framework Cocoa" "-framework IOKit" "-framework OpenGL" ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(runtime -ldl -lm ${TARGET_LINK_LIBRARIES})
+	add_custom_command(TARGET steelbasic POST_BUILD COMMAND codesign --force --sign - $<TARGET_FILE:steelbasic>)
+	add_custom_command(TARGET runtime POST_BUILD COMMAND codesign --force --sign - $<TARGET_FILE:runtime>)
 elseif (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
 	message("Platform is Linux")
 	add_definitions(-DWITH_ALSA)
-	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffunction-sections -fdata-sections -flto")
-	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++98 -fno-exceptions -fno-rtti -fPIC -ffunction-sections -fdata-sections -flto")
+	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffunction-sections -flto")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++98 -fno-exceptions -fno-rtti -fPIC -ffunction-sections -flto")
 	set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -s -flto -Wl,--gc-sections")
 	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -s -flto -Wl,--gc-sections")
-	target_link_libraries(coldsteel -lIrrlicht -lasound -lGL -lX11 -lXxf86vm -lEGL ${TARGET_LINK_LIBRARIES})
-	target_link_libraries(coldsteel -ldl ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(steelbasic -lIrrlicht -lasound -lGL -lX11 -lXxf86vm -lEGL ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(steelbasic -ldl -lm ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(runtime -lIrrlicht -lasound -lGL -lX11 -lXxf86vm -lEGL ${TARGET_LINK_LIBRARIES})
+	target_link_libraries(runtime -ldl -lm ${TARGET_LINK_LIBRARIES})
 elseif (${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
 	message("Platform is Emscripten")
 	add_definitions(-DWITH_OPENAL -DSOLOUD_STATIC_OPENAL)
-	target_sources(coldsteel PRIVATE
+	target_sources(steelbasic PRIVATE
 		lib/soloud/src/backend/openal/soloud_openal.cpp
 		lib/soloud/src/backend/openal/soloud_openal_dll.c)
 	set_source_files_properties(lib/soloud/src/backend/openal/soloud_openal_dll.c PROPERTIES LANGUAGE CXX)
-	if (NOT LUAJIT)
-		target_compile_definitions(coldsteel PRIVATE ${COMPILE_DEFINITIONS} -DLUA_USE_LONGJMP)
-	endif()
 	set(CMAKE_EXECUTABLE_SUFFIX ".html")
-	set(CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS} "-fno-exceptions -fno-rtti -fstrict-aliasing	-U__STRICT_ANSI__ -fPIC -ffunction-sections -fdata-sections -flto")
-	set(CMAKE_C_FLAGS ${CMAKE_C_FLAGS} "-fPIC -ffunction-sections -fdata-sections -flto")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-exceptions -fno-rtti -fstrict-aliasing -U__STRICT_ANSI__ -fPIC -ffunction-sections -flto")
+	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fPIC -ffunction-sections -flto")
 	set(CMAKE_EXE_LINKER_FLAGS ${CMAKE_EXE_LINKER_FLAGS} "-lIrrlicht -lGL --preload-file ../../data.bin@/ -s MAIN_MODULE=2 -s ALLOW_MEMORY_GROWTH=1 -s NO_EXIT_RUNTIME=1 -s USE_SDL=1 -s ASYNCIFY -s MINIFY_HTML=0 -flto")
 else (${CMAKE_SYSTEM_NAME} MATCHES "Windows")
 	message("Unrecognized platform " ${CMAKE_SYSTEM_NAME})

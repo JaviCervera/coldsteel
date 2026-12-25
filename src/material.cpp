@@ -203,7 +203,7 @@ extern "C"
     if (types.empty())
     {
       types.set(EMT_SOLID, MATERIAL_SOLID);
-      // Map all Irrlicht lightmap variants to the closest ColdSteel type.
+      // Map all Irrlicht lightmap variants to the closest SteelBasic type.
       types.set(EMT_LIGHTMAP, MATERIAL_LIGHTMAP);
       types.set(EMT_LIGHTMAP_ADD, MATERIAL_LIGHTMAP);
       types.set(EMT_LIGHTMAP_M2, MATERIAL_LIGHTMAP2X);

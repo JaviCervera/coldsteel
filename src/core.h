@@ -26,11 +26,11 @@ extern "C"
   EXPORT int CALL Millisecs();
 
   /**
-   * Exits the application.
+   * Terminates the application and returns the given exit code.
    *
    * @param code The exit code to return.
    */
-  EXPORT void CALL Exit(int code);
+  EXPORT void CALL End(int code);
 
   /**
    * Executes a system shell command.

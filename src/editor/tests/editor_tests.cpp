@@ -1,9 +1,9 @@
 #include "../display_config.h"
 #include "../file_utils.h"
+#include "../basic_completion.h"
+#include "../basic_highlighter.h"
+#include "../basic_symbols.h"
 #include "../help_document.h"
-#include "../lua_completion.h"
-#include "../lua_highlighter.h"
-#include "../lua_symbols.h"
 #include "../project_package.h"
 #include "../text_document.h"
 #include "../text_editor.h"
@@ -680,57 +680,57 @@ static void testWordSelection()
 
 static void testFileUtils()
 {
-  CHECK_TEXT(fileNamePart("/tmp/example/main.lua").c_str(), "main.lua");
-  CHECK_TEXT(fileNamePart("C:\\Users\\test\\main.lua").c_str(), "main.lua");
-  CHECK_TEXT(fileNamePart("main.lua").c_str(), "main.lua");
+  CHECK_TEXT(fileNamePart("/tmp/example/main.sb").c_str(), "main.sb");
+  CHECK_TEXT(fileNamePart("C:\\Users\\test\\main.sb").c_str(), "main.sb");
+  CHECK_TEXT(fileNamePart("main.sb").c_str(), "main.sb");
   CHECK_TEXT(fileNamePart("/tmp/example/").c_str(), "");
   CHECK_TEXT(fileNamePart("").c_str(), "");
   CHECK_TEXT(fileNamePart(NULL).c_str(), "");
 
-  CHECK_TEXT(directoryPart("/tmp/example/main.lua").c_str(), "/tmp/example");
-  CHECK_TEXT(directoryPart("/main.lua").c_str(), "/");
-  CHECK_TEXT(directoryPart("C:\\scripts\\main.lua").c_str(), "C:\\scripts");
-  CHECK_TEXT(directoryPart("C:\\main.lua").c_str(), "C:\\");
-  CHECK_TEXT(directoryPart("main.lua").c_str(), ".");
+  CHECK_TEXT(directoryPart("/tmp/example/main.sb").c_str(), "/tmp/example");
+  CHECK_TEXT(directoryPart("/main.sb").c_str(), "/");
+  CHECK_TEXT(directoryPart("C:\\scripts\\main.sb").c_str(), "C:\\scripts");
+  CHECK_TEXT(directoryPart("C:\\main.sb").c_str(), "C:\\");
+  CHECK_TEXT(directoryPart("main.sb").c_str(), ".");
   CHECK_TEXT(directoryPart("").c_str(), "");
   CHECK_TEXT(directoryPart(NULL).c_str(), "");
 
-  CHECK(isAbsolutePath("/tmp/main.lua"));
-  CHECK(isAbsolutePath("C:\\main.lua"));
-  CHECK(isAbsolutePath("C:/main.lua"));
-  CHECK(isAbsolutePath("\\\\server\\share\\main.lua"));
-  CHECK(!isAbsolutePath("main.lua"));
-  CHECK(!isAbsolutePath("dir/main.lua"));
-  CHECK(!isAbsolutePath("C:relative.lua"));
+  CHECK(isAbsolutePath("/tmp/main.sb"));
+  CHECK(isAbsolutePath("C:\\main.sb"));
+  CHECK(isAbsolutePath("C:/main.sb"));
+  CHECK(isAbsolutePath("\\\\server\\share\\main.sb"));
+  CHECK(!isAbsolutePath("main.sb"));
+  CHECK(!isAbsolutePath("dir/main.sb"));
+  CHECK(!isAbsolutePath("C:relative.sb"));
   CHECK(!isAbsolutePath(""));
   CHECK(!isAbsolutePath(NULL));
 
-  CHECK(isLuaFile("script.lua"));
-  CHECK(isLuaFile("/tmp/example/MAIN.LUA"));
-  CHECK(isLuaFile("C:\\scripts\\test.Lua"));
-  CHECK(isLuaFile(""));
-  CHECK(isLuaFile(NULL));
-  CHECK(!isLuaFile("readme.txt"));
-  CHECK(!isLuaFile("script.luac"));
-  CHECK(!isLuaFile("lua"));
-  CHECK(!isLuaFile("dir.lua/file.txt"));
+  CHECK(isBasicFile("script.sb"));
+  CHECK(isBasicFile("/tmp/example/MAIN.SB"));
+  CHECK(isBasicFile("C:\\scripts\\test.Sb"));
+  CHECK(isBasicFile(""));
+  CHECK(isBasicFile(NULL));
+  CHECK(!isBasicFile("readme.txt"));
+  CHECK(!isBasicFile("script.sbc"));
+  CHECK(!isBasicFile("sb"));
+  CHECK(!isBasicFile("dir.sb/file.txt"));
 
-  CHECK_TEXT(resolvePath("main.lua", "/tmp/example").c_str(), "/tmp/example/main.lua");
-  CHECK_TEXT(resolvePath("main.lua", "/tmp/example/").c_str(), "/tmp/example/main.lua");
-  CHECK_TEXT(resolvePath("sub/main.lua", "/tmp/example").c_str(), "/tmp/example/sub/main.lua");
-  CHECK_TEXT(resolvePath("main.lua", "/").c_str(), "/main.lua");
-  CHECK_TEXT(resolvePath("main.lua", "C:\\work").c_str(), "C:\\work\\main.lua");
+  CHECK_TEXT(resolvePath("main.sb", "/tmp/example").c_str(), "/tmp/example/main.sb");
+  CHECK_TEXT(resolvePath("main.sb", "/tmp/example/").c_str(), "/tmp/example/main.sb");
+  CHECK_TEXT(resolvePath("sub/main.sb", "/tmp/example").c_str(), "/tmp/example/sub/main.sb");
+  CHECK_TEXT(resolvePath("main.sb", "/").c_str(), "/main.sb");
+  CHECK_TEXT(resolvePath("main.sb", "C:\\work").c_str(), "C:\\work\\main.sb");
   CHECK_TEXT(resolvePath("/etc/hosts", "/tmp/example").c_str(), "/etc/hosts");
-  CHECK_TEXT(resolvePath("C:\\main.lua", "/tmp/example").c_str(), "C:\\main.lua");
-  CHECK_TEXT(resolvePath("main.lua", "").c_str(), "main.lua");
+  CHECK_TEXT(resolvePath("C:\\main.sb", "/tmp/example").c_str(), "C:\\main.sb");
+  CHECK_TEXT(resolvePath("main.sb", "").c_str(), "main.sb");
   CHECK_TEXT(resolvePath("", "/tmp/example").c_str(), "");
 }
 
-static void checkSpan(const LuaHighlighter &highlighter, int line, int index,
-                      int start, int end, LuaTokenType type, int sourceLine)
+static void checkSpan(const BasicHighlighter &highlighter, int line, int index,
+                      int start, int end, BasicTokenType type, int sourceLine)
 {
   ++g_checks;
-  const irr::core::array<LuaTokenSpan> &spans = highlighter.spansForLine(line);
+  const irr::core::array<BasicTokenSpan> &spans = highlighter.spansForLine(line);
   if (index < 0 || index >= (int)spans.size())
   {
     ++g_failures;
@@ -738,7 +738,7 @@ static void checkSpan(const LuaHighlighter &highlighter, int line, int index,
            sourceLine, index, line, (int)spans.size());
     return;
   }
-  const LuaTokenSpan &span = spans[(irr::u32)index];
+  const BasicTokenSpan &span = spans[(irr::u32)index];
   if (span.start != start || span.end != end || span.type != type)
   {
     ++g_failures;
@@ -751,117 +751,110 @@ static void checkSpan(const LuaHighlighter &highlighter, int line, int index,
 #define CHECK_SPAN(highlighter, line, index, start, end, type) \
   checkSpan((highlighter), (line), (index), (start), (end), (type), __LINE__)
 
-static void testLuaHighlighter()
+static void testBasicHighlighter()
 {
   {
     TextDocument doc;
-    doc.loadText("local x = 42 -- comment\nprint(\"hi\")");
-    LuaHighlighter highlighter;
+    doc.loadText("Local x# = 42.5 ' comment\nLogInfo \"hi\"");
+    BasicHighlighter highlighter;
     highlighter.update(doc);
-    CHECK((int)highlighter.spansForLine(0).size() == 3);
-    CHECK_SPAN(highlighter, 0, 0, 0, 5, LUA_TOKEN_KEYWORD);
-    CHECK_SPAN(highlighter, 0, 1, 10, 12, LUA_TOKEN_NUMBER);
-    CHECK_SPAN(highlighter, 0, 2, 13, 23, LUA_TOKEN_COMMENT);
+    CHECK((int)highlighter.spansForLine(0).size() == 4);
+    CHECK_SPAN(highlighter, 0, 0, 0, 5, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 1, 7, 8, BASIC_TOKEN_TAG);
+    CHECK_SPAN(highlighter, 0, 2, 11, 15, BASIC_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 3, 16, 25, BASIC_TOKEN_COMMENT);
     CHECK((int)highlighter.spansForLine(1).size() == 1);
-    CHECK_SPAN(highlighter, 1, 0, 6, 10, LUA_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 1, 0, 8, 12, BASIC_TOKEN_STRING);
     CHECK(highlighter.spansForLine(99).empty());
   }
 
   {
     TextDocument doc;
-    doc.loadText(
-        "local function end if then else elseif for while do repeat until "
-        "return break and or not in nil true false self localx");
-    LuaHighlighter highlighter;
+    doc.loadText("If a.b > 0 Then a.b = 1; EndIf");
+    BasicHighlighter highlighter;
     highlighter.update(doc);
-    CHECK((int)highlighter.spansForLine(0).size() == 21);
-    CHECK_SPAN(highlighter, 0, 0, 0, 5, LUA_TOKEN_KEYWORD);
-    CHECK_SPAN(highlighter, 0, 1, 6, 14, LUA_TOKEN_KEYWORD);
+    CHECK((int)highlighter.spansForLine(0).size() == 8);
+    CHECK_SPAN(highlighter, 0, 0, 0, 2, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 1, 4, 5, BASIC_TOKEN_FIELD);
+    CHECK_SPAN(highlighter, 0, 2, 9, 10, BASIC_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 3, 11, 15, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 4, 17, 18, BASIC_TOKEN_FIELD);
+    CHECK_SPAN(highlighter, 0, 5, 22, 23, BASIC_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 6, 23, 24, BASIC_TOKEN_SEPARATOR);
+    CHECK_SPAN(highlighter, 0, 7, 25, 30, BASIC_TOKEN_KEYWORD);
   }
 
   {
     TextDocument doc;
-    doc.loadText("x = 42 0x1F 3.14 1e9 2.5e-3 .5");
-    LuaHighlighter highlighter;
+    doc.loadText("e:Entity f$ g# h% $1F %0101 .5 3.14");
+    BasicHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 8);
+    CHECK_SPAN(highlighter, 0, 0, 1, 8, BASIC_TOKEN_TAG);
+    CHECK_SPAN(highlighter, 0, 1, 10, 11, BASIC_TOKEN_TAG);
+    CHECK_SPAN(highlighter, 0, 2, 13, 14, BASIC_TOKEN_TAG);
+    CHECK_SPAN(highlighter, 0, 3, 16, 17, BASIC_TOKEN_TAG);
+    CHECK_SPAN(highlighter, 0, 4, 18, 21, BASIC_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 5, 22, 27, BASIC_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 6, 28, 30, BASIC_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 7, 31, 35, BASIC_TOKEN_NUMBER);
+  }
+
+  {
+    TextDocument doc;
+    doc.loadText("Local s = \"a'b\" ' c\n/* block\nstill */ Local x = 5; y.foo = x\nEndFunction");
+    BasicHighlighter highlighter;
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(0).size() == 3);
+    CHECK_SPAN(highlighter, 0, 0, 0, 5, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 1, 10, 15, BASIC_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 0, 2, 16, 19, BASIC_TOKEN_COMMENT);
+    CHECK((int)highlighter.spansForLine(1).size() == 1);
+    CHECK_SPAN(highlighter, 1, 0, 0, 8, BASIC_TOKEN_COMMENT);
+    CHECK((int)highlighter.spansForLine(2).size() == 5);
+    CHECK_SPAN(highlighter, 2, 0, 0, 8, BASIC_TOKEN_COMMENT);
+    CHECK_SPAN(highlighter, 2, 1, 9, 14, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 2, 2, 19, 20, BASIC_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 2, 3, 20, 21, BASIC_TOKEN_SEPARATOR);
+    CHECK_SPAN(highlighter, 2, 4, 23, 24, BASIC_TOKEN_FIELD);
+    CHECK((int)highlighter.spansForLine(3).size() == 1);
+    CHECK_SPAN(highlighter, 3, 0, 0, 11, BASIC_TOKEN_KEYWORD);
+  }
+
+  {
+    TextDocument doc;
+    doc.loadText("EndIf ElseIf EndFunction EndType EndSelect End");
+    BasicHighlighter highlighter;
     highlighter.update(doc);
     CHECK((int)highlighter.spansForLine(0).size() == 6);
-    CHECK_SPAN(highlighter, 0, 0, 4, 6, LUA_TOKEN_NUMBER);
-    CHECK_SPAN(highlighter, 0, 1, 7, 11, LUA_TOKEN_NUMBER);
-    CHECK_SPAN(highlighter, 0, 2, 12, 16, LUA_TOKEN_NUMBER);
-    CHECK_SPAN(highlighter, 0, 3, 17, 20, LUA_TOKEN_NUMBER);
-    CHECK_SPAN(highlighter, 0, 4, 21, 27, LUA_TOKEN_NUMBER);
-    CHECK_SPAN(highlighter, 0, 5, 28, 30, LUA_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 0, 0, 5, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 1, 6, 12, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 2, 13, 24, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 3, 25, 32, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 4, 33, 42, BASIC_TOKEN_KEYWORD);
+    CHECK_SPAN(highlighter, 0, 5, 43, 46, BASIC_TOKEN_KEYWORD);
   }
 
   {
     TextDocument doc;
-    doc.loadText(
-        "local s = \"a--b\" -- c\n"
-        "local t = 'it\\'s' -- tail\n"
-        "--[[ first\n"
-        "second ]] local x = 5\n"
-        "--[=[ block ]=] local y = 6\n"
-        "local z = [==[a]]b]==] -- end");
-    LuaHighlighter highlighter;
-    highlighter.update(doc);
-    CHECK((int)highlighter.spansForLine(0).size() == 3);
-    CHECK_SPAN(highlighter, 0, 0, 0, 5, LUA_TOKEN_KEYWORD);
-    CHECK_SPAN(highlighter, 0, 1, 10, 16, LUA_TOKEN_STRING);
-    CHECK_SPAN(highlighter, 0, 2, 17, 21, LUA_TOKEN_COMMENT);
-    CHECK((int)highlighter.spansForLine(1).size() == 3);
-    CHECK_SPAN(highlighter, 1, 1, 10, 17, LUA_TOKEN_STRING);
-    CHECK_SPAN(highlighter, 1, 2, 18, 25, LUA_TOKEN_COMMENT);
-    CHECK((int)highlighter.spansForLine(2).size() == 1);
-    CHECK_SPAN(highlighter, 2, 0, 0, 10, LUA_TOKEN_COMMENT);
-    CHECK((int)highlighter.spansForLine(3).size() == 3);
-    CHECK_SPAN(highlighter, 3, 0, 0, 9, LUA_TOKEN_COMMENT);
-    CHECK_SPAN(highlighter, 3, 1, 10, 15, LUA_TOKEN_KEYWORD);
-    CHECK_SPAN(highlighter, 3, 2, 20, 21, LUA_TOKEN_NUMBER);
-    CHECK((int)highlighter.spansForLine(4).size() == 3);
-    CHECK_SPAN(highlighter, 4, 0, 0, 15, LUA_TOKEN_COMMENT);
-    CHECK_SPAN(highlighter, 4, 1, 16, 21, LUA_TOKEN_KEYWORD);
-    CHECK_SPAN(highlighter, 4, 2, 26, 27, LUA_TOKEN_NUMBER);
-    CHECK((int)highlighter.spansForLine(5).size() == 3);
-    CHECK_SPAN(highlighter, 5, 0, 0, 5, LUA_TOKEN_KEYWORD);
-    CHECK_SPAN(highlighter, 5, 1, 10, 22, LUA_TOKEN_STRING);
-    CHECK_SPAN(highlighter, 5, 2, 23, 29, LUA_TOKEN_COMMENT);
-  }
-
-  {
-    TextDocument doc;
-    doc.loadText(
-        "local s = \"line\\\n"
-        "continued\" -- ok\n"
-        "local q = \"oops\n"
-        "local r = 1");
-    LuaHighlighter highlighter;
+    doc.loadText("\"don't\" ' trailing");
+    BasicHighlighter highlighter;
     highlighter.update(doc);
     CHECK((int)highlighter.spansForLine(0).size() == 2);
-    CHECK_SPAN(highlighter, 0, 1, 10, 16, LUA_TOKEN_STRING);
-    CHECK((int)highlighter.spansForLine(1).size() == 2);
-    CHECK_SPAN(highlighter, 1, 0, 0, 10, LUA_TOKEN_STRING);
-    CHECK_SPAN(highlighter, 1, 1, 11, 16, LUA_TOKEN_COMMENT);
-    CHECK((int)highlighter.spansForLine(2).size() == 2);
-    CHECK_SPAN(highlighter, 2, 1, 10, 15, LUA_TOKEN_STRING);
-    CHECK((int)highlighter.spansForLine(3).size() == 2);
-    CHECK_SPAN(highlighter, 3, 0, 0, 5, LUA_TOKEN_KEYWORD);
-    CHECK_SPAN(highlighter, 3, 1, 10, 11, LUA_TOKEN_NUMBER);
+    CHECK_SPAN(highlighter, 0, 0, 0, 7, BASIC_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 0, 1, 8, 18, BASIC_TOKEN_COMMENT);
   }
 
   {
     TextDocument doc;
-    doc.loadText("local x = 1");
-    LuaHighlighter highlighter;
+    doc.loadText("Local x = 1");
+    BasicHighlighter highlighter;
     highlighter.update(doc);
     CHECK((int)highlighter.spansForLine(0).size() == 2);
-    doc.insert(TextPosition(0, 11), "-- note");
+    doc.insert(TextPosition(0, 11), " ' note");
     highlighter.update(doc);
     CHECK((int)highlighter.spansForLine(0).size() == 3);
-    CHECK_SPAN(highlighter, 0, 2, 11, 18, LUA_TOKEN_COMMENT);
-    doc.insert(doc.endPosition(), "\n[[block");
-    highlighter.update(doc);
-    CHECK((int)highlighter.spansForLine(1).size() == 1);
-    CHECK_SPAN(highlighter, 1, 0, 0, 7, LUA_TOKEN_STRING);
+    CHECK_SPAN(highlighter, 0, 2, 12, 18, BASIC_TOKEN_COMMENT);
     doc.clear();
     highlighter.update(doc);
     CHECK(highlighter.spansForLine(0).empty());
@@ -869,11 +862,14 @@ static void testLuaHighlighter()
 
   {
     TextDocument doc;
-    doc.loadText("#!/usr/bin/env lua\nlocal x = 1");
-    LuaHighlighter highlighter;
+    doc.loadText("/* open");
+    BasicHighlighter highlighter;
     highlighter.update(doc);
-    CHECK((int)highlighter.spansForLine(0).size() == 1);
-    CHECK_SPAN(highlighter, 0, 0, 0, 18, LUA_TOKEN_COMMENT);
+    CHECK_SPAN(highlighter, 0, 0, 0, 7, BASIC_TOKEN_COMMENT);
+    doc.insert(doc.endPosition(), "\nclose */");
+    highlighter.update(doc);
+    CHECK((int)highlighter.spansForLine(1).size() == 1);
+    CHECK_SPAN(highlighter, 1, 0, 0, 8, BASIC_TOKEN_COMMENT);
   }
 }
 
@@ -1142,83 +1138,79 @@ static bool containsCompletionName(const irr::core::array<stringc> &names, const
   return false;
 }
 
-static void testLuaSymbols()
+static void testBasicSymbols()
 {
   const char *source =
-      "local x = 1\n"
-      "function foo(a, b)\n"
-      "  local inner = a\n"
-      "  for i = 1, 10 do\n"
-      "    print(i)\n"
-      "  end\n"
-      "end\n"
-      "bar = 5\n"
-      "local baz = function(c)\n"
-      "  return c\n"
-      "end\n"
-      "function M.helper(d)\n"
-      "end\n"
-      "for k, v in pairs(t) do\n"
-      "end\n"
-      "local function helper()\n"
-      "end\n"
-      "-- local nope = 1\n"
-      "--[[ block comment ]]\n"
-      "if true then\n"
-      "  local scoped = 1\n"
-      "end\n";
+      "Global shared\n"
+      "Const Limit = 5\n"
+      "Type Ship\n"
+      "  Field x#\n"
+      "  Field name$\n"
+      "EndType\n"
+      "Function Reset(a#, b$)\n"
+      "  Local inner = a#\n"
+      "  For i = 0 To 3\n"
+      "    inner = inner + i\n"
+      "  Next\n"
+      "EndFunction\n"
+      "score = 1\n"
+      "Local total = Limit\n"
+      "' Local nope = 1\n"
+      "/* block\n"
+      "Local hidden = 2 */\n"
+      "Reset(1.0, \"x\"); local extra$ = \"ok\"\n";
   irr::core::array<ScriptSymbol> symbols;
-  scanLuaSymbols(source, symbols);
+  scanBasicSymbols(source, symbols);
 
-  const ScriptSymbol *sym = findScriptSymbol(symbols, "x");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 1);
-  sym = findScriptSymbol(symbols, "foo");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_FUNCTION && sym->line == 2);
+  const ScriptSymbol *sym = findScriptSymbol(symbols, "shared");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_GLOBAL && sym->line == 1);
+  sym = findScriptSymbol(symbols, "Limit");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_CONST && sym->line == 2);
+  sym = findScriptSymbol(symbols, "Ship");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_TYPE && sym->line == 3);
+  sym = findScriptSymbol(symbols, "x");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_FIELD && sym->line == 4);
+  sym = findScriptSymbol(symbols, "name");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_FIELD && sym->line == 5);
+  sym = findScriptSymbol(symbols, "Reset");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_FUNCTION && sym->line == 7);
   sym = findScriptSymbol(symbols, "a");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 2);
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 7);
   sym = findScriptSymbol(symbols, "b");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 2);
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 7);
   sym = findScriptSymbol(symbols, "inner");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 3);
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 8);
   sym = findScriptSymbol(symbols, "i");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 4);
-  sym = findScriptSymbol(symbols, "bar");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_GLOBAL && sym->line == 8);
-  sym = findScriptSymbol(symbols, "baz");
   CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 9);
-  sym = findScriptSymbol(symbols, "c");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 9);
-  sym = findScriptSymbol(symbols, "M.helper");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_FUNCTION && sym->line == 12);
-  sym = findScriptSymbol(symbols, "d");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 12);
-  sym = findScriptSymbol(symbols, "k");
+  sym = findScriptSymbol(symbols, "score");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 13);
+  sym = findScriptSymbol(symbols, "total");
   CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 14);
-  sym = findScriptSymbol(symbols, "v");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 14);
-  sym = findScriptSymbol(symbols, "helper");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 16);
-  sym = findScriptSymbol(symbols, "scoped");
-  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 21);
+  sym = findScriptSymbol(symbols, "extra");
+  CHECK(sym != NULL && sym->kind == SCRIPT_SYMBOL_LOCAL && sym->line == 18);
   CHECK(findScriptSymbol(symbols, "nope") == NULL);
-  CHECK(findScriptSymbol(symbols, "print") == NULL);
+  CHECK(findScriptSymbol(symbols, "hidden") == NULL);
+  CHECK(findScriptSymbol(symbols, "LogInfo") == NULL);
 
   irr::core::array<stringc> globals;
   appendScriptSymbolNames(symbols, true, globals);
-  CHECK(containsCompletionName(globals, "foo"));
-  CHECK(containsCompletionName(globals, "bar"));
-  CHECK(!containsCompletionName(globals, "baz"));
+  CHECK(containsCompletionName(globals, "Reset"));
+  CHECK(containsCompletionName(globals, "shared"));
+  CHECK(containsCompletionName(globals, "Limit"));
+  CHECK(containsCompletionName(globals, "Ship"));
+  CHECK(!containsCompletionName(globals, "score"));
+  CHECK(!containsCompletionName(globals, "total"));
   CHECK(!containsCompletionName(globals, "x"));
-  CHECK(!containsCompletionName(globals, "M.helper"));
+  CHECK(!containsCompletionName(globals, "name"));
 
   irr::core::array<stringc> allNames;
   appendScriptSymbolNames(symbols, false, allNames);
-  CHECK(containsCompletionName(allNames, "baz"));
-  CHECK(containsCompletionName(allNames, "x"));
-  CHECK(!containsCompletionName(allNames, "M.helper"));
+  CHECK(containsCompletionName(allNames, "score"));
+  CHECK(containsCompletionName(allNames, "extra"));
+  CHECK(containsCompletionName(allNames, "inner"));
 }
 
-static void testLuaCompletionNames()
+static void testBasicCompletionNames()
 {
   irr::core::array<stringc> names;
   names.push_back("beta");
@@ -1278,115 +1270,21 @@ static void testLuaCompletionNames()
   CHECK(filterCompletionNames(names, "", results, 0) == 6);
 
   irr::core::array<stringc> builtins;
-  appendLuaBuiltinNames(builtins);
+  appendBasicBuiltinNames(builtins);
   sortUniqueCompletionNames(builtins);
-  CHECK(containsCompletionName(builtins, "import"));
-  CHECK(containsCompletionName(builtins, "load"));
-  CHECK(containsCompletionName(builtins, "function"));
-  CHECK(containsCompletionName(builtins, "print"));
-  CHECK(containsCompletionName(builtins, "math"));
-  CHECK(containsCompletionName(builtins, "table"));
-}
-
-static void testCompletionProjectScan()
-{
-  char baseBuffer[64];
-  sprintf(baseBuffer, "editor_completion_test_%d", (int)TEST_PROCESS_ID());
-  const stringc base(baseBuffer);
-  const stringc withRoot = base + "/withroot";
-  const stringc nested = base + "/nested";
-  const stringc orphan = base + "/orphan";
-
-  makeTestDirs(withRoot + "/scripts");
-  makeTestDirs(withRoot + "/.hidden");
-  makeTestDirs(withRoot + "/build.build");
-  makeTestDirs(nested + "/inner/deep");
-  makeTestDirs(orphan + "/scripts");
-
-  CHECK(writeTestFile(withRoot + "/main.lua",
-                      "function projectGlobal()\nend\nlocal hidden = 1\nshared = 2\n"));
-  CHECK(writeTestFile(withRoot + "/scripts/a.lua",
-                      "function scriptFunc()\nend\nlocal scriptLocal = 1\nGLOBAL_X = 3\n"));
-  CHECK(writeTestFile(withRoot + "/.hidden/secret.lua",
-                      "function hiddenFunc()\nend\n"));
-  CHECK(writeTestFile(withRoot + "/build.build/out.lua",
-                      "function buildFunc()\nend\n"));
-  CHECK(writeTestFile(withRoot + "/scripts/note.txt",
-                      "function txtFunc()\nend\n"));
-  CHECK(writeTestFile(nested + "/main.lua",
-                      "function outerGlobal()\nend\n"));
-  CHECK(writeTestFile(nested + "/inner/main.lua",
-                      "function innerGlobal()\nend\n"));
-  CHECK(writeTestFile(nested + "/inner/deep/x.lua",
-                      "function deepGlobal()\nend\n"));
-  CHECK(writeTestFile(orphan + "/scripts/b.lua",
-                      "function orphanFunc()\nend\n"));
-
-  stringc root;
-  CHECK(findProjectRoot(withRoot + "/scripts/a.lua", root));
-  CHECK_TEXT(root.c_str(), withRoot.c_str());
-  CHECK(findProjectRoot(withRoot + "/main.lua", root));
-  CHECK_TEXT(root.c_str(), withRoot.c_str());
-  CHECK(findProjectRoot(nested + "/inner/deep/x.lua", root));
-  CHECK_TEXT(root.c_str(), (nested + "/inner").c_str());
-  CHECK(findProjectRoot(nested + "/other.lua", root));
-  CHECK_TEXT(root.c_str(), nested.c_str());
-  CHECK(!findProjectRoot(orphan + "/scripts/b.lua", root));
-  CHECK(!findProjectRoot("", root));
-
-  irr::core::array<OpenScriptBuffer> buffers;
-  buffers.push_back(OpenScriptBuffer(withRoot + "/scripts/a.lua",
-                                     "function openBufGlobal()\nend\nlocal fromOpen = 1\n"));
-  buffers.push_back(OpenScriptBuffer(withRoot + "/scripts/new.lua",
-                                     "function unsavedGlobal()\nend\n"));
-
-  irr::core::array<stringc> names;
-  collectProjectSymbolNames(withRoot, buffers, names);
-  CHECK(names.size() == 4);
-  if (names.size() == 4)
-  {
-    CHECK_TEXT(names[0].c_str(), "openBufGlobal");
-    CHECK_TEXT(names[1].c_str(), "projectGlobal");
-    CHECK_TEXT(names[2].c_str(), "shared");
-    CHECK_TEXT(names[3].c_str(), "unsavedGlobal");
-  }
-  CHECK(!containsCompletionName(names, "scriptFunc"));
-  CHECK(!containsCompletionName(names, "hiddenFunc"));
-  CHECK(!containsCompletionName(names, "buildFunc"));
-  CHECK(!containsCompletionName(names, "txtFunc"));
-  CHECK(!containsCompletionName(names, "hidden"));
-  CHECK(!containsCompletionName(names, "fromOpen"));
-
-  collectProjectSymbolNames(nested + "/inner", buffers, names);
-  CHECK(names.size() == 2);
-  if (names.size() == 2)
-  {
-    CHECK_TEXT(names[0].c_str(), "deepGlobal");
-    CHECK_TEXT(names[1].c_str(), "innerGlobal");
-  }
-
-  collectProjectSymbolNames("", buffers, names);
-  CHECK(names.size() == 0);
-
-  remove((withRoot + "/main.lua").c_str());
-  remove((withRoot + "/scripts/a.lua").c_str());
-  remove((withRoot + "/.hidden/secret.lua").c_str());
-  remove((withRoot + "/build.build/out.lua").c_str());
-  remove((withRoot + "/scripts/note.txt").c_str());
-  remove((nested + "/main.lua").c_str());
-  remove((nested + "/inner/main.lua").c_str());
-  remove((nested + "/inner/deep/x.lua").c_str());
-  remove((orphan + "/scripts/b.lua").c_str());
-  TEST_RMDIR((withRoot + "/scripts").c_str());
-  TEST_RMDIR((withRoot + "/.hidden").c_str());
-  TEST_RMDIR((withRoot + "/build.build").c_str());
-  TEST_RMDIR(withRoot.c_str());
-  TEST_RMDIR((nested + "/inner/deep").c_str());
-  TEST_RMDIR((nested + "/inner").c_str());
-  TEST_RMDIR(nested.c_str());
-  TEST_RMDIR((orphan + "/scripts").c_str());
-  TEST_RMDIR(orphan.c_str());
-  TEST_RMDIR(base.c_str());
+  CHECK(containsCompletionName(builtins, "EndIf"));
+  CHECK(containsCompletionName(builtins, "ElseIf"));
+  CHECK(containsCompletionName(builtins, "EndFunction"));
+  CHECK(containsCompletionName(builtins, "Type"));
+  CHECK(containsCompletionName(builtins, "Local"));
+  CHECK(containsCompletionName(builtins, "Entity"));
+  CHECK(containsCompletionName(builtins, "Texture"));
+  CHECK(containsCompletionName(builtins, "Ptr"));
+  CHECK(containsCompletionName(builtins, "Memblock"));
+  CHECK(!containsCompletionName(builtins, "import"));
+  CHECK(!containsCompletionName(builtins, "load"));
+  CHECK(!containsCompletionName(builtins, "print"));
+  CHECK(!containsCompletionName(builtins, "require"));
 }
 
 static void testProjectPackagePaths()
@@ -1400,14 +1298,14 @@ static void testProjectPackagePaths()
   CHECK_TEXT(extension.c_str(), "");
 #endif
 
-  const irr::core::stringc defaultPath = defaultPackagePath("/tmp/game");
-  CHECK_TEXT(defaultPath.c_str(), (irr::core::stringc("/tmp/game/game") + extension).c_str());
+  CHECK_TEXT(defaultPackagePath("/tmp/game/player.sb").c_str(),
+             (irr::core::stringc("/tmp/game/player") + extension).c_str());
+  CHECK_TEXT(defaultPackagePath("player.sb").c_str(),
+             (irr::core::stringc("player") + extension).c_str());
   CHECK_TEXT(defaultPackagePath("/tmp/game/").c_str(),
              (irr::core::stringc("/tmp/game/game") + extension).c_str());
-
-  const irr::core::stringc windowsPath = defaultPackagePath("C:\\work\\game");
-  CHECK_TEXT(windowsPath.c_str(),
-             (irr::core::stringc("C:\\work\\game\\game") + extension).c_str());
+  CHECK_TEXT(defaultPackagePath("C:\\work\\game\\player.sb").c_str(),
+             (irr::core::stringc("C:\\work\\game\\player") + extension).c_str());
 
   const irr::core::stringc withoutExtension = ensurePackageExtension("/tmp/output");
   CHECK_TEXT(withoutExtension.c_str(), (irr::core::stringc("/tmp/output") + extension).c_str());
@@ -1475,12 +1373,11 @@ int main()
   testRandomUndoRedo();
   testWordSelection();
   testFileUtils();
-  testLuaHighlighter();
+  testBasicHighlighter();
   testTextSearch();
   testHelpDocument();
-  testLuaSymbols();
-  testLuaCompletionNames();
-  testCompletionProjectScan();
+  testBasicSymbols();
+  testBasicCompletionNames();
   testProjectPackagePaths();
   testDisplayConfig();
   testClearAndLoad();

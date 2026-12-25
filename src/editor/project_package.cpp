@@ -62,19 +62,16 @@ irr::core::stringc ensurePackageExtension(const irr::core::stringc &path)
   return path + extension;
 }
 
-irr::core::stringc defaultPackagePath(const irr::core::stringc &projectDir)
+irr::core::stringc defaultPackagePath(const irr::core::stringc &scriptPath)
 {
-  irr::core::stringc directory = projectDir;
-  while (directory.size() > 1 &&
-         (directory[directory.size() - 1] == '/' || directory[directory.size() - 1] == '\\'))
-  {
-    if (directory.size() == 3 && directory[1] == ':')
-      break;
-    directory = directory.subString(0, directory.size() - 1);
-  }
-  irr::core::stringc name = fileNamePart(directory.c_str());
+  irr::core::stringc name = fileNamePart(scriptPath.c_str());
+  if (name.size() >= 3 && endsWithIgnoreCase(name, ".sb"))
+    name = name.subString(0, name.size() - 3);
   if (name.size() == 0)
     name = "game";
+  irr::core::stringc directory = directoryPart(scriptPath.c_str());
+  if (directory == "." || directory.size() == 0)
+    return name + platformPackageExtension();
   const char separator = pathSeparator(directory);
   irr::core::stringc result = directory;
   if (result.size() > 0 && result[result.size() - 1] != '/' && result[result.size() - 1] != '\\')

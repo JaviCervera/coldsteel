@@ -14,7 +14,7 @@
 #include "display_config.h"
 #include "editor.h"
 #include "file_utils.h"
-#include "lua_completion.h"
+#include "basic_completion.h"
 #include "project_package.h"
 #include "project_packager.h"
 #include "text_search.h"
@@ -25,7 +25,7 @@
 #endif
 #endif
 
-static ColdSteelSDK *g_sdk = NULL;
+static SteelBasicSDK *g_sdk = NULL;
 static Font *g_fixedsys = NULL;
 static Font *g_helpFont = NULL;
 static irr::core::stringc g_bindir;
@@ -143,7 +143,7 @@ struct EditorSession
 static EditorSession g_session;
 static irr::core::stringc g_pendingStatus;
 static irr::core::stringc g_pendingError;
-static irr::core::stringc g_runDir;
+static irr::core::stringc g_runPath;
 static irr::core::array<irr::core::stringc> g_startupPaths;
 static bool g_editorFullscreen = false;
 static bool g_sessionFullscreenSet = false;
@@ -364,11 +364,8 @@ public:
         m_statusBar(statusBar), m_statusText(statusText),
         m_statusCursor(statusCursor), m_statusFont(statusFont), m_headerHeight(headerHeight),
         m_completionList(completionList), m_completionBuiltinNames(), m_completionCandidates(),
-        m_completionItems(), m_completionPrefix(), m_completionProjectRoot(),
-        m_completionProjectNames(), m_completionOpen(false), m_completionManual(false),
-        m_completionSelection(0), m_completionTab(0), m_completionProjectDirty(false),
-        m_completionProjectRefreshAt(0), m_completionTabsSignature(0),
-        m_completionSigInitialized(false),
+        m_completionItems(), m_completionPrefix(), m_completionOpen(false), m_completionManual(false),
+        m_completionSelection(0), m_completionTab(0),
         m_tabs(g_session.tabs), m_lastActive(-1), m_dialogKind(DIALOG_NONE), m_pendingAction(ACTION_NONE),
         m_pendingTab(0), m_pendingPath(), m_fileDialog(NULL), m_fileEdit(NULL),
         m_messageBox(NULL), m_shouldExit(false), m_suppressEditorInput(false), m_runRequested(false),
@@ -482,16 +479,10 @@ private:
   irr::core::array<irr::core::stringc> m_completionCandidates;
   irr::core::array<irr::core::stringc> m_completionItems;
   irr::core::stringc m_completionPrefix;
-  irr::core::stringc m_completionProjectRoot;
-  irr::core::array<irr::core::stringc> m_completionProjectNames;
   bool m_completionOpen;
   bool m_completionManual;
   int m_completionSelection;
   int m_completionTab;
-  bool m_completionProjectDirty;
-  unsigned int m_completionProjectRefreshAt;
-  unsigned int m_completionTabsSignature;
-  bool m_completionSigInitialized;
   irr::core::array<EditorTab *> &m_tabs;
   int m_lastActive;
   DialogKind m_dialogKind;
@@ -551,15 +542,6 @@ private:
     return tabAt(activeIndex());
   }
 
-  bool activeProjectRoot(irr::core::stringc &projectRoot) const
-  {
-    projectRoot = "";
-    const EditorTab *active = activeTab();
-    if (!active || active->isHelp || active->name == "")
-      return false;
-    return editor::findProjectRoot(active->name, projectRoot);
-  }
-
   Control *findChildOfType(Control *parent, int type) const
   {
     if (!parent)
@@ -594,7 +576,7 @@ private:
   void buildCompletionBuiltins()
   {
     m_completionBuiltinNames.clear();
-    editor::appendLuaBuiltinNames(m_completionBuiltinNames);
+    editor::appendBasicBuiltinNames(m_completionBuiltinNames);
     m_helpSymbols.appendNames(m_completionBuiltinNames);
     editor::sortUniqueCompletionNames(m_completionBuiltinNames);
   }
@@ -621,103 +603,21 @@ private:
 
   bool completionContextValid(EditorTab *state)
   {
-    if (!state || state->isHelp || !editor::isLuaFile(state->name.c_str()))
+    if (!state || state->isHelp || !editor::isBasicFile(state->name.c_str()))
       return false;
-    return state->view.isLuaCodeAt(state->text.cursor());
-  }
-
-  unsigned int completionTabsSignature() const
-  {
-    unsigned int hash = 2166136261u;
-    hash = hash * 33u + m_tabs.size();
-    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
-    {
-      const EditorTab *tab = m_tabs[i];
-      for (irr::u32 j = 0; j < tab->name.size(); ++j)
-      {
-        hash = hash * 33u + (unsigned char)tab->name[j];
-      }
-      hash = hash * 33u + tab->text.document().revision();
-      hash = hash * 33u + (unsigned int)i;
-    }
-    return hash;
-  }
-
-  void collectOpenScriptBuffers(irr::core::array<editor::OpenScriptBuffer> &buffers) const
-  {
-    buffers.clear();
-    for (irr::u32 i = 0; i < m_tabs.size(); ++i)
-    {
-      const EditorTab *tab = m_tabs[i];
-      if (tab->isHelp || tab->name == "" || !editor::isLuaFile(tab->name.c_str()))
-        continue;
-      const irr::core::stringc path = editor::resolvePath(tab->name.c_str(), g_sdk->CurrentDir());
-      buffers.push_back(editor::OpenScriptBuffer(path, tab->text.document().getText()));
-    }
-  }
-
-  void ensureProjectCompletionIndex()
-  {
-    irr::core::stringc root;
-    activeProjectRoot(root);
-    if (root != m_completionProjectRoot)
-    {
-      m_completionProjectRoot = root;
-      m_completionProjectNames.clear();
-      m_completionProjectDirty = true;
-      m_completionProjectRefreshAt = 0;
-      m_completionSigInitialized = false;
-    }
-
-    const unsigned int signature = completionTabsSignature();
-    const unsigned int now = (unsigned int)g_sdk->Millisecs();
-    if (!m_completionSigInitialized)
-    {
-      m_completionSigInitialized = true;
-      m_completionTabsSignature = signature;
-      m_completionProjectDirty = true;
-      m_completionProjectRefreshAt = 0;
-    }
-    else if (signature != m_completionTabsSignature)
-    {
-      m_completionTabsSignature = signature;
-      if (!m_completionProjectDirty)
-      {
-        m_completionProjectDirty = true;
-        m_completionProjectRefreshAt = now + 400;
-      }
-    }
-
-    if (m_completionProjectDirty && now >= m_completionProjectRefreshAt)
-    {
-      if (m_completionProjectRoot != "")
-      {
-        irr::core::array<editor::OpenScriptBuffer> buffers;
-        collectOpenScriptBuffers(buffers);
-        editor::collectProjectSymbolNames(m_completionProjectRoot, buffers,
-                                          m_completionProjectNames);
-      }
-      else
-      {
-        m_completionProjectNames.clear();
-      }
-      m_completionProjectDirty = false;
-    }
+    return state->view.isBasicCodeAt(state->text.cursor());
   }
 
   void rebuildCompletionCandidates()
   {
-    ensureProjectCompletionIndex();
     m_completionCandidates = m_completionBuiltinNames;
-    for (irr::u32 i = 0; i < m_completionProjectNames.size(); ++i)
-      m_completionCandidates.push_back(m_completionProjectNames[i]);
 
     EditorTab *active = activeTab();
     if (active && !active->isHelp)
     {
       irr::core::array<editor::ScriptSymbol> symbols;
       const irr::core::stringc text = active->text.document().getText();
-      editor::scanLuaSymbols(text, symbols);
+      editor::scanBasicSymbols(text, symbols);
       editor::appendScriptSymbolNames(symbols, false, m_completionCandidates);
     }
     editor::sortUniqueCompletionNames(m_completionCandidates);
@@ -848,12 +748,12 @@ private:
       return;
     EditorTab *active = activeTab();
     if (!active || activeIndex() != m_completionTab || active->isHelp ||
-        !editor::isLuaFile(active->name.c_str()))
+        !editor::isBasicFile(active->name.c_str()))
     {
       closeCompletion();
       return;
     }
-    if (!active->view.isLuaCodeAt(active->text.cursor()))
+    if (!active->view.isBasicCodeAt(active->text.cursor()))
     {
       closeCompletion();
       return;
@@ -959,7 +859,7 @@ private:
   void updateWindowTitle()
   {
     EditorTab *state = activeTab();
-    irr::core::stringc title("ColdSteel - ");
+    irr::core::stringc title("SteelBasic - ");
     if (state && state->name != "")
       title += state->name;
     else
@@ -1168,7 +1068,7 @@ private:
     cancelPendingAction();
     m_dialogKind = DIALOG_MESSAGE;
     m_messageBox = g_sdk->CreateMessageBox(
-        "About ColdSteel", "Made by Javi \"Jedive\" Cervera.", MESSAGEBOX_OK);
+        "About SteelBasic", "Made by Javi \"Jedive\" Cervera.", MESSAGEBOX_OK);
     if (!m_messageBox)
       m_dialogKind = DIALOG_NONE;
   }
@@ -1242,14 +1142,14 @@ private:
   bool canRunActive() const
   {
     EditorTab *state = activeTab();
-    return state && state->name != "" && editor::isLuaFile(state->name.c_str());
+    return state && state->name != "" && editor::isBasicFile(state->name.c_str());
   }
 
-  bool hasDirtyLuaTabs() const
+  bool hasDirtyBasicTabs() const
   {
     for (irr::u32 i = 0; i < m_tabs.size(); ++i)
     {
-      if (m_tabs[i]->text.isDirty() && editor::isLuaFile(m_tabs[i]->name.c_str()))
+      if (m_tabs[i]->text.isDirty() && editor::isBasicFile(m_tabs[i]->name.c_str()))
         return true;
     }
     return false;
@@ -1739,14 +1639,14 @@ private:
       return;
     if (!canRunActive())
       return;
-    if (hasDirtyLuaTabs())
+    if (hasDirtyBasicTabs())
     {
       m_pendingAction = ACTION_RUN;
       m_pendingTab = 0;
       m_pendingPath = "";
       m_dialogKind = DIALOG_CONFIRM_RUN;
       m_messageBox = g_sdk->CreateMessageBox(
-          "ColdSteel", "Save changes before running?",
+          "SteelBasic", "Save changes before running?",
           MESSAGEBOX_YES | MESSAGEBOX_NO | MESSAGEBOX_CANCEL);
       if (!m_messageBox)
       {
@@ -1765,20 +1665,14 @@ private:
     if (!canRunActive())
       return;
     closeCompletion();
-    irr::core::stringc projectRoot;
-    if (!activeProjectRoot(projectRoot))
-    {
-      showError("Could not find main.lua in the project folder.");
-      return;
-    }
-    if (hasDirtyLuaTabs())
+    if (hasDirtyBasicTabs())
     {
       m_pendingAction = ACTION_PACKAGE;
       m_pendingTab = 0;
       m_pendingPath = "";
       m_dialogKind = DIALOG_CONFIRM_PACKAGE;
       m_messageBox = g_sdk->CreateMessageBox(
-          "ColdSteel", "Save changes before packaging?",
+          "SteelBasic", "Save changes before packaging?",
           MESSAGEBOX_YES | MESSAGEBOX_NO | MESSAGEBOX_CANCEL);
       if (!m_messageBox)
       {
@@ -1790,12 +1684,12 @@ private:
     startPackage();
   }
 
-  bool saveDirtyLuaTabs(PendingAction action)
+  bool saveDirtyBasicTabs(PendingAction action)
   {
     for (int i = 1; i <= (int)m_tabs.size(); ++i)
     {
       EditorTab *state = tabAt(i);
-      if (!state->text.isDirty() || !editor::isLuaFile(state->name.c_str()))
+      if (!state->text.isDirty() || !editor::isBasicFile(state->name.c_str()))
         continue;
       if (state->name != "")
       {
@@ -1824,7 +1718,7 @@ private:
   {
     if (m_dialogKind != DIALOG_NONE)
       return;
-    if (saveDirtyLuaTabs(ACTION_RUN))
+    if (saveDirtyBasicTabs(ACTION_RUN))
       startRun();
   }
 
@@ -1832,7 +1726,7 @@ private:
   {
     if (m_dialogKind != DIALOG_NONE)
       return;
-    if (saveDirtyLuaTabs(ACTION_PACKAGE))
+    if (saveDirtyBasicTabs(ACTION_PACKAGE))
       startPackage();
   }
 
@@ -1841,14 +1735,13 @@ private:
     EditorTab *state = activeTab();
     if (!state || !canRunActive())
       return;
-    irr::core::stringc projectDir = editor::directoryPart(state->name.c_str());
-    irr::core::stringc mainPath = editor::resolvePath("main.lua", projectDir.c_str());
-    if (!fileExists(mainPath.c_str()))
+    irr::core::stringc scriptPath = editor::resolvePath(state->name.c_str(), g_sdk->CurrentDir());
+    if (!fileExists(scriptPath.c_str()))
     {
-      showError("Could not find main.lua in the project folder.");
+      showError("Could not find script file.");
       return;
     }
-    g_runDir = projectDir;
+    g_runPath = scriptPath;
     m_runRequested = true;
   }
 
@@ -1859,15 +1752,15 @@ private:
     EditorTab *state = activeTab();
     if (!state || !canRunActive())
       return;
-    irr::core::stringc projectDir;
-    if (!activeProjectRoot(projectDir))
+    irr::core::stringc scriptPath = editor::resolvePath(state->name.c_str(), g_sdk->CurrentDir());
+    if (!fileExists(scriptPath.c_str()))
     {
-      showError("Could not find main.lua in the project folder.");
+      showError("Could not find script file.");
       return;
     }
-    const irr::core::stringc initial = editor::defaultPackagePath(projectDir);
+    const irr::core::stringc initial = editor::defaultPackagePath(scriptPath);
     m_dialogKind = DIALOG_PACKAGE;
-    m_fileDialog = g_sdk->CreateFileOpenDialog("Package Project", NULL);
+    m_fileDialog = g_sdk->CreateFileOpenDialog("Package Script", NULL);
     if (!m_fileDialog)
     {
       m_dialogKind = DIALOG_NONE;
@@ -1885,10 +1778,13 @@ private:
 
   void doPackage(const char *rawPath)
   {
-    irr::core::stringc projectDir;
-    if (!activeProjectRoot(projectDir))
+    EditorTab *state = activeTab();
+    if (!state || !canRunActive())
+      return;
+    irr::core::stringc scriptPath = editor::resolvePath(state->name.c_str(), g_sdk->CurrentDir());
+    if (!fileExists(scriptPath.c_str()))
     {
-      showError("Could not find main.lua in the project folder.");
+      showError("Could not find script file.");
       return;
     }
     irr::core::stringc outputPath = editor::resolvePath(rawPath, g_sdk->CurrentDir());
@@ -1906,9 +1802,9 @@ private:
 #endif
     outputPath = editor::ensurePackageExtension(outputPath);
     irr::core::stringc error;
-    if (!editor::packageProject(projectDir, outputPath, error))
+    if (!editor::packageScript(scriptPath, outputPath, error))
     {
-      showError(error.size() > 0 ? error.c_str() : "Could not package project.");
+      showError(error.size() > 0 ? error.c_str() : "Could not package script.");
       return;
     }
     setStatus(irr::core::stringc("Packaged ") + outputPath);
@@ -1959,7 +1855,7 @@ private:
       {
         state->view.init(g_sdk, g_fixedsys, &state->text, tab,
                          g_surface, g_surfaceWidth, g_surfaceHeight);
-        state->view.setLuaHighlighting(editor::isLuaFile(state->name.c_str()));
+        state->view.setBasicHighlighting(editor::isBasicFile(state->name.c_str()));
       }
       updateTabLabel(idx);
     }
@@ -2027,7 +1923,7 @@ private:
       state->name = filename;
     ensureSurface(m_tabs);
     state->view.init(g_sdk, g_fixedsys, &state->text, tab, g_surface, g_surfaceWidth, g_surfaceHeight);
-    state->view.setLuaHighlighting(editor::isLuaFile(state->name.c_str()));
+    state->view.setBasicHighlighting(editor::isBasicFile(state->name.c_str()));
     m_tabs.push_back(state);
     updateTabLabel(idx);
     g_sdk->SelectControlItem(m_tabbar, idx);
@@ -2090,7 +1986,7 @@ private:
     if (!writeFile(path.c_str(), text))
       return false;
     state->name = path;
-    state->view.setLuaHighlighting(editor::isLuaFile(state->name.c_str()));
+    state->view.setBasicHighlighting(editor::isBasicFile(state->name.c_str()));
     state->text.markSaved();
     updateTabLabel(idx);
     updateWindowTitle();
@@ -2113,7 +2009,7 @@ private:
     if (message)
       setStatus(message);
     m_dialogKind = DIALOG_MESSAGE;
-    m_messageBox = g_sdk->CreateMessageBox("ColdSteel", message, MESSAGEBOX_OK);
+    m_messageBox = g_sdk->CreateMessageBox("SteelBasic", message, MESSAGEBOX_OK);
     if (!m_messageBox)
       m_dialogKind = DIALOG_NONE;
   }
@@ -2168,7 +2064,7 @@ private:
     else if (state->name != "")
       initial = state->name;
     else
-      initial = editor::resolvePath("untitled.lua", g_sdk->CurrentDir());
+      initial = editor::resolvePath("untitled.sb", g_sdk->CurrentDir());
     m_pendingTab = tabIdx;
     m_dialogKind = DIALOG_SAVE_AS;
     m_fileDialog = g_sdk->CreateFileOpenDialog("Save As...", NULL);
@@ -2372,7 +2268,7 @@ private:
   void showClosePrompt()
   {
     m_dialogKind = DIALOG_CONFIRM_CLOSE;
-    m_messageBox = g_sdk->CreateMessageBox("ColdSteel", "Save changes?",
+    m_messageBox = g_sdk->CreateMessageBox("SteelBasic", "Save changes?",
                                            MESSAGEBOX_YES | MESSAGEBOX_NO | MESSAGEBOX_CANCEL);
     if (!m_messageBox)
     {
@@ -3122,11 +3018,11 @@ static void clearEditorSession()
 extern "C"
 {
 
-  int editor_load(ColdSteelSDK *sdk, const char *bindir)
+  int editor_load(SteelBasicSDK *sdk, const char *bindir)
   {
     g_sdk = sdk;
     g_bindir = bindir ? bindir : "";
-    return COLDSTEEL_SDK_VERSION;
+    return STEELBASIC_SDK_VERSION;
   }
 
   void editor_queue_open_path(const char *path)
@@ -3135,9 +3031,9 @@ extern "C"
       g_startupPaths.push_back(irr::core::stringc(path));
   }
 
-  const char *editor_current_run_dir()
+  const char *editor_current_run_script()
   {
-    return g_runDir.c_str();
+    return g_runPath.c_str();
   }
 
   void editor_set_status_message(const char *message)
@@ -3186,8 +3082,8 @@ extern "C"
     g_sdk->OpenScreen(width, height, depth, fullscreen ? SCREEN_FULLSCREEN : SCREEN_RESIZABLE);
     if (display.maximize)
       g_sdk->MaximizeWindow();
-    g_sdk->SetScreenFPS(60);
-    g_sdk->SetScreenTitle("ColdSteel - <untitled>");
+    g_sdk->SetScreenFPS(EDITOR_FPS_LIMIT);
+    g_sdk->SetScreenTitle("SteelBasic - <untitled>");
 
     Font *uiFont = g_sdk->LoadFont((g_bindir + "/editor/mssans.xml").c_str());
     g_fixedsys = g_sdk->LoadFont((g_bindir + "/editor/fixedsys.xml").c_str());
@@ -3276,17 +3172,17 @@ extern "C"
     addMenuItem(editMenu, uiFont, "Replace...", "Ctrl+H",
                 editShortcutColumn, 208);
 
-    static const char *const programLabels[] = {"Run", "Package Project"};
+    static const char *const programLabels[] = {"Run", "Package Script"};
     int programShortcutColumn =
         maxMenuLabelWidth(uiFont, programLabels, 2) + 20;
     Control *programMenu = g_sdk->CreateMenu("Program", mainMenu);
     addMenuItem(programMenu, uiFont, "Run", "Ctrl+R",
                 programShortcutColumn, 301);
-    addMenuItem(programMenu, uiFont, "Package Project", NULL,
+    addMenuItem(programMenu, uiFont, "Package Script", NULL,
                 programShortcutColumn, 302);
 
     static const char *const helpLabels[] = {
-        "Home", "Previous Page", "Next Page", "Quick Help", "About ColdSteel..."};
+        "Home", "Previous Page", "Next Page", "Quick Help", "About SteelBasic..."};
     int helpShortcutColumn =
         maxMenuLabelWidth(uiFont, helpLabels, 5) + 20;
     Control *helpMenu = g_sdk->CreateMenu("Help", mainMenu);
@@ -3299,7 +3195,7 @@ extern "C"
     addMenuItem(helpMenu, uiFont, "Quick Help", "F1",
                 helpShortcutColumn, 404);
     g_sdk->AddMenuSeparator(helpMenu);
-    addMenuItem(helpMenu, uiFont, "About ColdSteel...", NULL,
+    addMenuItem(helpMenu, uiFont, "About SteelBasic...", NULL,
                 helpShortcutColumn, 405);
 
     Control *toolbar = g_sdk->CreateToolbar(NULL);
@@ -3335,7 +3231,7 @@ extern "C"
     {
       if (packageIcon)
         g_sdk->SetControlTexture(packageButton, packageIcon, 1);
-      g_sdk->SetControlTooltip(packageButton, "Package Project");
+      g_sdk->SetControlTooltip(packageButton, "Package Script");
     }
 
     Texture *homeIcon = g_sdk->LoadTexture((g_bindir + "/editor/home.png").c_str());
@@ -3435,7 +3331,7 @@ extern "C"
       clearEditorSession();
       g_pendingStatus = "";
       g_pendingError = "";
-      g_runDir = "";
+      g_runPath = "";
     }
     return result;
   }

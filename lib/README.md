@@ -3,7 +3,7 @@
 ## Irrlicht
 
 Win32 version uses Irrlicht 1.8.5.
-Other versions uses the ogles branch of [Irrlicht SVN](https://sourceforge.net/p/irrlicht/code/HEAD/tree/branches/ogl-es/), commit **r6687**.
+Other versions use the ogles branch of [Irrlicht SVN](https://sourceforge.net/p/irrlicht/code/HEAD/tree/branches/ogl-es/), commit **r6687**.
 
 The modifications made to the engine are described here:
 
@@ -109,10 +109,10 @@ FileSystem->addFileArchive("data.bin", true, false, io::EFAT_ZIP);
 
 Search for `case EDT_WEBGL1:` and replace with `case video::EDT_WEBGL1:`.
 
-### lundump.c / ldump.c
+## SoLoud
 
-To make precompiled Lua bytecode portable across platforms (Windows, Linux, macOS, Emscripten), the bytecode format was changed to always use 4 bytes for the string length field instead of `sizeof(size_t)`:
+SoLoud provides audio playback and 3D positional sound. See `lib/soloud` for its license and sources.
 
-- `luaU_header()`: Changed `sizeof(size_t)` header byte to `sizeof(int)` (always 4).
-- `DumpString()`: Uses `DumpInt` (4 bytes) instead of `DumpVar` for the string length.
-- `LoadString()`: Uses `LoadInt` (4 bytes) instead of `LoadVar` for the string length.
+## Pawn
+
+A minimal Pawn 4.2.7717 compiler and AMX runtime is vendored under `lib/pawn` for the SteelBasic compiler backend and portable bytecode interpreter. See `lib/pawn/PROVENANCE.md`, `lib/pawn/LICENSE` and `lib/pawn/NOTICE` for upstream details and attribution.

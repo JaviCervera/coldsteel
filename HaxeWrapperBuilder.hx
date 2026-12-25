@@ -5,7 +5,7 @@ using StringTools;
 
 class HaxeWrapperBuilder {
 	public static function main():Void {
-		final root = Xml.parse(File.getContent('_build/haxe/coldsteel.xml')).firstElement();
+		final root = Xml.parse(File.getContent('_build/haxe/steelbasic.xml')).firstElement();
 		File.saveContent('_build/haxe/Cs.hx', getHaxeContent(root));
 	}
 

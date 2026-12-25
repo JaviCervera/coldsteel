@@ -1,0 +1,26 @@
+OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
+
+Local font:Font = LoadFont("greenscr_12.xml")
+
+' Create and setup camera
+Local cam:Camera = CreateCamera()
+SetEntityPosition cam, 0, 2, -2
+SetEntityRotation cam, 45, 0, 0
+
+' Setup lighting
+SetAmbient COLOR_BLACK
+Local dirLight:Light = CreateLight(LIGHT_DIRECTIONAL)
+SetEntityRotation dirLight, 45, -45, 0
+
+' Create cube
+Local cube:Model = CreateCubeModel()
+Local mat:Material = EntityMaterial(cube, 1)
+SetMaterialTexture mat, 1, LoadTexture("tex.png")
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+    TurnEntity cube, 0, 64.0 * DeltaTime(), 0
+
+    DrawWorld
+    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+    RefreshScreen
+Wend

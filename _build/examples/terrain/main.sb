@@ -1,0 +1,87 @@
+Const MAX_PITCH# = 80.0
+Const ROT_SPEED# = 15.0
+Const MOVE_SPEED# = 32.0
+Const GRAVITY# = -9.81 * 4.0
+Const WORLD_GROUP = 1
+
+OpenScreen 640, 480, DesktopDepth(), SCREEN_FULLSCREEN
+SetCursorVisible False
+
+Local font:Font = LoadFont("greenscr_12.xml")
+
+' Camera
+Local player:Entity = CreateEntity()
+Local cam:Camera = CreateCamera()
+SetCameraClearMode cam, False, True
+SetEntityParent cam, player
+SetEntityPosition player, 1024, 64, 1024
+SetSkydome LoadTexture("skydome.jpg"), 0.75, True
+
+' Load terrain
+Local terrain:Terrain = LoadTerrain("terrain-heightmap.bmp", 2048, 128, 2048)
+ScaleTerrainTexture terrain, 1, 64
+Local mat:Material = EntityMaterial(terrain, 1)
+SetMaterialType mat, MATERIAL_DETAIL
+SetMaterialTexture mat, 1, LoadTexture("terrain-texture.jpg")
+SetMaterialTexture mat, 2, LoadTexture("detailmap3.jpg")
+SetEntityCollision terrain, COLLISION_MESH, WORLD_GROUP
+
+' Create water volume
+Local water:Entity = CreateWaterVolume(2048, 2048, 64, 64, 0.25, 500, 1)
+SetEntityPosition water, 0, 16, 0
+mat = EntityMaterial(water, 1)
+SetMaterialType mat, MATERIAL_ALPHA
+SetMaterialTexture mat, 1, LoadTexture("water.png")
+SetMaterialFlag mat, FLAG_BACKFACECULLING, False
+
+Local mxSpeed# = 0.0
+Local mySpeed# = 0.0
+Local movX# = 0.0
+Local movZ# = 0.0
+SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
+
+Local angle# = 0.0
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+    ' Player yaw
+    TurnEntity player, 0, mxSpeed# * ROT_SPEED# * DeltaTime(), 0
+
+    ' Camera pitch
+    TurnEntity cam, mySpeed# * ROT_SPEED# * DeltaTime(), 0, 0
+    If EntityPitch(cam) > MAX_PITCH# Then
+        SetEntityRotation cam, MAX_PITCH#, EntityYaw(cam), 0
+    EndIf
+    If EntityPitch(cam) < -MAX_PITCH# Then
+        SetEntityRotation cam, -MAX_PITCH#, EntityYaw(cam), 0
+    EndIf
+
+    ' Move player
+    movX# = 0.0
+    movZ# = 0.0
+    If KeyDown(KEY_W) Then
+        movZ# = MOVE_SPEED# * DeltaTime()
+    EndIf
+    If KeyDown(KEY_S) Then
+        movZ# = -MOVE_SPEED# * DeltaTime()
+    EndIf
+    If KeyDown(KEY_A) Then
+        movX# = -MOVE_SPEED# * DeltaTime()
+    EndIf
+    If KeyDown(KEY_D) Then
+        movX# = MOVE_SPEED# * DeltaTime()
+    EndIf
+    SlideEntity(player, movX#, GRAVITY# * DeltaTime(), movZ#, 2, 16, 2, WORLD_GROUP)
+
+    ' Water texture animation
+    angle# = angle# + DeltaTime() * 30.0
+    SetMaterialTextureTransform mat, 1, Cos(angle#) * 0.25, Sin(angle#) * 0.25, 0, 1, 1
+
+    DrawWorld
+    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_BLACK
+    RefreshScreen
+
+    ' Update mouse speed
+    mxSpeed# = CursorX() - ScreenWidth() / 2
+    mySpeed# = CursorY() - ScreenHeight() / 2
+    SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
+Wend

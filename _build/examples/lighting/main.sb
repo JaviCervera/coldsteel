@@ -1,0 +1,63 @@
+OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
+
+Local font:Font = LoadFont("greenscr_12.xml")
+
+' Create and setup camera
+Local cam:Camera = CreateCamera()
+SetCameraClearColor cam, COLOR_BLACK
+SetEntityPosition cam, 0, 32, -90
+SetEntityRotation cam, 16, 0, 0
+
+' Setup lighting
+SetAmbient COLOR_BLACK
+Dim lights:Light(3)
+lights(1) = CreateLight(LIGHT_POINT)
+lights(2) = CreateLight(LIGHT_POINT)
+lights(3) = CreateLight(LIGHT_POINT)
+SetLightAttenuation lights(1), 1, 0.05, 0
+SetLightDiffuse lights(1), COLOR_RED
+SetEntityRotation lights(1), 0, 0, 0
+SetLightAttenuation lights(2), 1, 0.05, 0
+SetLightDiffuse lights(2), COLOR_GREEN
+SetEntityRotation lights(2), 0, 120, 0
+SetLightAttenuation lights(3), 1, 0.05, 0
+SetLightDiffuse lights(3), COLOR_BLUE
+SetEntityRotation lights(3), 0, 240, 0
+
+' Create spheres
+Dim spheres:Model(81)
+Local mesh:Mesh = CreateSphereMesh(32)
+ScaleMesh mesh, 5, 5, 5
+Local x = -32
+Local z = -32
+Local sphere:Model = Null
+Local mat:Material = Null
+For i = 1 To 81
+    sphere = CreateModel(mesh)
+    SetEntityPosition sphere, x, 0, z
+    mat = EntityMaterial(sphere, 1)
+    SetMaterialShininess mat, 0.15
+    SetMaterialSpecular mat, COLOR_WHITE
+    spheres(i) = sphere
+    x = x + 8
+    If x > 32 Then
+        x = -32
+        z = z + 8
+    EndIf
+Next
+FreeMesh mesh
+
+Local current:Light = Null
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+    ' Update lights
+    For i = 1 To 3
+        current = lights(i)
+        TurnEntity current, 0, -32.0 * DeltaTime(), 0
+        SetEntityPosition current, 0, 0, 0
+        MoveEntity current, 0, 0, -48
+    Next
+
+    DrawWorld
+    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+    RefreshScreen
+Wend

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "help_document.h"
-#include "lua_highlighter.h"
+#include "basic_highlighter.h"
 #include "text_editor.h"
 #include "../../_build/sdk/sdk.h"
 
@@ -13,7 +13,7 @@ class TextView
 public:
   TextView();
 
-  void init(ColdSteelSDK *sdk, Font *font, TextEditor *editor, Control *parent,
+  void init(SteelBasicSDK *sdk, Font *font, TextEditor *editor, Control *parent,
             Texture *surface, int surfaceWidth, int surfaceHeight);
   TextEditor &editor();
   const TextEditor &editor() const;
@@ -27,10 +27,10 @@ public:
   void handleKeyboard(bool focused, int now);
   void handleMouse(int now);
   void renderIfNeeded(Texture *surface, bool focused, int now);
-  void setLuaHighlighting(bool enabled);
+  void setBasicHighlighting(bool enabled);
   void setHelpDocument(HelpDocument *document);
   irr::core::stringc takeHelpLink();
-  bool isLuaCodeAt(const TextPosition &position) const;
+  bool isBasicCodeAt(const TextPosition &position) const;
   bool caretScreenPosition(int &x, int &y, int &height) const;
   void invalidate();
   void ensureCursorVisible();
@@ -39,7 +39,7 @@ public:
   void resetInput();
 
 private:
-  ColdSteelSDK *m_sdk;
+  SteelBasicSDK *m_sdk;
   Font *m_font;
   TextEditor *m_editor;
   Control *m_image;
@@ -85,9 +85,9 @@ private:
   int m_lastClickY;
   int m_repeatKey;
   int m_nextRepeatTime;
-  LuaHighlighter m_highlighter;
+  BasicHighlighter m_highlighter;
   unsigned int m_highlightRevision;
-  bool m_luaHighlighting;
+  bool m_basicHighlighting;
   HelpDocument *m_helpDocument;
   irr::core::stringc m_helpLink;
   int m_helpHoverLink;

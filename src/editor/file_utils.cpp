@@ -71,19 +71,18 @@ bool isAbsolutePath(const char *path)
   return false;
 }
 
-bool isLuaFile(const char *path)
+bool isBasicFile(const char *path)
 {
   if (!path || !path[0])
     return true;
   irr::core::stringc name = fileNamePart(path);
   int length = (int)name.size();
-  if (length < 4)
+  if (length < 3)
     return false;
-  const char *extension = name.c_str() + length - 4;
+  const char *extension = name.c_str() + length - 3;
   return extension[0] == '.' &&
-         (extension[1] == 'l' || extension[1] == 'L') &&
-         (extension[2] == 'u' || extension[2] == 'U') &&
-         (extension[3] == 'a' || extension[3] == 'A');
+         (extension[1] == 's' || extension[1] == 'S') &&
+         (extension[2] == 'b' || extension[2] == 'B');
 }
 
 irr::core::stringc resolvePath(const char *path, const char *cwd)

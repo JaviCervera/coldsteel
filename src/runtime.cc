@@ -1,16 +1,19 @@
 #include <setjmp.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-#include "internal/builder.h"
-#include "internal/editor.h"
-#else
+#endif
 #ifdef _WIN32
 #include <direct.h>
 #else
 #include <unistd.h>
 #endif
+#ifndef STEELBASIC_RUNTIME_ONLY
 #include "builder/builder.h"
+#ifdef __EMSCRIPTEN__
+#include "internal/editor.h"
+#else
 #include "editor/editor.h"
+#endif
 #include "internal/audio.h"
 #endif
 #include <stdio.h>
@@ -37,6 +40,7 @@ static void Error(const char *msg)
   exit(-1);
 }
 
+#ifndef STEELBASIC_RUNTIME_ONLY
 // ====================================
 // Runtime options
 // ====================================
@@ -53,19 +57,22 @@ struct Options
 {
   Mode mode;
   stringc dir;
+  stringc scriptPath;
   irr::core::array<stringc> editPaths;
   bool precompile;
   bool no_args;
+  bool hasDataBin;
 
   Options()
-      : mode(MODE_RUN), dir(), editPaths(), precompile(true), no_args(false) {}
+      : mode(MODE_RUN), dir(), scriptPath(), editPaths(), precompile(true),
+        no_args(false), hasDataBin(false) {}
 
   static Options Parse(int argc, char *argv[]);
 };
 
 static void Usage()
 {
-  Error("Usage: coldsteel [run [project_dir] | edit [path ...] | build [project_dir] | build-web [project_dir] | path ...]");
+  Error("Usage: steelbasic [run <script.sb> | edit [path ...] | build <script.sb> | build-web <script.sb> | path ...]");
 }
 
 static stringc TrimTrailingSlash(const stringc &dir)
@@ -82,21 +89,40 @@ static stringc TrimTrailingSlash(const stringc &dir)
   return dir;
 }
 
-static stringc ResolveProjectDir(const char *path)
+static bool FileExists(const char *path)
+{
+  if (!path || !path[0])
+    return false;
+  FILE *file = fopen(path, "rb");
+  if (file)
+  {
+    fclose(file);
+    return true;
+  }
+  return false;
+}
+
+static stringc ResolveScriptPath(const char *path)
 {
   if (!path || !path[0])
     return "";
-  stringc dir;
   if (IsDir(path))
-    dir = RealDir(path);
-  else
-  {
-    stringc parent = ExtractDir(path);
-    if (parent == "")
-      parent = ".";
-    dir = RealDir(parent.c_str());
-  }
-  return TrimTrailingSlash(dir);
+    return "";
+  if (FileExists(path))
+    return TrimTrailingSlash(RealDir(path));
+  return stringc(path);
+}
+
+static stringc ResolveScriptDir(const stringc &scriptPath)
+{
+  if (scriptPath == "")
+    return "";
+  stringc parent = ExtractDir(scriptPath.c_str());
+  if (parent == "")
+    parent = ".";
+  if (IsDir(parent.c_str()))
+    return TrimTrailingSlash(RealDir(parent.c_str()));
+  return TrimTrailingSlash(RealDir("."));
 }
 
 static stringc ResolveExistingOrOriginal(const char *path)
@@ -120,16 +146,8 @@ static void AddEditorArgument(Options &opts, const char *arg)
     return;
   if (IsDir(arg))
   {
-    const stringc dir = TrimTrailingSlash(RealDir(arg));
     if (opts.dir == "")
-      opts.dir = dir;
-    const stringc mainPath = dir + "/main.lua";
-    FILE *file = fopen(mainPath.c_str(), "rb");
-    if (file)
-    {
-      fclose(file);
-      opts.editPaths.push_back(mainPath);
-    }
+      opts.dir = TrimTrailingSlash(RealDir(arg));
     return;
   }
   const stringc path = ResolveExistingOrOriginal(arg);
@@ -154,20 +172,20 @@ Options Options::Parse(int argc, char *argv[])
   if (argc <= 1)
   {
     opts.no_args = true;
-#ifdef __APPLE__
-    opts.dir = BinDir().c_str();
-#endif
-    return opts;
-  }
-
-  const char *command = argv[1];
-  if (strcmp(command, "run") == 0)
-  {
-    if (argc > 3)
-      Usage();
-    opts.mode = MODE_RUN;
-    if (argc == 3)
-      opts.dir = ResolveProjectDir(argv[2]);
+    if (FileExists("data.bin"))
+    {
+      opts.hasDataBin = true;
+    }
+    else
+    {
+      const stringc bindir = BinDir();
+      const stringc binData = bindir + "/data.bin";
+      if (FileExists(binData.c_str()))
+      {
+        opts.hasDataBin = true;
+        opts.dir = bindir;
+      }
+    }
 #ifdef __APPLE__
     if (opts.dir == "")
       opts.dir = BinDir().c_str();
@@ -175,14 +193,28 @@ Options Options::Parse(int argc, char *argv[])
     return opts;
   }
 
+  const char *command = argv[1];
+  if (strcmp(command, "run") == 0)
+  {
+    if (argc != 3)
+      Usage();
+    opts.mode = MODE_RUN;
+    opts.scriptPath = ResolveScriptPath(argv[2]);
+    if (opts.scriptPath == "")
+      Error("Script path is not a file.");
+    opts.dir = ResolveScriptDir(opts.scriptPath);
+    return opts;
+  }
+
   if (strcmp(command, "build") == 0 || strcmp(command, "build-web") == 0)
   {
-    if (argc > 3)
+    if (argc != 3)
       Usage();
     opts.mode = (strcmp(command, "build") == 0) ? MODE_BUILD : MODE_BUILD_WEB;
-    opts.dir = (argc == 3) ? ResolveProjectDir(argv[2]) : TrimTrailingSlash(RealDir("."));
-    if (opts.dir == "")
-      opts.dir = TrimTrailingSlash(RealDir("."));
+    opts.scriptPath = ResolveScriptPath(argv[2]);
+    if (opts.scriptPath == "")
+      Error("Script path is not a file.");
+    opts.dir = ResolveScriptDir(opts.scriptPath);
     return opts;
   }
 
@@ -207,6 +239,7 @@ Options Options::Parse(int argc, char *argv[])
 #endif
   return opts;
 }
+#endif // !STEELBASIC_RUNTIME_ONLY
 
 // ====================================
 // Main program
@@ -245,26 +278,30 @@ static bool SetOsCwd(const char *path)
 #endif
 }
 
-static void RunScriptFromEditor(const stringc &projectDir)
+#ifndef STEELBASIC_RUNTIME_ONLY
+static void RunScriptFromEditor(const stringc &scriptPath)
 {
   const stringc previousFsDir = CurrentDir();
   char previousCwd[4096];
   const bool haveCwd = GetOsCwd(previousCwd, sizeof(previousCwd));
+  stringc scriptDir = ExtractDir(scriptPath.c_str());
+  if (scriptDir == "")
+    scriptDir = ".";
 
-  SetOsCwd(projectDir.c_str());
-  ChangeDir(projectDir.c_str());
+  SetOsCwd(scriptDir.c_str());
+  ChangeDir(scriptDir.c_str());
 
   Scripting &scripting = Scripting::Get();
-  scripting.Reset();
   _SetEditorFullscreen(editor_is_fullscreen());
   g_editorScriptExitActive = true;
   g_editorScriptExitCode = 0;
   bool ok = true;
   bool exited = false;
   stringc error;
+  SetScreenFPS(0);
   if (setjmp(g_editorScriptExit) == 0)
   {
-    if (!scripting.Load("main.lua"))
+    if (!scripting.Load(scriptPath.c_str()))
     {
       ok = false;
       error = scripting.Error();
@@ -274,6 +311,7 @@ static void RunScriptFromEditor(const stringc &projectDir)
   {
     exited = true;
   }
+  SetScreenFPS(EDITOR_FPS_LIMIT);
   g_editorScriptExitActive = false;
   _SetEditorFullscreen(false);
 
@@ -306,7 +344,7 @@ static void RunScriptFromEditor(const stringc &projectDir)
 static void RunEditorInteractive(const Options &opts)
 {
   const stringc bindir = BinDir();
-  editor_load((ColdSteelSDK *)Scripting::Get().GetSDKPtr(), bindir.c_str());
+  editor_load((SteelBasicSDK *)Scripting::Get().GetSDKPtr(), bindir.c_str());
   for (irr::u32 i = 0; i < opts.editPaths.size(); ++i)
     editor_queue_open_path(opts.editPaths[i].c_str());
   for (;;)
@@ -316,37 +354,46 @@ static void RunEditorInteractive(const Options &opts)
       break;
     if (result == EDITOR_RESULT_REOPEN)
       continue;
-    const stringc projectDir = editor_current_run_dir();
-    RunScriptFromEditor(projectDir);
+    const stringc scriptPath = editor_current_run_script();
+    RunScriptFromEditor(scriptPath);
   }
 }
+#endif // !STEELBASIC_RUNTIME_ONLY
 
 #endif // !__EMSCRIPTEN__
 
+#ifndef STEELBASIC_RUNTIME_ONLY
 static void Run(const Options &opts)
 {
-  if (!Scripting::Get().Load("main.lua"))
+  Scripting &scripting = Scripting::Get();
+  if (opts.no_args)
   {
-    if (opts.no_args)
+    if (opts.hasDataBin)
     {
-#ifdef __EMSCRIPTEN__
-      Editor editor(BinDir().c_str());
-      if (editor.IsReady()
-          && editor.Init((ColdSteelSDK *)Scripting::Get().GetSDKPtr(), BinDir().c_str()))
-      {
-        editor.Run();
-        RefreshScreen();
-        CloseScreen();
-        return;
-      }
-      puts((stringc("ColdSteel: ") + editor.LastError()).c_str());
-#else
-      RunEditorInteractive(opts);
+      if (!scripting.LoadBytecode("__bytecode__"))
+        Error(scripting.Error());
+      RefreshScreen();
+      CloseScreen();
       return;
-#endif
     }
-    Error(Scripting::Get().Error());
+#ifdef __EMSCRIPTEN__
+    Editor editor(BinDir().c_str());
+    if (editor.IsReady()
+        && editor.Init((SteelBasicSDK *)scripting.GetSDKPtr(), BinDir().c_str()))
+    {
+      editor.Run();
+      RefreshScreen();
+      CloseScreen();
+      return;
+    }
+    puts((stringc("SteelBasic: ") + editor.LastError()).c_str());
+#else
+    RunEditorInteractive(opts);
+    return;
+#endif
   }
+  if (!scripting.Load(opts.scriptPath.c_str()))
+    Error(scripting.Error());
   RefreshScreen();
   CloseScreen();
 }
@@ -356,20 +403,24 @@ static void PrintInfo(const char *msg)
   puts(msg);
 }
 
-static void Build(const stringc &dir, bool precompile)
+static void Build(const stringc &scriptPath, bool precompile)
 {
-  Builder builder(PrintInfo, BinDir().c_str());
+  Builder builder(PrintInfo, BinDir().c_str(), false);
   if (!builder.IsReady())
     Error("Could not initialize builder");
-  builder.Build(dir.c_str(), precompile);
+  stringc error;
+  if (!builder.Build(scriptPath.c_str(), precompile, error))
+    Error(error.c_str());
 }
 
-static void BuildWeb(const stringc &dir, bool precompile)
+static void BuildWeb(const stringc &scriptPath, bool precompile)
 {
-  Builder builder(PrintInfo, BinDir().c_str());
+  Builder builder(PrintInfo, BinDir().c_str(), false);
   if (!builder.IsReady())
     Error("Could not initialize builder");
-  builder.BuildWeb(dir.c_str(), precompile);
+  stringc error;
+  if (!builder.BuildWeb(scriptPath.c_str(), precompile, error))
+    Error(error.c_str());
 }
 
 int main(
@@ -385,6 +436,10 @@ int main(
   char *argv[] = {(char*)""};
 #endif
   const Options opts = Options::Parse(argc, argv);
+#ifndef __EMSCRIPTEN__
+  if (opts.mode == MODE_RUN && opts.dir != "")
+    SetOsCwd(opts.dir.c_str());
+#endif
   _Init(opts.dir.c_str());
   switch (opts.mode)
   {
@@ -397,12 +452,49 @@ int main(
 #endif
     break;
   case MODE_BUILD:
-    Build(opts.dir, opts.precompile);
+    Build(opts.scriptPath, opts.precompile);
     break;
   case MODE_BUILD_WEB:
-    BuildWeb(opts.dir, opts.precompile);
+    BuildWeb(opts.scriptPath, opts.precompile);
     break;
   }
   _Finish();
   return 0;
 }
+#else // STEELBASIC_RUNTIME_ONLY
+static bool RuntimeFileExists(const char *path)
+{
+  if (!path || !path[0])
+    return false;
+  FILE *file = fopen(path, "rb");
+  if (!file)
+    return false;
+  fclose(file);
+  return true;
+}
+
+int main(int argc, char *argv[])
+{
+  (void)argc;
+  (void)argv;
+  stringc dir = "";
+  if (!RuntimeFileExists("data.bin"))
+  {
+    const stringc bindir = BinDir();
+    const stringc binData = bindir + "/data.bin";
+    if (RuntimeFileExists(binData.c_str()))
+    {
+      dir = bindir;
+      SetOsCwd(dir.c_str());
+    }
+  }
+  _Init(dir.c_str());
+  Scripting &scripting = Scripting::Get();
+  if (!scripting.LoadBytecode("__bytecode__"))
+    Error(scripting.Error());
+  RefreshScreen();
+  CloseScreen();
+  _Finish();
+  return 0;
+}
+#endif // !STEELBASIC_RUNTIME_ONLY

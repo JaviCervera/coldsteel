@@ -1,0 +1,52 @@
+Const VERTEX_SIZE = 36
+Const INDEX_SIZE = 2
+
+Function WriteVertex(memblock:Memblock, vertexIndex, x#, y#, z#, nx#, ny#, nz#, color, u#, v#)
+    Local offset = vertexIndex * VERTEX_SIZE
+    PokeFloat memblock, offset + 0, x#
+    PokeFloat memblock, offset + 4, y#
+    PokeFloat memblock, offset + 8, z#
+    PokeFloat memblock, offset + 12, nx#
+    PokeFloat memblock, offset + 16, ny#
+    PokeFloat memblock, offset + 20, nz#
+    PokeInt memblock, offset + 24, color
+    PokeFloat memblock, offset + 28, u#
+    PokeFloat memblock, offset + 32, v#
+EndFunction
+
+OpenScreen 400, 400, DesktopDepth(), SCREEN_RESIZABLE
+SetAmbient COLOR_WHITE
+
+Local tex:Texture = CreateRenderTexture(128, 128)
+
+Local cam:Camera = CreateCamera()
+SetCameraRenderTarget cam, tex
+SetEntityPosition cam, 0, 0, -2
+
+Local vertices:Memblock = CreateMemblock(3 * VERTEX_SIZE)
+WriteVertex vertices, 0, 0.0, 0.5, 0.0, 0.0, 0.0, -1.0, COLOR_YELLOW, 0.0, 0.0
+WriteVertex vertices, 1, 0.5, -0.5, 0.0, 0.0, 0.0, -1.0, COLOR_CYAN, 0.0, 0.0
+WriteVertex vertices, 2, -0.5, -0.5, 0.0, 0.0, 0.0, -1.0, COLOR_MAGENTA, 0.0, 0.0
+Local indices:Memblock = CreateMemblock(3 * INDEX_SIZE)
+PokeShort indices, 0, 0
+PokeShort indices, 2, 1
+PokeShort indices, 4, 2
+Local mesh:Mesh = CreateMesh()
+Local surf:Surface = AddSurface(mesh, vertices, 3, indices, 3, SURFACE_STANDARD)
+FreeMemblock vertices
+FreeMemblock indices
+
+Local triangle:Model = CreateModel(mesh)
+FreeMesh mesh
+SetMaterialFlag EntityMaterial(triangle, 1), FLAG_BACKFACECULLING, False
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+    TurnEntity triangle, 0, 64.0 * DeltaTime(), 0
+
+    DrawWorld
+    SetRenderTarget tex, False, False, 0
+    DrawText Null, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+    SetRenderTarget Null, False, False, 0
+    DrawTextureEx tex, 0, 0, ScreenWidth(), ScreenHeight(), COLOR_WHITE
+    RefreshScreen
+Wend

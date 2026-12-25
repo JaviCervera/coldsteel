@@ -9,7 +9,7 @@
 #include <string.h>
 
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-// ColdSteel declares its own Font type, which clashes with Xlib's typedef.
+// SteelBasic declares its own Font type, which clashes with Xlib's typedef.
 #define Font X11Font
 #include <X11/Xlib.h>
 #include <X11/Xresource.h>

@@ -1,0 +1,76 @@
+Const MAX_PITCH# = 80.0
+Const ROT_SPEED# = 15.0
+Const MOVE_SPEED# = 32.0
+Const GRAVITY# = -9.81 * 4.0
+Const WORLD_GROUP = 1
+
+Function DrawBanner(font:Font)
+    Local text$ = ":: Parking Lot gile[s] sample scene - by Mikkel Fredborg ::"
+    DrawRect 0, ScreenHeight() - 22, ScreenWidth(), 22, COLOR_BLACK
+    DrawText font, text$, (ScreenWidth() - TextWidth(font, text$)) / 2, ScreenHeight() - 16, COLOR_WHITE
+EndFunction
+
+OpenScreen 640, 480, DesktopDepth(), SCREEN_FULLSCREEN
+SetCursorVisible False
+Local font:Font = LoadFont("greenscr_12.xml")
+
+' Create player entity
+Local player:Entity = CreateEntity()
+SetEntityPosition player, 32, 16, 32
+
+' Create and setup camera
+Local cam:Camera = CreateCamera()
+SetCameraClearMode cam, False, True
+SetEntityParent cam, player
+SetSkydome LoadTexture("skydome.jpg"), 0.5, True
+
+' Load scene
+Local scene:Model = LoadModel("parking_lot.b3d")
+SetEntityCollision scene, COLLISION_OCTREE, WORLD_GROUP
+
+Local mxSpeed# = 0.0
+Local mySpeed# = 0.0
+Local movX# = 0.0
+Local movZ# = 0.0
+SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+    ' Player yaw
+    TurnEntity player, 0, mxSpeed# * ROT_SPEED# * DeltaTime(), 0
+
+    ' Camera pitch
+    TurnEntity cam, mySpeed# * ROT_SPEED# * DeltaTime(), 0, 0
+    If EntityPitch(cam) > MAX_PITCH# Then
+        SetEntityRotation cam, MAX_PITCH#, EntityYaw(cam), 0
+    EndIf
+    If EntityPitch(cam) < -MAX_PITCH# Then
+        SetEntityRotation cam, -MAX_PITCH#, EntityYaw(cam), 0
+    EndIf
+
+    ' Move player
+    movX# = 0.0
+    movZ# = 0.0
+    If KeyDown(KEY_W) Then
+        movZ# = MOVE_SPEED# * DeltaTime()
+    EndIf
+    If KeyDown(KEY_S) Then
+        movZ# = -MOVE_SPEED# * DeltaTime()
+    EndIf
+    If KeyDown(KEY_A) Then
+        movX# = -MOVE_SPEED# * DeltaTime()
+    EndIf
+    If KeyDown(KEY_D) Then
+        movX# = MOVE_SPEED# * DeltaTime()
+    EndIf
+    SlideEntity(player, movX#, GRAVITY# * DeltaTime(), movZ#, 2, 16, 2, WORLD_GROUP)
+
+    DrawWorld
+    DrawText font, Str(ScreenFPS()) + " FPS", 2, 2, COLOR_WHITE
+    DrawBanner font
+    RefreshScreen
+
+    ' Update mouse speed
+    mxSpeed# = CursorX() - ScreenWidth() / 2
+    mySpeed# = CursorY() - ScreenHeight() / 2
+    SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
+Wend

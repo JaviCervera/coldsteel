@@ -30,15 +30,15 @@ struct Editor
     return m_lib.isopen() && m_load_func && m_run_func;
   }
 
-  bool Init(ColdSteelSDK *sdk, const char *bindir)
+  bool Init(SteelBasicSDK *sdk, const char *bindir)
   {
     if (!m_load_func) return false;
     int version = m_load_func(sdk, bindir);
-    if (version != COLDSTEEL_SDK_VERSION)
+    if (version != STEELBASIC_SDK_VERSION)
     {
       char buf[256];
-      snprintf(buf, sizeof(buf), "Editor was built for SDK version %d but ColdSteel expects %d.",
-               version, COLDSTEEL_SDK_VERSION);
+      snprintf(buf, sizeof(buf), "Editor was built for SDK version %d but SteelBasic expects %d.",
+               version, STEELBASIC_SDK_VERSION);
       m_error = buf;
       return false;
     }
@@ -57,10 +57,10 @@ struct Editor
 
 private:
 #ifdef _WIN32
-  typedef int (__stdcall *LoadFunc)(ColdSteelSDK *, const char *);
+  typedef int (__stdcall *LoadFunc)(SteelBasicSDK *, const char *);
   typedef void (__stdcall *RunFunc)();
 #else
-  typedef int (*LoadFunc)(ColdSteelSDK *, const char *);
+  typedef int (*LoadFunc)(SteelBasicSDK *, const char *);
   typedef void (*RunFunc)();
 #endif
   sharedlib_t m_lib;

@@ -12,29 +12,35 @@ static const int REPEAT_DELAY_MS = 400;
 static const int REPEAT_RATE_MS = 40;
 static const int DOUBLE_CLICK_MS = 350;
 
-static int plainTextColor(ColdSteelSDK *sdk)
+static int plainTextColor(SteelBasicSDK *sdk)
 {
   return sdk->RGB(255, 255, 255);
 }
 
-static int luaTokenColor(ColdSteelSDK *sdk, LuaTokenType type)
+static int basicTokenColor(SteelBasicSDK *sdk, BasicTokenType type)
 {
   switch (type)
   {
-  case LUA_TOKEN_KEYWORD:
-    return sdk->RGB(238, 230, 165);
-  case LUA_TOKEN_STRING:
+  case BASIC_TOKEN_KEYWORD:
+    return sdk->RGB(140, 200, 240);
+  case BASIC_TOKEN_STRING:
     return sdk->RGB(240, 155, 95);
-  case LUA_TOKEN_COMMENT:
+  case BASIC_TOKEN_COMMENT:
     return sdk->RGB(130, 135, 140);
-  case LUA_TOKEN_NUMBER:
+  case BASIC_TOKEN_NUMBER:
     return sdk->RGB(210, 130, 235);
+  case BASIC_TOKEN_TAG:
+    return sdk->RGB(238, 230, 165);
+  case BASIC_TOKEN_SEPARATOR:
+    return sdk->RGB(180, 180, 180);
+  case BASIC_TOKEN_FIELD:
+    return sdk->RGB(150, 220, 190);
   default:
     return plainTextColor(sdk);
   }
 }
 
-static int helpStyleColor(ColdSteelSDK *sdk, HelpStyle style)
+static int helpStyleColor(SteelBasicSDK *sdk, HelpStyle style)
 {
   switch (style)
   {
@@ -47,7 +53,7 @@ static int helpStyleColor(ColdSteelSDK *sdk, HelpStyle style)
   }
 }
 
-static int helpHoverLinkColor(ColdSteelSDK *sdk)
+static int helpHoverLinkColor(SteelBasicSDK *sdk)
 {
   return sdk->RGB(240, 180, 255);
 }
@@ -65,12 +71,12 @@ TextView::TextView()
       m_lastCaretVisible(false), m_lastScrollbarVisible(false), m_lastHScrollbarVisible(false),
       m_lastTabSize(-1), m_dragging(false), m_lastClickTime(-10000), m_lastClickX(0),
       m_lastClickY(0), m_repeatKey(0), m_nextRepeatTime(0), m_highlighter(),
-      m_highlightRevision(0xFFFFFFFFu), m_luaHighlighting(true),
+      m_highlightRevision(0xFFFFFFFFu), m_basicHighlighting(true),
       m_helpDocument(NULL), m_helpLink(), m_helpHoverLink(-1), m_helpMaxLineWidth(0)
 {
 }
 
-void TextView::init(ColdSteelSDK *sdk, Font *font, TextEditor *editor, Control *parent,
+void TextView::init(SteelBasicSDK *sdk, Font *font, TextEditor *editor, Control *parent,
                     Texture *surface, int surfaceWidth, int surfaceHeight)
 {
   m_sdk = sdk;
@@ -95,7 +101,7 @@ void TextView::init(ColdSteelSDK *sdk, Font *font, TextEditor *editor, Control *
   m_contentHeight = surfaceHeight;
   m_forceRender = true;
   m_highlightRevision = 0xFFFFFFFFu;
-  m_luaHighlighting = true;
+  m_basicHighlighting = true;
   m_helpDocument = NULL;
   m_helpLink = "";
   m_helpHoverLink = -1;
@@ -201,7 +207,7 @@ void TextView::prepare()
   const TextDocument &doc = m_editor->document();
   int tabSize = m_editor->tabSize();
   unsigned int revision = doc.revision();
-  if (!m_helpDocument && m_luaHighlighting && m_highlightRevision != revision)
+  if (!m_helpDocument && m_basicHighlighting && m_highlightRevision != revision)
   {
     m_highlighter.update(doc);
     m_highlightRevision = revision;
@@ -384,11 +390,11 @@ void TextView::scrollToColumn(int leftVisual)
   prepare();
 }
 
-void TextView::setLuaHighlighting(bool enabled)
+void TextView::setBasicHighlighting(bool enabled)
 {
-  if (m_luaHighlighting == enabled)
+  if (m_basicHighlighting == enabled)
     return;
-  m_luaHighlighting = enabled;
+  m_basicHighlighting = enabled;
   m_forceRender = true;
   if (enabled)
     m_highlightRevision = 0xFFFFFFFFu;
@@ -412,17 +418,17 @@ irr::core::stringc TextView::takeHelpLink()
   return result;
 }
 
-bool TextView::isLuaCodeAt(const TextPosition &position) const
+bool TextView::isBasicCodeAt(const TextPosition &position) const
 {
   if (m_helpDocument)
     return false;
-  const irr::core::array<LuaTokenSpan> &spans = m_highlighter.spansForLine(position.line);
+  const irr::core::array<BasicTokenSpan> &spans = m_highlighter.spansForLine(position.line);
   const int column = position.column > 0 ? position.column - 1 : 0;
   for (irr::u32 i = 0; i < spans.size(); ++i)
   {
-    const LuaTokenSpan &span = spans[i];
+    const BasicTokenSpan &span = spans[i];
     if (span.start <= column && column < span.end)
-      return span.type != LUA_TOKEN_STRING && span.type != LUA_TOKEN_COMMENT;
+      return span.type != BASIC_TOKEN_STRING && span.type != BASIC_TOKEN_COMMENT;
   }
   return true;
 }
@@ -1018,13 +1024,13 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         drawProportionalSegment(expanded, textCursor, lineVisualLength, drawX, y,
                                 textColor, false, textColor);
     }
-    else if (m_luaHighlighting)
+    else if (m_basicHighlighting)
     {
-      const irr::core::array<LuaTokenSpan> &tokens = m_highlighter.spansForLine(lineIndex);
+      const irr::core::array<BasicTokenSpan> &tokens = m_highlighter.spansForLine(lineIndex);
       int textCursor = 0;
       for (irr::u32 tokenIndex = 0; tokenIndex < tokens.size(); ++tokenIndex)
       {
-        const LuaTokenSpan &span = tokens[tokenIndex];
+        const BasicTokenSpan &span = tokens[tokenIndex];
         int start = doc.visualColumn(lineIndex, span.start, tabSize);
         int end = doc.visualColumn(lineIndex, span.end, tabSize);
         if (start < textCursor)
@@ -1038,7 +1044,7 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         if (start > textCursor)
           drawSegment(expanded, textCursor, start, textColor, y);
         if (end > start)
-          drawSegment(expanded, start, end, luaTokenColor(m_sdk, span.type), y);
+          drawSegment(expanded, start, end, basicTokenColor(m_sdk, span.type), y);
         textCursor = end;
         if (textCursor >= lineVisualLength)
           break;

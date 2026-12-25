@@ -55,7 +55,7 @@ extern "C"
     return _Device()->getTimer()->getRealTime() - _initMillisecs;
   }
 
-  EXPORT void CALL Exit(int code)
+  EXPORT void CALL End(int code)
   {
     if (_HandleEditorScriptExit(code))
       return;

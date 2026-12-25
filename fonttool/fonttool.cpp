@@ -505,7 +505,7 @@ private:
 
     void doAbout()
     {
-        g_gui->addMessageBox(L"About Font Tool", L"Font Tool for ColdSteel\nConverts TTF files to Irrlicht bitmap fonts.\nUses stb_truetype for font rasterization.");
+        g_gui->addMessageBox(L"About Font Tool", L"Font Tool for SteelBasic\nConverts TTF files to Irrlicht bitmap fonts.\nUses stb_truetype for font rasterization.");
     }
 
     int getSelectedSize()

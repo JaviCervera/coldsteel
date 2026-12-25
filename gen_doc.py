@@ -41,9 +41,37 @@ class File:
     return bool(self.description) or bool(self.constants) or bool(self.functions)
 
 
+def parameter_signature(param):
+  if param.type == 'float':
+    return f'{param.name}#'
+  if param.type == 'string':
+    return f'{param.name}$'
+  if param.type in ('int', 'bool'):
+    return param.name
+  if param.type == 'Ptr':
+    return f'{param.name}:Ptr'
+  if param.type == 'Memblock':
+    return f'{param.name}:Memblock'
+  return f'{param.name}:{param.type}'
+
+
 def function_signature(func):
-  params = ', '.join([f'{param.type} {param.name}' for param in func.params])
-  return f'{func.type} {func.name}({params})'
+  params = ', '.join(parameter_signature(param) for param in func.params)
+  if func.type == 'void':
+    return f'{func.name} {params}' if params else func.name
+  if func.type in ('int', 'bool'):
+    suffix = ''
+  elif func.type == 'float':
+    suffix = '#'
+  elif func.type == 'string':
+    suffix = '$'
+  elif func.type == 'Ptr':
+    suffix = ':Ptr'
+  elif func.type == 'Memblock':
+    suffix = ':Memblock'
+  else:
+    suffix = f':{func.type}'
+  return f'{func.name}{suffix}({params})'
 
 
 def constant_signature(constant):
@@ -182,7 +210,7 @@ def function_page(module, func, module_files, function_file):
 
 
 def index_page(modules, module_files):
-  lines = ['# ColdSteel Engine Documentation', '']
+  lines = ['# SteelBasic documentation', '']
   add_paragraph(lines, 'Engine reference documentation. Use the links below to browse modules and functions.')
   lines.append('## Modules')
   lines.append('')
@@ -320,47 +348,67 @@ def parse_param(param, parameteritems):
 def parse_type(type):
   if type is None:
     return 'None'
-  type = type.replace('EXPORT ', '').replace(' CALL', '').replace('CALL', '').replace('const ', '')
-  if type == 'bool_t':
+  type = type.strip()
+  type = type.replace('EXPORT ', '').replace(' CALL', '').replace('CALL', '').replace('const ', '').strip()
+  is_pointer = type.endswith('*')
+  if is_pointer:
+    base = type[:-1].strip()
+  else:
+    base = type
+  if is_pointer and base == 'void':
+    return 'Ptr'
+  if base == 'bool_t':
     return 'bool'
-  if type == 'char *':
+  if base == 'bool':
+    return 'bool'
+  if base == 'int' or base == 'Channel':
+    return 'int'
+  if base == 'float':
+    return 'float'
+  if base == 'void':
+    return 'void'
+  if base == 'char':
     return 'string'
-  if type == 'ICameraSceneNode *':
-    return 'Camera'
-  if type == 'ITexture *':
-    return 'Texture'
-  if type == 'ISceneNode *':
-    return 'Entity'
-  if type == 'SMaterial *':
-    return 'Material'
-  if type == 'IGUIElement *':
-    return 'Control'
-  if type == 'Font *':
-    return 'Font'
-  if type == 'IGUIFont *':
-    return 'Font'
-  if type == 'ILightSceneNode *':
-    return 'Light'
-  if type == 'Memblock *':
+  if base == 'void':
+    return 'void'
+  if base == 'Memblock':
     return 'Memblock'
-  if type == 'IMesh *':
+  if base == 'ICameraSceneNode':
+    return 'Camera'
+  if base == 'ITexture':
+    return 'Texture'
+  if base == 'ISceneNode':
+    return 'Entity'
+  if base == 'SMaterial':
+    return 'Material'
+  if base == 'IGUIElement' or base == 'IGUIFont':
+    return 'Control' if base == 'IGUIElement' else 'Font'
+  if base == 'Font':
+    return 'Font'
+  if base == 'ILightSceneNode':
+    return 'Light'
+  if base == 'IMesh':
     return 'Mesh'
-  if type == 'IImage *':
+  if base == 'IImage':
     return 'Pixmap'
-  if type == 'IMeshBuffer *':
+  if base == 'IMeshBuffer':
     return 'Surface'
-  if type == 'IMeshSceneNode *':
+  if base == 'IMeshSceneNode':
     return 'Model'
-  if type == 'void *':
-    return 'ptr'
-  if type == 'Sound *':
+  if base == 'Sound':
     return 'Sound'
-  if type == 'IBillboardSceneNode *':
+  if base == 'IBillboardSceneNode':
     return 'Sprite'
-  if type == 'IParticleSystemSceneNode *':
+  if base == 'IParticleSystemSceneNode':
     return 'ParticleSystem'
-  if type == 'ITerrainSceneNode *':
+  if base == 'ITerrainSceneNode':
     return 'Terrain'
+  if base == 'CSGBuilder':
+    return 'CSGBuilder'
+  if base == 'Shader':
+    return 'Shader'
+  if is_pointer:
+    return base
   return type
 
 
