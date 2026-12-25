@@ -25,6 +25,7 @@
 #include "internal/utils.h"
 #include "core.h"
 #include "dir.h"
+#include "input.h"
 #include "screen.h"
 #include "string.h"
 
@@ -312,6 +313,7 @@ static void RunScriptFromEditor(const stringc &scriptPath)
     exited = true;
   }
   SetScreenFPS(EDITOR_FPS_LIMIT);
+  SetCursorVisible(true);
   g_editorScriptExitActive = false;
   _SetEditorFullscreen(false);
 

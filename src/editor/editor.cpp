@@ -3083,6 +3083,7 @@ extern "C"
     if (display.maximize)
       g_sdk->MaximizeWindow();
     g_sdk->SetScreenFPS(EDITOR_FPS_LIMIT);
+    g_sdk->SetCursorVisible(true);
     g_sdk->SetScreenTitle("SteelBasic - <untitled>");
 
     Font *uiFont = g_sdk->LoadFont((g_bindir + "/editor/mssans.xml").c_str());

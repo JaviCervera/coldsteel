@@ -2,6 +2,12 @@
 #include "input.h"
 #include "math.h"
 #include "screen.h"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 extern "C"
 {
@@ -26,9 +32,48 @@ extern "C"
 
   static int _FindJoystickIndex(u8 id);
 
+#ifdef _WIN32
+  // Irrlicht's Win32 cursor control relies on GetCursorInfo() flags, which
+  // can stay stale after ShowCursor(FALSE). During a script this makes its
+  // WM_SETCURSOR handler decrement Windows' per-thread display counter far
+  // below -1, and prevents setVisible(true) from ever calling ShowCursor
+  // again. Normalize the counter directly so hiding/showing always sticks.
+  static void NormalizeCursorVisible()
+  {
+    int result = ShowCursor(TRUE);
+    while (result < 0)
+      result = ShowCursor(TRUE);
+    while (result > 0)
+      result = ShowCursor(FALSE);
+  }
+
+  static void NormalizeCursorHidden()
+  {
+    int result = ShowCursor(FALSE);
+    while (result >= 0)
+      result = ShowCursor(FALSE);
+    while (result < -1)
+      result = ShowCursor(TRUE);
+  }
+#endif
+
   EXPORT void CALL SetCursorVisible(bool_t visible)
   {
+#ifdef _WIN32
+    if (visible)
+    {
+      NormalizeCursorVisible();
+      _Device()->getCursorControl()->setVisible(true);
+      NormalizeCursorVisible();
+    }
+    else
+    {
+      _Device()->getCursorControl()->setVisible(false);
+      NormalizeCursorHidden();
+    }
+#else
     _Device()->getCursorControl()->setVisible(visible);
+#endif
   }
 
   EXPORT void CALL SetCursorPosition(int x, int y)
