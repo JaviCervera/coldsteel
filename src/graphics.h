@@ -62,6 +62,17 @@ extern "C"
   EXPORT void CALL DrawRect(int x, int y, int width, int height, int color);
 
   /**
+   * Draws a filled 2D oval inside the given bounding rectangle.
+   *
+   * @param x The oval bounding rectangle X position.
+   * @param y The oval bounding rectangle Y position.
+   * @param width The oval bounding rectangle width.
+   * @param height The oval bounding rectangle height.
+   * @param color The oval color.
+   */
+  EXPORT void CALL DrawOval(int x, int y, int width, int height, int color);
+
+  /**
    * Draws a 3D line between two world-space points.
    *
    * @param x1 The first point X coordinate.

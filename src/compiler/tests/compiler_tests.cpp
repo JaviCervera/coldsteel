@@ -598,6 +598,15 @@ static void testApiBinding()
     CHECK_TEXT(f->param_types[0], "Font");
     CHECK(f->params[1] == BLITZ_API_STRING);
   }
+  f = blitz_api_find("DrawOval");
+  CHECK(f != 0);
+  if (f)
+  {
+    CHECK(f->ret == BLITZ_API_VOID);
+    CHECK(f->param_count == 5);
+    for (int i = 0; i < 5; ++i)
+      CHECK(f->params[i] == BLITZ_API_INT);
+  }
   f = blitz_api_find("EntityName");
   CHECK(f != 0 && f->ret == BLITZ_API_STRING);
   f = blitz_api_find("End");

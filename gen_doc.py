@@ -326,11 +326,17 @@ def parse_file(filename):
 
 
 def parse_function(func):
+  params = []
+  parameteritems = func.findall('./detaileddescription/para/parameterlist[@kind="param"]/parameteritem')
+  for p in func.findall('./param'):
+    if p.find('./declname') is None:
+      continue
+    params.append(parse_param(p, parameteritems))
   return Function(
     description=func.find('./detaileddescription/para').text.strip() if func.find('./detaileddescription/para') is not None else '',
     type=parse_type((func.find('./type/ref') if func.find('./type/ref') is not None else func.find('./type')).text),
     name=func.find('./name').text,
-    params=[parse_param(p, func.findall('./detaileddescription/para/parameterlist[@kind="param"]/parameteritem')) for p in func.findall('./param')],
+    params=params,
     return_desc=func.find('./detaileddescription/para/simplesect[@kind="return"]/para').text.strip() if func.find('./detaileddescription/para/simplesect[@kind="return"]/para') is not None else '',
   )
 

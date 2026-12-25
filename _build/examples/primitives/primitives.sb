@@ -4,6 +4,7 @@ Const MAX_PRIMITIVES = 1000
 ' Types of primitives supported
 Const PRIM_LINE = 0
 Const PRIM_RECT = 1
+Const PRIM_OVAL = 2
 
 Type Primitive
 	Field kind
@@ -15,11 +16,14 @@ Type Primitive
 EndType
 
 Function DrawPrimitive(prim:Primitive)
-	If prim.kind = PRIM_LINE
+	Select prim.kind
+	Case PRIM_LINE
 		DrawLine prim.x, prim.y, prim.w, prim.z, prim.color
-	Else
+	Case PRIM_RECT
 		DrawRect prim.x, prim.y, prim.w, prim.z, prim.color
-	EndIf
+	Case PRIM_OVAL
+		DrawOval prim.x, prim.y, prim.w, prim.z, prim.color
+	EndSelect
 EndFunction
 
 OpenScreen 640, 480, DesktopDepth(), SCREEN_RESIZABLE
@@ -32,7 +36,7 @@ While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
 	' If we are below the limit, add a new primitive with random values
 	If count < MAX_PRIMITIVES
 		p = New Primitive
-		p.kind = Rand(0, 2)
+		p.kind = Rand(0, 3)
 		p.color = RGB(Rand(0, 256), Rand(0, 256), Rand(0, 256))
 		p.x = Rand(0, ScreenWidth())
 		p.y = Rand(0, ScreenHeight())
