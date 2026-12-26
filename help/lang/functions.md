@@ -1,7 +1,5 @@
 [Home](../home.md) > [Language Reference](index.md) > Functions
 
-# Functions
-
 A function is defined using the `Function` keyword:
 
 ```

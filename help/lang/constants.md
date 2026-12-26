@@ -1,7 +1,5 @@
 [Home](../home.md) > [Language Reference](index.md) > Constants
 
-# Constants
-
 Constants may be of any basic data type. Constants are variables that have fixed values that will not change (ever) during the course of your program. These are useful tools for things like screen resolution variables, etc.
 
 Floating point constants must include a decimal point. For example: `5` is an integer constant, but `5.0` is a floating point constant.

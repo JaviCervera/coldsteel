@@ -1,7 +1,5 @@
 [Home](../home.md) > Language Reference
 
-# SteelBasic Language Reference
-
 This section describes the SteelBasic language in detail. Covering all the commands needed to help you progress further with your own creations.
 
 Please experiment because practice is essential for you to ascertain the benefits from each command. As always, it is always useful to see what others have done with thir programs and try to learn from existing code and tutorials.

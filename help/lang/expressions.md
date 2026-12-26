@@ -1,7 +1,5 @@
 [Home](../home.md) > [Language Reference](index.md) > Expressions
 
-# Expressions
-
 The following operators are supported.
 
 Unary operators have the highest precedence:

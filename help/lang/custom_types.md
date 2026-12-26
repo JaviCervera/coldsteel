@@ -1,9 +1,5 @@
 [Home](../home.md) > [Language Reference](index.md) > Custom Types
 
-# Custom Types
-
-## Introduction - What Are They?
-
 `Type` is your best friend. It is used to create a 'collection' of objects that share the same parameters and need to be iterated through quickly and easily.
 
 Think about SPACE INVADERS. There are many aliens on the screen at one time. Each of these aliens have a few variables that they all need: x and y coordinates plus a variable to control which graphic to display (legs out or legs in). Now, we could make hundreds of variables like invader1x, invader1y, invader2x, invader2y, etc. to control all the aliens, but that wouldn't make much sense would it? You could use an array to track them; invader(number,x,y,graphic), and loop through them with a `For ... Next` loop, but that is a lot of work! The `Type` variable collection was created to handle just this sort of need.
@@ -18,7 +14,7 @@ In SteelBasic, you could have set up a `Type` called CHAIR, set the type's `Fiel
 
 In our example above, when the boss told you to move the chairs over 1 box, you probably groaned inside. That's a lot of work! In SteelBasic, we could use four lines of code to adjust all our CHAIR objects to the new position (using `For ... Each` commands).
 
-## Defining A Type
+# Defining A Type
 
 Custom types are defined using the `Type` keyword. For example:
 
@@ -44,7 +40,7 @@ Arrays can be declared for type fields, with slightly different syntax than the 
 
 Also, fields can be of other custom types.
 
-## Creating a Type Instance
+# Creating a Type Instance
 
 You can create variables or arrays of custom types using a `:` type tag followed by the type name. For example:
 
@@ -62,7 +58,7 @@ The `New` operator creates an object of type `MyType`, and returns a reference t
 
 The fields within a custom type are accessed using the `.` character. For example: `mine.x=100; Print mine.x`
 
-## Destroying a Type Instance
+# Destroying a Type Instance
 
 When you've finished with an object, you should delete it using the `Delete` command. For example:
 
@@ -72,7 +68,7 @@ Delete mine
 
 This releases the memory used by the object (SteelBasic is not garbage collected).
 
-## Determining Existance
+# Determining Existance
 
 The special keyword `Null` is used to represent non-existent objects. An object is non-existent if it hasn't been initialized yet using `New`, or has been released using `Delete`. For example:
 
@@ -98,11 +94,11 @@ exists!
 doesn't exist!
 ```
 
-## Type Lists
+# Type Lists
 
 Each custom type has an associated list of objects known as a 'type list'. When an object is created using `New`, it is automatically added to the type list. When an object is released using `Delete`, it is removed from the type list. This list is dynamic - once an instance has been deleted, its place in the collection is deleted and all the other objects after it will 'move up' in the collection hiearchy.
 
-### Iteration Through Type Lists
+## Iteration Through Type Lists
 
 The `First`, `Last`, `After` and `Before` operators allow you to access type lists. The `First` operator returns the object at the start of the type list. For example:
 
@@ -168,7 +164,7 @@ Finally, the `Delete Each` command allows you to delete all objects of a particu
 Delete Each MyType
 ```
 
-## Object and Handle
+# Object and Handle
 
 `Handle` creates a reference to a type object that can be stored as an integer. With `Object`, you can cast the integer reference back to its original type.
 

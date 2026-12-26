@@ -1,7 +1,5 @@
 [Home](../home.md) > [Language Reference](index.md) > Basic Data Types
 
-# Basic Data Types
-
 There are 3 basic data types:
 
 * Integer values are numeric values with no fractional part in them. For example: `5`,`-10`,`0` are integer values. All integer values in your program must be in the range `-2147483648` to `+2147483647`.

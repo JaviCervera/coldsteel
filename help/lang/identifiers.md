@@ -1,7 +1,5 @@
 [Home](../home.md) > [Language Reference](index.md) > Identifiers
 
-# Identifiers
-
 Identifiers are used for constant names, variable names, array names, function names and custom type names.
 
 Identifiers must start with an alphabetic character, and may be following be any number of alphanumeric characters, or the underscore (`_`) character.

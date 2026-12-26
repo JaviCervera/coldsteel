@@ -1,10 +1,8 @@
 [Home](../home.md) > [Language Reference](index.md) > Program Flow
 
-# Program Flow
-
 The following constructs are available for controlling program flow.
 
-## If ... Then
+# If ... Then
 
 ```
 If {expression} Then {statements1} Else {statements2}
@@ -26,7 +24,7 @@ EndIf
 
 This form of the `If` statement allows for more than one line of statements. The `ElseIf` and `Else` parts are optional. The `Else` part is executed only if none of the `If` or `ElseIf` expressions were true.
 
-## While ... Wend
+# While ... Wend
 
 ```
 While {expression}
@@ -36,7 +34,7 @@ Wend
 
 A `While` loop continues executing until `{expression}` evaluates to false. `{expression}` is evaluated at the start of each loop.
 
-## For ... Next
+# For ... Next
 
 ```
 For {variable}={initalvalue} To {finalvalue} Step {step}
@@ -54,7 +52,7 @@ Next
 
 This form of the `For`/`Next` loop allows you to iterate over all objects of a custom type.
 
-## Repeat ... Until/Forever
+# Repeat ... Until/Forever
 
 ```
 Repeat
@@ -72,7 +70,7 @@ Forever
 
 A `Repeat`/`Forever` loop simply executes `{statements}` until the program ends, or an `Exit` command is executed.
 
-## Select ... Case
+# Select ... Case
 
 ```
 Select {expression}
@@ -89,11 +87,11 @@ First the `Select` expression is evaluated. It is then compared with each of the
 
 If the `Select` expression matches none of the `Case` expressions, the statements in the optional `Default` section are executed.
 
-## Breaking Out Of A Loop
+# Breaking Out Of A Loop
 
 The `Exit` command may be used to break out of any `For`...`Next`, `While`...`Wend`, `Repeat`...`Until` or `Repeat`...`Forever` loop.
 
-## Using Includes
+# Using Includes
 
 SteelBasic also supports the `Include` command. Include allows source code from an external file to be compiled as if it were part of the main program. Include must be followed by a quote enclosed filename. For example:
 
@@ -103,6 +101,6 @@ Include "anotherfile.sb"
 
 Include allows you to break your program up into smaller, more manageable chunks.
 
-## Statement separators
+# Statement separators
 
 Each statement must appear in one line, but it is possible to combine multiple statements in one line using `;` as separator.

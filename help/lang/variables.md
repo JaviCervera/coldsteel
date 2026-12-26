@@ -1,10 +1,8 @@
 [Home](../home.md) > [Language Reference](index.md) > Variables
 
-# Variables
-
 Variables may be of any basic data type, or a custom type. A variable's type is determined by a special character that follows its identifier.
 
-## Variable Types
+# Variable Types
 
 These special characters are called 'type tags' and are:
 
@@ -34,11 +32,11 @@ It is illegal to use the same variable name with a different type. For example, 
 
 A variable must be declared before it is read, either with `Local` or `Global`, or by assigning to it first. Declared variables start with a default value (`0`, `0.0`, `""`, or `Null` depending on their type). Reading an undeclared variable is a compilation error.
 
-## Setting Variables
+# Setting Variables
 
 The `=` keyword is used to assign a value to a variable. For example, `score%=0` assigns the value `0` to the integer variable `score`.
 
-## Variable Scope
+# Variable Scope
 
 Variables may also be either `global`, or `local`. This refers to where in a program a variable may be used.
 
@@ -55,7 +53,7 @@ Local temp_x=x,temp_y=y
 
 If you assign to a variable without defining it as either `Local` or `Global`, it defaults to being local.
 
-## Arrays
+# Arrays
 
 Arrays are created using the standard BASIC `Dim` statement, and may be of any number of dimensions. For example:
 
