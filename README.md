@@ -68,7 +68,7 @@ A standalone executable embeds its bytecode: Windows and Linux append it to the 
 build.bat
 ```
 
-Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `build.bat --emscripten` to build only the web runtime and `build.bat --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1.
+Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. Automatic Emscripten builds are currently disabled; use `build.bat --emscripten` to build only the web runtime explicitly and `build.bat --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1.
 
 ### Linux / macOS
 
@@ -76,7 +76,7 @@ Requires MinGW (tdm-gcc), SWIG, CMake, Haxe, Python and Doxygen. When [Emscripte
 ./build.sh
 ```
 
-Requires g++/clang++, SWIG, CMake, Haxe, Python 3 and Doxygen. When [Emscripten](https://emscripten.org) is available the web build runs automatically. Use `./build.sh --emscripten` to build only the web runtime and `./build.sh --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1.
+Requires g++/clang++, SWIG, CMake, Haxe, Python 3 and Doxygen. Automatic Emscripten builds are currently disabled; use `./build.sh --emscripten` to build only the web runtime explicitly and `./build.sh --luajit` to build the desktop runtime with LuaJIT instead of Lua 5.1.
 
 Build outputs go to `_build/`. Generated sources include:
 

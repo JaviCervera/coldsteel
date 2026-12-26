@@ -67,33 +67,34 @@ echo # Building fonttool ...
 g++ -m32 -march=i586 -std=c++98 -Os -D_IRR_STATIC_LIB_ -ffunction-sections -fdata-sections -I lib/irrlicht190_ogles/include -L _CMAKE/_IRRLICHT -o _build/fonttool.exe fonttool/fonttool.cpp -lIrrlicht -lopengl32 -lwinmm -lgdi32 -mwindows -Wl,--gc-sections -Wl,--major-subsystem-version,4 -Wl,--minor-subsystem-version,0 -s -static-libgcc -static-libstdc++
 
 rem ---- Web (Emscripten) build ----
+rem Automatic web build disabled for now; invoke with --emscripten to build it explicitly.
 
-if %LUAJIT%==1 goto skipweb
-where emcmake >nul 2>nul
-if %errorlevel% equ 0 (
-  if not exist _CMAKE\_IRRLICHT_EMSCRIPTEN mkdir _CMAKE\_IRRLICHT_EMSCRIPTEN
-  if not exist _CMAKE\_STEELBASIC_EMSCRIPTEN mkdir _CMAKE\_STEELBASIC_EMSCRIPTEN
-
-  echo # Building Irrlicht ^(Emscripten^) ...
-  cd lib/irrlicht190_ogles
-  call emcmake cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DIRRLICHT_SHARED=OFF -B ../../_CMAKE/_IRRLICHT_EMSCRIPTEN
-  cd ../../_CMAKE/_IRRLICHT_EMSCRIPTEN
-  call emmake make NDEBUG=1 -j8
-  cd ../..
-
-  echo # Building steelbasic ^(Emscripten^) ...
-  call emcmake cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_STEELBASIC_EMSCRIPTEN
-  cd _CMAKE/_STEELBASIC_EMSCRIPTEN
-  call emmake make NDEBUG=1 -j8
-  move /Y "steelbasic.html" "..\..\_build\steelbasic.html"
-  move /Y "steelbasic.js" "..\..\_build\steelbasic.js"
-  move /Y "steelbasic.data" "..\..\_build\steelbasic.data"
-  move /Y "steelbasic.wasm" "..\..\_build\steelbasic.wasm"
-  cd ../..
-) else (
-  echo # Emscripten SDK not found, skipping web build ...
-)
-:skipweb
+rem if %LUAJIT%==1 goto skipweb
+rem where emcmake >nul 2>nul
+rem if %errorlevel% equ 0 (
+rem   if not exist _CMAKE\_IRRLICHT_EMSCRIPTEN mkdir _CMAKE\_IRRLICHT_EMSCRIPTEN
+rem   if not exist _CMAKE\_STEELBASIC_EMSCRIPTEN mkdir _CMAKE\_STEELBASIC_EMSCRIPTEN
+rem 
+rem   echo # Building Irrlicht ^(Emscripten^) ...
+rem   cd lib/irrlicht190_ogles
+rem   call emcmake cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -DIRRLICHT_SHARED=OFF -B ../../_CMAKE/_IRRLICHT_EMSCRIPTEN
+rem   cd ../../_CMAKE/_IRRLICHT_EMSCRIPTEN
+rem   call emmake make NDEBUG=1 -j8
+rem   cd ../..
+rem 
+rem   echo # Building steelbasic ^(Emscripten^) ...
+rem   call emcmake cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=MinSizeRel -B _CMAKE/_STEELBASIC_EMSCRIPTEN
+rem   cd _CMAKE/_STEELBASIC_EMSCRIPTEN
+rem   call emmake make NDEBUG=1 -j8
+rem   move /Y "steelbasic.html" "..\..\_build\steelbasic.html"
+rem   move /Y "steelbasic.js" "..\..\_build\steelbasic.js"
+rem   move /Y "steelbasic.data" "..\..\_build\steelbasic.data"
+rem   move /Y "steelbasic.wasm" "..\..\_build\steelbasic.wasm"
+rem   cd ../..
+rem ) else (
+rem   echo # Emscripten SDK not found, skipping web build ...
+rem )
+rem :skipweb
 
 rem ---- Haxe wrappers ----
 

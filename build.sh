@@ -111,12 +111,13 @@ echo "# Building fonttool ..."
 $CXX -std=c++98 -Os -D_IRR_STATIC_LIB_ -ffunction-sections -fdata-sections -flto -I lib/irrlicht190_ogles/include -L _CMAKE/_IRRLICHT -o _build/fonttool fonttool/fonttool.cpp $FONTTOOL_LIBS
 
 # ---- Web (Emscripten) build ----
+# Automatic web build disabled for now; invoke with --emscripten to build it explicitly.
 
-if [ "$LUAJIT" != "1" ] && command -v emcmake >/dev/null 2>&1; then
-  emscripten_build
-elif [ "$LUAJIT" != "1" ]; then
-  echo "# Emscripten SDK not found, skipping web build ..."
-fi
+#if [ "$LUAJIT" != "1" ] && command -v emcmake >/dev/null 2>&1; then
+#  emscripten_build
+#elif [ "$LUAJIT" != "1" ]; then
+#  echo "# Emscripten SDK not found, skipping web build ..."
+#fi
 
 # ---- Haxe wrappers ----
 
