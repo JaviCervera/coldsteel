@@ -56,7 +56,7 @@ mine:MyType=New MyType
 
 The `New` operator creates an object of type `MyType`, and returns a reference to the new object. The identifier following the `New` operator must be a valid custom type name.
 
-The fields within a custom type are accessed using the `.` character. For example: `mine.x=100; Print mine.x`
+The fields within a custom type are accessed using the `.` character. For example: `mine.x=100; Print Str(mine.x)`
 
 # Destroying a Type Instance
 

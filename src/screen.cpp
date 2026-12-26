@@ -1,5 +1,6 @@
 #include "color.h"
 #include "core.h"
+#include "font.h"
 #include "gui.h"
 #include "input.h"
 #include "listener.h"
@@ -490,6 +491,7 @@ extern "C"
 
   EXPORT void CALL ClearScreen(int color)
   {
+    _ResetPrintLocation();
     if (_IsScreenScaled())
     {
       _SyncScreenFrame();

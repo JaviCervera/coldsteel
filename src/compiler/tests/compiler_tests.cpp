@@ -611,6 +611,36 @@ static void testApiBinding()
     CHECK_TEXT(f->param_types[0], "");
     CHECK(f->params[1] == BLITZ_API_STRING);
   }
+  f = blitz_api_find("Print");
+  CHECK(f != 0);
+  if (f)
+  {
+    CHECK(f->ret == BLITZ_API_VOID);
+    CHECK(f->param_count == 1 && f->params[0] == BLITZ_API_STRING);
+    CHECK_TEXT(f->param_types[0], "$");
+  }
+  f = blitz_api_find("SetPrintFont");
+  CHECK(f != 0);
+  if (f)
+  {
+    CHECK(f->ret == BLITZ_API_VOID);
+    CHECK(f->param_count == 1 && f->params[0] == BLITZ_API_INT);
+  }
+  f = blitz_api_find("SetPrintColor");
+  CHECK(f != 0);
+  if (f)
+  {
+    CHECK(f->ret == BLITZ_API_VOID);
+    CHECK(f->param_count == 1 && f->params[0] == BLITZ_API_INT);
+  }
+  f = blitz_api_find("SetPrintLocation");
+  CHECK(f != 0);
+  if (f)
+  {
+    CHECK(f->ret == BLITZ_API_VOID);
+    CHECK(f->param_count == 2 && f->params[0] == BLITZ_API_INT &&
+          f->params[1] == BLITZ_API_INT);
+  }
   f = blitz_api_find("DrawOval");
   CHECK(f != 0);
   if (f)
@@ -954,10 +984,15 @@ static void testStrictConversions()
       "    Return 1\n"
       "EndFunction\n"
       "f# = Widen#(3)\n"
-      "f# = g# + 1\n",
+      "f# = g# + 1\n"
+      "Print \"hello\"\n"
+      "SetPrintFont 0\n"
+      "SetPrintColor COLOR_WHITE\n"
+      "SetPrintLocation 0, 0\n",
       __LINE__);
   if (sem) blitz_sem_destroy(sem);
 
+  expectSemError("Print 1\n", "parameter type mismatch", __LINE__);
   expectSemError("Local s$ = 1\n", "local type mismatch", __LINE__);
   expectSemError("Local s$ = 1.5\n", "local type mismatch", __LINE__);
   expectSemError("Local n = \"1\"\n", "local type mismatch", __LINE__);

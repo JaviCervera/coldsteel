@@ -15,6 +15,11 @@ static IGUIFont *_AsIrrFont(Font *font)
   return env ? env->getBuiltInFont() : NULL;
 }
 
+static Font *_printFont = NULL;
+static int _printX = 0;
+static int _printY = 0;
+static int _printColor = COLOR_WHITE;
+
 extern "C"
 {
 
@@ -53,5 +58,41 @@ extern "C"
     if (!f) return 0;
     return (int)f->getDimension(_WSTR(text)).Height;
   }
+
+  EXPORT void CALL SetPrintFont(Font *font)
+  {
+    _printFont = font;
+  }
+
+  EXPORT void CALL SetPrintColor(int color)
+  {
+    _printColor = color;
+  }
+
+  EXPORT void CALL SetPrintLocation(int x, int y)
+  {
+    _printX = x;
+    _printY = y;
+  }
+
+  EXPORT void CALL Print(const char *message)
+  {
+    IGUIFont *f = _AsIrrFont(_printFont);
+    if (!f) return;
+    const wchar_t *text = _WSTR(message ? message : "");
+    dimension2du dim = f->getDimension(text);
+    f->draw(text, rect<s32>(_printX, _printY, _printX + (s32)dim.Width,
+                            _printY + (s32)dim.Height),
+            _Color(_printColor), false, false, NULL);
+    _printY += (int)f->getDimension(_WSTR("Mg")).Height;
+  }
+
+#ifndef SWIG
+  void _ResetPrintLocation()
+  {
+    _printX = 0;
+    _printY = 0;
+  }
+#endif
 
 } // extern "C"
