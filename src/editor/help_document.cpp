@@ -24,7 +24,7 @@ HelpLink::HelpLink(int line, int start, int end, const irr::core::stringc &targe
 }
 
 HelpLine::HelpLine()
-    : text(), spans(), noWrap(false)
+    : text(), spans(), noWrap(false), headingLevel(0)
 {
 }
 
@@ -202,34 +202,19 @@ void HelpDocument::parse(const irr::core::stringc &source)
     else
     {
       int contentStart = 0;
-      if (raw.size() >= 4 && raw[0] == '#' && raw[1] == '#' && raw[2] == '#' &&
-          raw[3] == ' ')
+      int hashes = 0;
+      while (hashes < (int)raw.size() && raw[(irr::u32)hashes] == '#')
+        ++hashes;
+      if (hashes >= 1 && hashes <= 6 && hashes < (int)raw.size() &&
+          raw[(irr::u32)hashes] == ' ')
       {
-        headingLevel = 3;
-        contentStart = 4;
-      }
-      else if (raw.size() >= 3 && raw[0] == '#' && raw[1] == '#' && raw[2] == ' ')
-      {
-        headingLevel = 2;
-        contentStart = 3;
-      }
-      else if (raw.size() >= 2 && raw[0] == '#' && raw[1] == ' ')
-      {
-        headingLevel = 1;
-        contentStart = 2;
+        headingLevel = hashes;
+        contentStart = hashes + 1;
       }
       parseInline(raw, contentStart, (int)m_lines.size(), out, m_links);
+      out.headingLevel = headingLevel;
     }
     m_lines.push_back(out);
-    if (headingLevel > 0 && out.text.size() > 0)
-    {
-      HelpLine underline;
-      underline.noWrap = true;
-      const char marker = headingLevel == 1 ? '=' : (headingLevel == 2 ? '-' : '~');
-      for (irr::u32 i = 0; i < out.text.size(); ++i)
-        underline.text.append(marker);
-      m_lines.push_back(underline);
-    }
   }
 }
 
@@ -257,6 +242,13 @@ bool HelpDocument::lineNoWrap(int lineIndex) const
   if (lineIndex >= 0 && lineIndex < (int)m_lines.size())
     return m_lines[(irr::u32)lineIndex].noWrap;
   return false;
+}
+
+int HelpDocument::lineHeadingLevel(int lineIndex) const
+{
+  if (lineIndex >= 0 && lineIndex < (int)m_lines.size())
+    return m_lines[(irr::u32)lineIndex].headingLevel;
+  return 0;
 }
 
 const irr::core::array<HelpLink> &HelpDocument::links() const

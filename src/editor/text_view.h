@@ -55,8 +55,9 @@ private:
     irr::core::stringc text;
     irr::core::array<HelpSpan> spans;
     irr::core::array<HelpViewLink> links;
+    int headingLevel;
 
-    HelpViewLine() : text(), spans(), links() {}
+    HelpViewLine() : text(), spans(), links(), headingLevel(0) {}
   };
 
   SteelBasicSDK *m_sdk;

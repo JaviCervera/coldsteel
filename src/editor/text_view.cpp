@@ -58,6 +58,13 @@ static int helpHoverLinkColor(SteelBasicSDK *sdk)
   return sdk->RGB(240, 180, 255);
 }
 
+static int helpHeadingColor(SteelBasicSDK *sdk, int level)
+{
+  if (level <= 1)
+    return sdk->RGB(205, 205, 205);
+  return sdk->RGB(145, 145, 145);
+}
+
 TextView::TextView()
     : m_sdk(NULL), m_font(NULL), m_codeFont(NULL), m_editor(NULL), m_image(NULL), m_scrollbar(NULL),
       m_hScrollbar(NULL), m_charWidth(8), m_lineHeight(16), m_screenX(0), m_screenY(0),
@@ -488,6 +495,7 @@ void TextView::appendHelpViewChunk(int sourceLine, int chunkStart, int chunkEnd,
 
   const irr::core::stringc &source = m_helpDocument->line(sourceLine);
   HelpViewLine view;
+  view.headingLevel = m_helpDocument->lineHeadingLevel(sourceLine);
   if (chunkEnd > chunkStart)
     view.text = source.subString((irr::u32)chunkStart, (irr::s32)(chunkEnd - chunkStart));
 
@@ -1225,6 +1233,9 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         continue;
       const HelpViewLine &viewLine = m_helpLines[(irr::u32)lineIndex];
       const irr::core::array<HelpSpan> &spans = viewLine.spans;
+      int baseColor = viewLine.headingLevel > 0
+                          ? helpHeadingColor(m_sdk, viewLine.headingLevel)
+                          : textColor;
       int textCursor = 0;
       int drawX = VIEW_PADDING_X - m_leftVisual;
       for (irr::u32 spanIndex = 0; spanIndex < spans.size(); ++spanIndex)
@@ -1241,14 +1252,19 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         if (end > lineVisualLength)
           end = lineVisualLength;
         if (start > textCursor)
-          drawProportionalSegment(expanded, textCursor, start, drawX, y, textColor,
-                                  m_font, false, textColor);
+          drawProportionalSegment(expanded, textCursor, start, drawX, y, baseColor,
+                                  m_font, false, baseColor);
         if (end > start)
         {
           bool hovered = span.style == HELP_STYLE_LINK &&
                          helpSpanHovered(viewLine, start, end);
-          int color = hovered ? helpHoverLinkColor(m_sdk)
-                              : helpStyleColor(m_sdk, span.style);
+          int color;
+          if (hovered)
+            color = helpHoverLinkColor(m_sdk);
+          else if (viewLine.headingLevel > 0)
+            color = baseColor;
+          else
+            color = helpStyleColor(m_sdk, span.style);
           Font *font = (span.style == HELP_STYLE_CODE && m_codeFont)
                            ? m_codeFont
                            : m_font;
@@ -1261,7 +1277,7 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
       }
       if (textCursor < lineVisualLength)
         drawProportionalSegment(expanded, textCursor, lineVisualLength, drawX, y,
-                                textColor, m_font, false, textColor);
+                                baseColor, m_font, false, baseColor);
     }
     else if (m_basicHighlighting)
     {
