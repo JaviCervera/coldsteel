@@ -61,8 +61,8 @@ static int helpHoverLinkColor(SteelBasicSDK *sdk)
 static int helpHeadingColor(SteelBasicSDK *sdk, int level)
 {
   if (level <= 1)
-    return sdk->RGB(205, 205, 205);
-  return sdk->RGB(145, 145, 145);
+    return sdk->RGB(145, 145, 145);
+  return sdk->RGB(100, 100, 100);
 }
 
 TextView::TextView()

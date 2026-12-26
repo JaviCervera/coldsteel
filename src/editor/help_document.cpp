@@ -202,14 +202,15 @@ void HelpDocument::parse(const irr::core::stringc &source)
     else
     {
       int contentStart = 0;
-      int hashes = 0;
-      while (hashes < (int)raw.size() && raw[(irr::u32)hashes] == '#')
-        ++hashes;
-      if (hashes >= 1 && hashes <= 6 && hashes < (int)raw.size() &&
-          raw[(irr::u32)hashes] == ' ')
+      if (raw.size() >= 3 && raw[0] == '#' && raw[1] == '#' && raw[2] == ' ')
       {
-        headingLevel = hashes;
-        contentStart = hashes + 1;
+        headingLevel = 2;
+        contentStart = 3;
+      }
+      else if (raw.size() >= 2 && raw[0] == '#' && raw[1] == ' ')
+      {
+        headingLevel = 1;
+        contentStart = 2;
       }
       parseInline(raw, contentStart, (int)m_lines.size(), out, m_links);
       out.headingLevel = headingLevel;

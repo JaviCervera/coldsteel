@@ -161,14 +161,14 @@ def module_page(module, file, module_files, function_files):
   add_paragraph(lines, file.description)
 
   if file.constants:
-    lines.append('## Constants')
+    lines.append('# Constants')
     lines.append('')
     for constant in file.constants:
       add_list_item(lines, constant_signature(constant))
     lines.append('')
 
   if file.functions:
-    lines.append('## Functions')
+    lines.append('# Functions')
     lines.append('')
     for func in file.functions:
       target = function_files[(module, func.name)]
@@ -196,7 +196,7 @@ def function_page(module, func, module_files, function_file):
   add_paragraph(lines, func.description)
 
   if func.params:
-    lines.append('## Parameters')
+    lines.append('# Parameters')
     lines.append('')
     for param in func.params:
       description = normalize_whitespace(param.description)
@@ -208,7 +208,7 @@ def function_page(module, func, module_files, function_file):
 
   return_desc = normalize_whitespace(func.return_desc)
   if func.type != 'void' and return_desc:
-    lines.append('## Returns')
+    lines.append('# Returns')
     lines.append('')
     add_paragraph(lines, return_desc)
 
@@ -219,7 +219,7 @@ def index_page(modules, module_files):
   lines = []
   lines.extend(wrap_markup('[Home](../home.md) > Command Reference', subsequent_indent='  '))
   lines.append('')
-  lines.append('## Modules')
+  lines.append('# Modules')
   lines.append('')
   for module, _ in modules:
     add_list_item(lines, f'[{module.capitalize()}]({module_files[module]})')

@@ -1050,23 +1050,19 @@ static void testHelpDocument()
              "void OpenScreen(int width)\n");
 
   HelpDocument headings;
-  headings.parse("# One\n\n## Two\n\n### Three\n\n#NotAHeading\n");
-  CHECK(headings.lineCount() == 8);
+  headings.parse("# One\n\n## Two\n\n#NotAHeading\n");
+  CHECK(headings.lineCount() == 6);
   CHECK(headings.lineHeadingLevel(0) == 1);
   CHECK(headings.lineHeadingLevel(1) == 0);
   CHECK(headings.lineHeadingLevel(2) == 2);
   CHECK(headings.lineHeadingLevel(3) == 0);
-  CHECK(headings.lineHeadingLevel(4) == 3);
-  CHECK(headings.lineHeadingLevel(5) == 0);
-  CHECK(headings.lineHeadingLevel(6) == 0);
+  CHECK(headings.lineHeadingLevel(4) == 0);
   CHECK_TEXT(headings.line(0).c_str(), "One");
   CHECK_TEXT(headings.line(1).c_str(), "");
   CHECK_TEXT(headings.line(2).c_str(), "Two");
   CHECK_TEXT(headings.line(3).c_str(), "");
-  CHECK_TEXT(headings.line(4).c_str(), "Three");
+  CHECK_TEXT(headings.line(4).c_str(), "#NotAHeading");
   CHECK_TEXT(headings.line(5).c_str(), "");
-  CHECK_TEXT(headings.line(6).c_str(), "#NotAHeading");
-  CHECK_TEXT(headings.line(7).c_str(), "");
 
   HelpSymbolTable symbols;
   symbols.parse(
