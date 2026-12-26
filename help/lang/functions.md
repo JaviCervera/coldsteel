@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Functions
+[Home](../home.md) > [Language Reference](main.md) > Functions
 
 A function is defined using the `Function` keyword:
 

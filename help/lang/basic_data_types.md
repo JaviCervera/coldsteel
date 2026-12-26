@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Basic Data Types
+[Home](../home.md) > [Language Reference](main.md) > Basic Data Types
 
 There are 3 basic data types:
 

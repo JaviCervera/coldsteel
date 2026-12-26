@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Variables
+[Home](../home.md) > [Language Reference](main.md) > Variables
 
 Variables may be of any basic data type, or a custom type. A variable's type is determined by a special character that follows its identifier.
 

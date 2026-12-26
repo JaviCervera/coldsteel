@@ -8,5 +8,6 @@
 
 Welcome to the SteelBasic reference documentation.
 
-* [Language Reference](lang/index.md)
-* [Command Reference](api/index.md)
+* [Language Reference](lang/main.md)
+* [Command Reference](api/main.md)
+* [Command Index](api/index.md)

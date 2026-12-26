@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Constants
+[Home](../home.md) > [Language Reference](main.md) > Constants
 
 Constants may be of any basic data type. Constants are variables that have fixed values that will not change (ever) during the course of your program. These are useful tools for things like screen resolution variables, etc.
 

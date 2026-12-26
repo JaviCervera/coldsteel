@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import os
 import shutil
+import string
 import xml.etree.ElementTree as ET
 from typing import List
 
@@ -215,7 +216,7 @@ def function_page(module, func, module_files, function_file):
   return '\n'.join(lines).rstrip() + '\n'
 
 
-def index_page(modules, module_files):
+def command_reference_page(modules, module_files):
   lines = []
   lines.extend(wrap_markup('[Home](../home.md) > Command Reference', subsequent_indent='  '))
   lines.append('')
@@ -223,6 +224,34 @@ def index_page(modules, module_files):
   lines.append('')
   for module, _ in modules:
     add_list_item(lines, f'[{module.capitalize()}]({module_files[module]})')
+  return '\n'.join(lines).rstrip() + '\n'
+
+
+def command_index_page(modules, module_files, function_files):
+  entries = {}
+  for module, file in modules:
+    for constant in file.constants:
+      letter = constant.name[0].upper()
+      entries.setdefault(letter, []).append((constant.name, module_files[module]))
+    for func in file.functions:
+      letter = func.name[0].upper()
+      entries.setdefault(letter, []).append(
+        (func.name, function_files[(module, func.name)])
+      )
+
+  lines = []
+  lines.extend(wrap_markup('[Home](../home.md) > Command Index', subsequent_indent='  '))
+  lines.append('')
+  for letter in string.ascii_uppercase:
+    letter_entries = entries.get(letter, [])
+    if not letter_entries:
+      continue
+    lines.append(letter)
+    lines.append('')
+    letter_entries.sort(key=lambda item: (item[0].lower(), item[0]))
+    for name, target in letter_entries:
+      add_list_item(lines, f'[{name}]({target})')
+    lines.append('')
   return '\n'.join(lines).rstrip() + '\n'
 
 
@@ -273,7 +302,10 @@ def main():
   for i, (module, func) in enumerate(all_functions, 1):
     function_files[(module, func.name)] = f'f{i:07d}.md'
 
-  write_text(os.path.join(API_PATH, 'index.md'), index_page(modules, module_files))
+  write_text(os.path.join(API_PATH, 'main.md'),
+             command_reference_page(modules, module_files))
+  write_text(os.path.join(API_PATH, 'index.md'),
+             command_index_page(modules, module_files, function_files))
   for module, file in modules:
     write_text(
       os.path.join(API_PATH, module_files[module]),

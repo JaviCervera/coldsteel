@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Program Flow
+[Home](../home.md) > [Language Reference](main.md) > Program Flow
 
 The following constructs are available for controlling program flow.
 

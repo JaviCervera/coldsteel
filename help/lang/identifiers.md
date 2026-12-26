@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Identifiers
+[Home](../home.md) > [Language Reference](main.md) > Identifiers
 
 Identifiers are used for constant names, variable names, array names, function names and custom type names.
 

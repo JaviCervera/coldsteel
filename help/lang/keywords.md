@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Keywords
+[Home](../home.md) > [Language Reference](main.md) > Keywords
 
 The following keywords are built into SteelBasic, and may not be used as identifiers (variables, function names, labels, etc.):
 

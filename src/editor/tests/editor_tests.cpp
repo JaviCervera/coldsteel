@@ -732,12 +732,13 @@ static void testFileUtils()
   CHECK_TEXT(resolvePath("", "/tmp/example").c_str(), "");
 
   CHECK_TEXT(resolveHelpPage(0, "home.md").c_str(), "home.md");
-  CHECK_TEXT(resolveHelpPage("home.md", "lang/index.md").c_str(), "lang/index.md");
+  CHECK_TEXT(resolveHelpPage("home.md", "lang/main.md").c_str(), "lang/main.md");
+  CHECK_TEXT(resolveHelpPage("home.md", "api/main.md").c_str(), "api/main.md");
   CHECK_TEXT(resolveHelpPage("home.md", "api/index.md").c_str(), "api/index.md");
-  CHECK_TEXT(resolveHelpPage("lang/index.md", "basic_data_types.md").c_str(),
+  CHECK_TEXT(resolveHelpPage("lang/main.md", "basic_data_types.md").c_str(),
              "lang/basic_data_types.md");
-  CHECK_TEXT(resolveHelpPage("lang/index.md", "../home.md").c_str(), "home.md");
-  CHECK_TEXT(resolveHelpPage("api/index.md", "m0000001.md").c_str(), "api/m0000001.md");
+  CHECK_TEXT(resolveHelpPage("lang/main.md", "../home.md").c_str(), "home.md");
+  CHECK_TEXT(resolveHelpPage("api/main.md", "m0000001.md").c_str(), "api/m0000001.md");
   CHECK_TEXT(resolveHelpPage("api/m0000001.md", "../home.md").c_str(), "home.md");
   CHECK_TEXT(resolveHelpPage("api/m0000001.md", "f0000001.md").c_str(), "api/f0000001.md");
   CHECK_TEXT(resolveHelpPage("home.md", "./api/../api/index.md").c_str(), "api/index.md");

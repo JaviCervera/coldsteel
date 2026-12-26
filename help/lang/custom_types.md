@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Custom Types
+[Home](../home.md) > [Language Reference](main.md) > Custom Types
 
 `Type` is your best friend. It is used to create a 'collection' of objects that share the same parameters and need to be iterated through quickly and easily.
 

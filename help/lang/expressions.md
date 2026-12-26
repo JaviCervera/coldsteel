@@ -1,4 +1,4 @@
-[Home](../home.md) > [Language Reference](index.md) > Expressions
+[Home](../home.md) > [Language Reference](main.md) > Expressions
 
 The following operators are supported.
 
