@@ -2019,6 +2019,10 @@ private:
     bool handled = true;
     if (alt && g_sdk->KeyHit(KEY_RETURN))
       actionToggleFullscreen();
+    else if (alt && g_sdk->KeyHit(KEY_LEFT))
+      actionHelpPrevious();
+    else if (alt && g_sdk->KeyHit(KEY_RIGHT))
+      actionHelpNext();
     else if (control && g_sdk->KeyHit(KEY_N))
       actionNew();
     else if (control && g_sdk->KeyHit(KEY_O))
@@ -3736,9 +3740,9 @@ extern "C"
         maxMenuLabelWidth(uiFont, helpLabels, 5) + 20;
     Control *helpMenu = g_sdk->CreateMenu("Help", mainMenu);
     addMenuItem(helpMenu, uiFont, "Home", NULL, helpShortcutColumn, 401);
-    addMenuItem(helpMenu, uiFont, "Previous Page", NULL,
+    addMenuItem(helpMenu, uiFont, "Previous Page", "Alt+Left",
                 helpShortcutColumn, 402);
-    addMenuItem(helpMenu, uiFont, "Next Page", NULL,
+    addMenuItem(helpMenu, uiFont, "Next Page", "Alt+Right",
                 helpShortcutColumn, 403);
     g_sdk->AddMenuSeparator(helpMenu);
     addMenuItem(helpMenu, uiFont, "Quick Help", "F1",
