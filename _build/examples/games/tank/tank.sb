@@ -1,0 +1,1022 @@
+' TANK - SteelBasic port of the DarkBASIC game
+' Original game (c) 2000 Dark Basic Software, written by Lee Bamber
+
+Include "../common/dblib.sb"
+
+OpenScreen 640, 480, DesktopDepth(), 0
+
+Const TANK_FPS = 30
+Const LAND# = 5000.0
+Const MATRIX_OBJ = 600
+Const DECAL_LIMIT = 50
+Const TOP_X# = -0.18726
+Const TOP_Y# = 189.583328
+Const TOP_Z# = -0.020945
+Const HOLE2_X# = 185.937195
+Const HOLE2_Y# = 10.416672
+Const HOLE2_Z# = -24.979071
+Const HOLE1_X# = 185.937195
+Const HOLE1_Y# = 10.416672
+Const HOLE1_Z# = 25.020931
+
+Dim decal#(100, 10)
+Dim objSize(35)
+Dim th#(25, 25)
+Dim tileArr(25, 25)
+Dim thTmp#(25, 25)
+Dim tileTmp(25, 25)
+
+Global cam = 0
+Global x# = 5000.0
+Global z# = 5000.0
+Global a# = 0.0
+Global s# = 0.0
+Global mx# = 0.0
+Global mz# = 0.0
+Global shx# = 0.0
+Global shz# = 0.0
+Global shtrackx = 0
+Global shtrackz = 0
+Global cx# = 5000.0
+Global cy# = 2000.0
+Global cz# = 3000.0
+Global bulletalive = 0
+Global lowmode = 0
+Global enemygo = 0
+Global etank# = 0.0
+Global etankd# = 0.0
+Global turretflameon = 0
+Global turretYaw# = 0.0
+Global dishYaw# = 0.0
+Global trackScrollU# = 0.0
+Global tankTiltX# = 0.0
+Global tankTiltZ# = 0.0
+
+' ---------------------------------------------------------------------------
+' General math / terrain helpers
+' ---------------------------------------------------------------------------
+
+Function PointCameraAt(c, tx#, ty#, tz#)
+	Local dx# = tx# - EntityX(c)
+	Local dy# = ty# - EntityY(c)
+	Local dz# = tz# - EntityZ(c)
+	Local horiz# = Sqr(dx# * dx# + dz# * dz#)
+	SetEntityRotation c, -ATan2(dy#, horiz#), ATan2(dx#, dz#), 0.0
+EndFunction
+
+Function VH#(ix, iz)
+	Local px = ix Mod 25
+	Local pz = iz Mod 25
+	If px < 0 Then px = px + 25
+	If pz < 0 Then pz = pz + 25
+	Return th#(px, pz)
+EndFunction
+
+Function TankGround#(lx#, lz#)
+	Local bitX# = 400.0
+	Local bitZ# = 400.0
+	If lx# < 0.0 Then lx# = 0.0
+	If lz# < 0.0 Then lz# = 0.0
+	If lx# > 9999.99 Then lx# = 9999.99
+	If lz# > 9999.99 Then lz# = 9999.99
+	Local iX = DbTrunc(lx# / bitX#)
+	Local iZ = DbTrunc(lz# / bitZ#)
+	If iX < 0 Then iX = 0
+	If iZ < 0 Then iZ = 0
+	If iX > 24 Then iX = 24
+	If iZ > 24 Then iZ = 24
+	Local iX2 = iX + 1
+	Local iZ2 = iZ + 1
+	Local hA# = VH#(iX, iZ)
+	Local hB# = VH#(iX2, iZ)
+	Local hC# = VH#(iX, iZ2)
+	Local hD# = VH#(iX2, iZ2)
+	Local topX# = Float(iX) * bitX#
+	Local topZ# = Float(iZ) * bitZ#
+	Local u# = (lx# - topX#) / bitX#
+	Local v# = (lz# - topZ#) / bitZ#
+	If v# < u# Then
+		Return hA# + (hB# - hA#) * u# + (hD# - hB#) * v#
+	Else
+		Return hA# + (hC# - hA#) * v# + (hD# - hC#) * u#
+	EndIf
+EndFunction
+
+Function GetShade(x, z)
+	Local nav# = 0.0
+	Local navc = 0
+	Local tx = -1
+	While tx <= 1
+		Local tz = -1
+		While tz <= 1
+			Local nx = x + tx
+			Local nz = z + tz
+			If nx >= 0 And nx <= 24 Then
+				If nz >= 0 And nz <= 24 Then
+					nav# = nav# + th#(nx, nz)
+					navc = navc + 1
+				EndIf
+			EndIf
+			tz = tz + 1
+		Wend
+		tx = tx + 1
+	Wend
+	Local shade = DbTrunc(Abs(nav# / Float(navc)) / 10.0)
+	If shade < 0 Then shade = 0
+	If shade > 10 Then shade = 10
+	Return shade
+EndFunction
+
+Function GetDistance#(px#, pz#, obj2)
+	Local dx# = DbPositionObjectX#(obj2) - px#
+	Local dz# = DbPositionObjectZ#(obj2) - pz#
+	Return Sqr((dx# * dx#) + (dz# * dz#))
+EndFunction
+
+Function RotateX#(px#, pz#, ang#)
+	Local r# = Cos(ang#)
+	Local s# = Sin(ang#)
+	Return px# * r# + pz# * s#
+EndFunction
+
+Function RotateZ#(px#, pz#, ang#)
+	Local r# = Cos(ang#)
+	Local s# = Sin(ang#)
+	Return -px# * s# + pz# * r#
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Terrain mesh
+' ---------------------------------------------------------------------------
+
+Function RebuildTerrain()
+	Local verts = CreateMemblock(25 * 25 * 4 * 36)
+	Local inds = CreateMemblock(25 * 25 * 6 * 2)
+	Local vi = 0
+	Local ii = 0
+	Local cz = 0
+	While cz < 25
+		Local cx = 0
+		While cx < 25
+			Local tile = tileArr(cx, cz)
+			If tile < 1 Then tile = 1
+			If tile > 16 Then tile = 16
+			Local col = (tile - 1) Mod 4
+			Local row = DbTrunc(Float(tile - 1) / 4.0)
+			Local u0# = Float(col) / 4.0
+			Local v0# = Float(row) / 4.0
+			Local u1# = u0# + 0.25
+			Local v1# = v0# + 0.25
+			Local x0# = Float(cx) * 400.0
+			Local x1# = Float(cx + 1) * 400.0
+			Local z0# = Float(cz) * 400.0
+			Local z1# = Float(cz + 1) * 400.0
+			Local h00# = VH#(cx, cz)
+			Local h10# = VH#(cx + 1, cz)
+			Local h01# = VH#(cx, cz + 1)
+			Local h11# = VH#(cx + 1, cz + 1)
+			DbWriteVertex verts, vi + 0, x0#, h00#, z0#, -0.1, 1.0, -0.1, COLOR_WHITE, u0#, v0#
+			DbWriteVertex verts, vi + 1, x1#, h10#, z0#, 0.1, 1.0, -0.1, COLOR_WHITE, u1#, v0#
+			DbWriteVertex verts, vi + 2, x1#, h11#, z1#, 0.1, 1.0, 0.1, COLOR_WHITE, u1#, v1#
+			DbWriteVertex verts, vi + 3, x0#, h01#, z1#, -0.1, 1.0, 0.1, COLOR_WHITE, u0#, v1#
+			PokeShort inds, ii + 0, vi + 0
+			PokeShort inds, ii + 2, vi + 1
+			PokeShort inds, ii + 4, vi + 2
+			PokeShort inds, ii + 6, vi + 0
+			PokeShort inds, ii + 8, vi + 2
+			PokeShort inds, ii + 10, vi + 3
+			vi = vi + 4
+			ii = ii + 12
+			cx = cx + 1
+		Wend
+		cz = cz + 1
+	Wend
+	Local mesh = CreateMesh()
+	AddSurface mesh, verts, 25 * 25 * 4, inds, 25 * 25 * 6, SURFACE_STANDARD
+	UpdateMesh mesh
+	FreeMemblock verts
+	FreeMemblock inds
+	DbDeleteObject MATRIX_OBJ
+	DbBeginObject MATRIX_OBJ, 1
+	Local ent = CreateModel(mesh)
+	FreeMesh mesh
+	DbAddModelEntity MATRIX_OBJ, ent, 1
+	DbTextureObject MATRIX_OBJ, 14
+	DbSetObjectFlags MATRIX_OBJ, 1, 1, 0
+	DbPositionObject MATRIX_OBJ, mx#, 0.0, mz#
+EndFunction
+
+Function ShiftTerrain(dir)
+	Local x = 0
+	While x < 25
+		Local sx = x
+		If dir = 0 Then sx = (x + 24) Mod 25
+		If dir = 1 Then sx = (x + 1) Mod 25
+		Local z = 0
+		While z < 25
+			Local sz = z
+			If dir = 2 Then sz = (z + 24) Mod 25
+			If dir = 3 Then sz = (z + 1) Mod 25
+			thTmp#(x, z) = th#(sx, sz)
+			tileTmp(x, z) = tileArr(sx, sz)
+			z = z + 1
+		Wend
+		x = x + 1
+	Wend
+	x = 0
+	While x < 25
+		z = 0
+		While z < 25
+			th#(x, z) = thTmp#(x, z)
+			tileArr(x, z) = tileTmp(x, z)
+			z = z + 1
+		Wend
+		x = x + 1
+	Wend
+	RebuildTerrain()
+EndFunction
+
+Function CreateTerrain()
+	Local x = 0
+	While x <= 24
+		Local z = 0
+		While z <= 24
+			th#(x, z) = Float(Rand(0, 200))
+			z = z + 1
+		Wend
+		x = x + 1
+	Wend
+	z = 0
+	While z <= 24
+		x = 0
+		While x <= 24
+			Local shade = GetShade(x, z)
+			tileArr(x, z) = shade
+			If z = 12 Or x = 12 Then
+				Local lvlI = DbRnd(2)
+				Local lvlF# = 0.0 - Float(lvlI * 10)
+				tileArr(x, z) = 13 + lvlI
+				th#(x, z) = lvlF#
+				If x + 1 <= 24 Then th#(x + 1, z) = lvlF#
+				If z + 1 <= 24 Then th#(x, z + 1) = lvlF#
+				If x + 1 <= 24 And z + 1 <= 24 Then th#(x + 1, z + 1) = lvlF#
+			EndIf
+			x = x + 1
+		Wend
+		z = z + 1
+	Wend
+	mx# = 0.0
+	mz# = 0.0
+	RebuildTerrain()
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Images / sounds
+' ---------------------------------------------------------------------------
+
+Function LoadTankImages()
+	DbLoadImage 1, "sky_stars.bmp"
+	DbLoadImage 14, "sands.bmp"
+	DbLoadImage 2, "irontank/tanktrak.bmp"
+	DbLoadImage 4, "tree.bmp"
+	DbLoadImage 5, "map.bmp"
+	DbLoadImage 6, "fire.bmp"
+	DbLoadImage 15, "fireanim512.bmp"
+	DbRegisterAtlasFrames 7, 4, 15, 4, 1
+	DbLoadImage 11, "smoke.bmp"
+	DbLoadImage 12, "fireball.bmp"
+	DbLoadImage 65000, "logow.bmp"
+EndFunction
+
+Function LoadTankSounds()
+	DbLoadSound 1, "bang.wav", 0, 22050.0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Scene objects
+' ---------------------------------------------------------------------------
+
+Function AttachModel(groupId, modelId, file$)
+	DbLoadObject modelId, file$
+	SetEntityParent ObjRoot(modelId), ObjRoot(groupId)
+	DbPositionObject modelId, 0.0, 0.0, 0.0
+EndFunction
+
+Function CreateBuildings()
+	Local t = 1
+	While t <= 10
+		Local id = 20 + t
+		DbLoadObject id, "build1.x"
+		DbPositionObject id, LAND# + 700.0, -49.0, LAND# - Float(t * 2000)
+		objSize(id) = 350
+		t = t + 1
+	Wend
+	DbLoadObject 31, "build3.x"
+	DbPositionObject 31, LAND# + 900.0, -49.0, LAND# + 900.0
+	DbLoadObject 32, "wtower.x"
+	DbPositionObject 32, LAND# - 900.0, -49.0, LAND# - 900.0
+	objSize(31) = 400
+	objSize(32) = 250
+
+	' Static turret with rotating head
+	DbBeginObject 33, 1
+	AttachModel 33, 3301, "turret_base.x"
+	AttachModel 33, 3302, "turret_head.x"
+	DbPositionObject 3302, TOP_X#, TOP_Y#, TOP_Z#
+	DbPositionObject 33, LAND# - 500.0, -49.0, LAND# - 3500.0
+	objSize(33) = 200
+
+	' Radar with rotating dish
+	DbBeginObject 34, 1
+	AttachModel 34, 3401, "radar_base.x"
+	AttachModel 34, 3402, "radar_dish.x"
+	DbPositionObject 3402, -5.310088, 184.275253, -0.000006
+	DbPositionObject 34, LAND# - 1000.0, -49.0, LAND# + 1900.0
+	DbScaleObject 34, 300.0, 300.0, 300.0
+	objSize(34) = 400
+
+	' Enemy tank (untextured material colours are defined in the model)
+	gCaptureBaseColors = 1
+	DbBeginObject 35, 1
+	AttachModel 35, 3501, "milveh_body.x"
+	AttachModel 35, 3502, "milveh_turret.x"
+	gCaptureBaseColors = 0
+	DbPositionObject 35, LAND#, 50.0, LAND# + 3000.0
+	DbScaleObject 35, 5000.0, 5000.0, 5000.0
+	objSize(35) = 250
+EndFunction
+
+Function CreateTank()
+	DbBeginObject 1, 1
+
+	DbLoadObject 2, "irontank/attack.x"
+	DbScaleObject 2, 100.0, 100.0, 100.0
+	DbYRotateObject 2, 180.0
+	DbFixObjectPivot 2
+	SetEntityParent ObjRoot(2), ObjRoot(1)
+	DbPositionObject 2, 0.0, 0.0, 0.0
+	DbHideModelLimb 2, 1
+	DbHideModelLimb 2, 11
+	DbHideModelLimb 2, 14
+	DbSetModelLimbImage 2, 12, 2, 0, 0.0, 0.0
+	DbSetModelLimbImage 2, 15, 2, 0, 0.0, 0.0
+EndFunction
+
+Function CreateBulletAndSky()
+	DbMakeSphere 3, 50.0
+	DbTextureObject 3, 6
+	DbHideObject 3
+
+	DbMakeSphere 4, 9500.0
+	DbScaleObject 4, 100.0, 50.0, 100.0
+	DbSetObjectFlags 4, 1, 1, 0
+	DbTextureObject 4, 1
+	DbFadeObject 4, 0.0
+EndFunction
+
+Function CreateHud()
+	' Minimap, HUD-projected near plane
+	DbMakePlain 51, 256.0, 256.0
+	DbLockObjectOn 51, cam
+	DbPositionObject 51, -6.43125, -4.4625, 10.5
+	DbScaleObject 51, 1.3125, 1.3125, 1.3125
+	DbGhostObjectOn 51
+	DbTextureObject 51, 5
+
+	' Logo, HUD-projected near plane
+	DbMakePlain 65000, 128.0, 144.0
+	DbPositionObject 65000, 6.4375, -4.223, 10.3
+	DbTextureObject 65000, 65000
+	DbScaleObject 65000, 2.575, 2.575, 12.875
+	DbSetObjectFlags 65000, 1, 0, 0
+	DbFadeObject 65000, 200.0
+	DbLockObjectOn 65000, cam
+	DbGhostObjectOn 65000
+EndFunction
+
+Function CreateForest()
+	Local verts = CreateMemblock(80 * 2 * 4 * 36)
+	Local inds = CreateMemblock(80 * 2 * 6 * 2)
+	Local vi = 0
+	Local ii = 0
+	Local t = 1
+	While t <= 80
+		Local rx = 0
+		Local rz = 0
+		If t <= 20 Then
+			rx = DbRnd(5000)
+			rz = 5000
+		EndIf
+		If t > 20 And t <= 40 Then
+			rx = 5000
+			rz = DbRnd(5000)
+		EndIf
+		If t > 40 And t <= 60 Then
+			rx = DbRnd(5000)
+			rz = 0
+		EndIf
+		If t > 60 Then
+			rx = 0
+			rz = DbRnd(5000)
+		EndIf
+		rx = (rx - 500) + DbRnd(1000)
+		rz = (rz - 500) + DbRnd(1000)
+		If rx > 2250 And rx < 2750 Then rx = 2250
+		If rz > 2250 And rz < 2750 Then rz = 2250
+		Local trx# = Float(rx)
+		Local trz# = Float(rz)
+		' Crossed vertical billboards
+		DbWriteVertex verts, vi + 0, trx# - 100.0, -200.0, trz#, 0.0, 0.0, 1.0, COLOR_WHITE, 0.0, 1.0
+		DbWriteVertex verts, vi + 1, trx# + 100.0, -200.0, trz#, 0.0, 0.0, 1.0, COLOR_WHITE, 1.0, 1.0
+		DbWriteVertex verts, vi + 2, trx# + 100.0, 200.0, trz#, 0.0, 0.0, 1.0, COLOR_WHITE, 1.0, 0.0
+		DbWriteVertex verts, vi + 3, trx# - 100.0, 200.0, trz#, 0.0, 0.0, 1.0, COLOR_WHITE, 0.0, 0.0
+		PokeShort inds, ii + 0, vi + 0
+		PokeShort inds, ii + 2, vi + 1
+		PokeShort inds, ii + 4, vi + 2
+		PokeShort inds, ii + 6, vi + 0
+		PokeShort inds, ii + 8, vi + 2
+		PokeShort inds, ii + 10, vi + 3
+		vi = vi + 4
+		ii = ii + 12
+		DbWriteVertex verts, vi + 0, trx#, -200.0, trz# - 100.0, 1.0, 0.0, 0.0, COLOR_WHITE, 0.0, 1.0
+		DbWriteVertex verts, vi + 1, trx#, -200.0, trz# + 100.0, 1.0, 0.0, 0.0, COLOR_WHITE, 1.0, 1.0
+		DbWriteVertex verts, vi + 2, trx#, 200.0, trz# + 100.0, 1.0, 0.0, 0.0, COLOR_WHITE, 1.0, 0.0
+		DbWriteVertex verts, vi + 3, trx#, 200.0, trz# - 100.0, 1.0, 0.0, 0.0, COLOR_WHITE, 0.0, 0.0
+		PokeShort inds, ii + 0, vi + 0
+		PokeShort inds, ii + 2, vi + 1
+		PokeShort inds, ii + 4, vi + 2
+		PokeShort inds, ii + 6, vi + 0
+		PokeShort inds, ii + 8, vi + 2
+		PokeShort inds, ii + 10, vi + 3
+		vi = vi + 4
+		ii = ii + 12
+		t = t + 1
+	Wend
+	Local mesh = CreateMesh()
+	AddSurface mesh, verts, 80 * 2 * 4, inds, 80 * 2 * 6, SURFACE_STANDARD
+	UpdateMesh mesh
+	FreeMemblock verts
+	FreeMemblock inds
+	DbBeginObject 52, 1
+	Local ent = CreateModel(mesh)
+	FreeMesh mesh
+	DbAddModelEntity 52, ent, 1
+	DbTextureObject 52, 4
+	DbSetObjectFlags 52, 1, 0, 0
+	DbPositionObject 52, LAND# - 2500.0, 190.0, LAND# - 2500.0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Decals
+' ---------------------------------------------------------------------------
+
+Function DoDecal(objid)
+	If DbObjectExists(objid) = 0 Then DbMakePlain objid, 250.0, 100.0
+	DbSetObjectFlags objid, 1, 0, 0
+	DbGhostObjectOn objid
+EndFunction
+
+Function MakeFire(x#, y#, z#, r)
+	Local fd = 1
+	Local d = 1
+	While d <= DECAL_LIMIT
+		If decal#(d, 1) = 0.0 Then fd = d
+		d = d + 1
+	Wend
+	decal#(fd, 1) = 1.0
+	decal#(fd, 2) = x#
+	decal#(fd, 3) = y#
+	decal#(fd, 4) = z#
+	decal#(fd, 5) = Float(r)
+	decal#(fd, 6) = 0.0
+	decal#(fd, 7) = 0.0
+	decal#(fd, 8) = 100.0
+	DoDecal 1000 + fd
+EndFunction
+
+Function MakeSmoke(x#, y#, z#, size#)
+	Local fd = 1
+	Local d = 1
+	While d <= DECAL_LIMIT
+		If decal#(d, 1) = 0.0 Then fd = d
+		d = d + 1
+	Wend
+	decal#(fd, 1) = 2.0
+	decal#(fd, 2) = (x# + 5.0) - Float(DbRnd(10))
+	decal#(fd, 3) = (y# + 5.0) - Float(DbRnd(10))
+	decal#(fd, 4) = (z# + 5.0) - Float(DbRnd(10))
+	decal#(fd, 5) = Float(DbRnd(350))
+	decal#(fd, 6) = Float(2 + DbRnd(2))
+	decal#(fd, 7) = Float(DbRnd(20)) / 10.0
+	decal#(fd, 8) = Float(100 - DbRnd(10))
+	decal#(fd, 9) = size#
+	Local objid = 1000 + fd
+	DoDecal objid
+	DbTextureObject objid, 11
+EndFunction
+
+Function MakeDebris(x#, y#, z#)
+	Local fd = 1
+	Local d = 1
+	While d <= DECAL_LIMIT
+		If decal#(d, 1) = 0.0 Then fd = d
+		d = d + 1
+	Wend
+	decal#(fd, 1) = 3.0
+	decal#(fd, 2) = x#
+	decal#(fd, 3) = y#
+	decal#(fd, 4) = z#
+	decal#(fd, 5) = 15.0 + Float(DbRnd(5))
+	decal#(fd, 6) = Float(DbRnd(6)) - 3.0
+	decal#(fd, 7) = Float(DbRnd(6)) - 3.0
+	decal#(fd, 8) = Float(100 - DbRnd(10))
+	Local objid = 1000 + fd
+	DoDecal objid
+	DbTextureObject objid, 6
+	DbRotateObject objid, Float(DbRnd(350)), Float(DbRnd(350)), Float(DbRnd(350))
+	DbGhostObjectOff objid
+EndFunction
+
+Function MakeFlame(x#, y#, z#, da#, inc#)
+	Local fd = 1
+	Local d = 1
+	While d <= DECAL_LIMIT
+		If decal#(d, 1) = 0.0 Then fd = d
+		d = d + 1
+	Wend
+	decal#(fd, 1) = 4.0
+	decal#(fd, 2) = x#
+	decal#(fd, 3) = y# + 50.0
+	decal#(fd, 4) = z#
+	decal#(fd, 5) = inc#
+	decal#(fd, 6) = da#
+	decal#(fd, 8) = 80.0
+	decal#(fd, 9) = Float(DbRnd(350))
+	Local objid = 1000 + fd
+	DoDecal objid
+	DbTextureObject objid, 12
+EndFunction
+
+Function ControlDecals(dmx#, dmz#)
+	Local aftersmoke = 0
+	Local d = 1
+	While d <= DECAL_LIMIT
+		Local objid = 1000 + d
+		If DbObjectExists(objid) = 1 Then
+			Local dtype = DbTrunc(decal#(d, 1))
+			If dtype = 1 Then
+				Local ex# = decal#(d, 8)
+				DbPositionObject objid, decal#(d, 2), decal#(d, 3) + ex# - 75.0, decal#(d, 4)
+				DbRotateObject objid, 0.0, DbWrapValue#(decal#(d, 5)), 0.0
+				DbTextureObject objid, 7 + DbTrunc(decal#(d, 6))
+				decal#(d, 7) = decal#(d, 7) + 1.0
+				If decal#(d, 7) = 2.0 Then
+					decal#(d, 7) = 0.0
+					decal#(d, 6) = decal#(d, 6) + 1.0
+					If decal#(d, 6) = 4.0 Then decal#(d, 6) = 0.0
+				EndIf
+				DbScaleObject objid, decal#(d, 8), decal#(d, 8), decal#(d, 8)
+				decal#(d, 8) = decal#(d, 8) - 1.0
+				If decal#(d, 8) = 0.0 Then decal#(d, 1) = 0.0
+				DbShowObject objid
+			EndIf
+			If dtype = 2 Then
+				DbPositionObject objid, decal#(d, 2), decal#(d, 3), decal#(d, 4)
+				DbPointPlane objid, EntityX(cam), EntityY(cam), EntityZ(cam)
+				DbXRotateObject objid, 0.0
+				DbZRotateObject objid, 0.0
+				decal#(d, 5) = DbWrapValue#(decal#(d, 5) + 4.0)
+				decal#(d, 2) = decal#(d, 2) + (Cos(decal#(d, 5)) * decal#(d, 7))
+				decal#(d, 3) = decal#(d, 3) + decal#(d, 6)
+				Local scx# = (150.0 - (decal#(d, 8) * 1.3)) * decal#(d, 9)
+				Local scz# = (250.0 - decal#(d, 8)) * decal#(d, 9)
+				DbScaleObject objid, scx#, decal#(d, 8) * 2.0, scz#
+				decal#(d, 8) = decal#(d, 8) - 0.75 - (1.0 - decal#(d, 9))
+				If decal#(d, 8) <= 0.0 Then decal#(d, 1) = 0.0
+				DbShowObject objid
+			EndIf
+			If dtype = 3 Then
+				DbPositionObject objid, decal#(d, 2), decal#(d, 3), decal#(d, 4)
+				DbRotateObject objid, DbWrapValue#(DbObjectAngleX#(objid) + 4.0), 0.0, DbWrapValue#(DbObjectAngleZ#(objid) + 3.0)
+				decal#(d, 2) = decal#(d, 2) + decal#(d, 6)
+				decal#(d, 3) = decal#(d, 3) + decal#(d, 5)
+				decal#(d, 4) = decal#(d, 4) + decal#(d, 7)
+				decal#(d, 5) = decal#(d, 5) - 1.0
+				If decal#(d, 5) < -10.0 Then decal#(d, 5) = -20.0
+				Local ds# = decal#(d, 8) / 5.0
+				DbScaleObject objid, ds#, ds#, ds#
+				decal#(d, 8) = decal#(d, 8) - 1.0
+				If decal#(d, 8) <= 0.0 Then decal#(d, 1) = 0.0
+				DbShowObject objid
+			EndIf
+			If dtype = 4 Then
+				DbPositionObject objid, decal#(d, 2), decal#(d, 3), decal#(d, 4)
+				DbPointPlane objid, EntityX(cam), EntityY(cam), EntityZ(cam)
+				DbXRotateObject objid, 0.0
+				decal#(d, 9) = DbWrapValue#(decal#(d, 9) + 8.0)
+				DbZRotateObject objid, decal#(d, 9)
+				decal#(d, 2) = DbNewX#(decal#(d, 2), decal#(d, 6), 15.0)
+				decal#(d, 4) = DbNewZ#(decal#(d, 4), decal#(d, 6), 15.0)
+				decal#(d, 3) = decal#(d, 3) + decal#(d, 5)
+				decal#(d, 5) = decal#(d, 5) - 0.15
+				If decal#(d, 5) < -10.0 Then decal#(d, 5) = -20.0
+				DbScaleObject objid, (100.0 - decal#(d, 8)) / 1.5, 100.0 - decal#(d, 8), 100.0 - decal#(d, 8)
+				decal#(d, 8) = decal#(d, 8) - 1.0
+				Local gh# = TankGround#(DbPositionObjectX#(objid) - mx#, DbPositionObjectZ#(objid) - mz#)
+				If gh# > decal#(d, 3) Then decal#(d, 8) = 0.0
+				If decal#(d, 8) <= 0.0 Then
+					aftersmoke = d
+					decal#(d, 1) = 0.0
+				EndIf
+				DbShowObject objid
+			EndIf
+			If decal#(d, 1) = 0.0 Then DbHideObject objid
+		EndIf
+		d = d + 1
+	Wend
+	If aftersmoke > 0 Then
+		MakeSmoke decal#(aftersmoke, 2), decal#(aftersmoke, 3), decal#(aftersmoke, 4), 0.5
+	EndIf
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Tank / bullet / enemy logic
+' ---------------------------------------------------------------------------
+
+Function ScrollTankTracks(sp#)
+	trackScrollU# = trackScrollU# + sp# / 60.0
+	DbSetModelLimbImage 2, 12, 2, 0, trackScrollU#, 0.0
+	DbSetModelLimbImage 2, 15, 2, 0, trackScrollU#, 0.0
+EndFunction
+
+Function StartBullet()
+	Local bx# = DbNewX#(x#, a#, 100.0)
+	Local bz# = DbNewZ#(z#, a#, 100.0)
+	Local by# = TankGround#(bx# - mx#, bz# - mz#) + 50.0
+
+	DbPlayObject 2
+	DbSetObjectSpeed 2, 40
+	DbPlaySound 1
+	s# = -25.0
+
+	DbPositionObject 3, bx#, by#, bz#
+	DbRotateObject 3, DbWrapValue#(DbObjectAngleX#(2) - 10.0), a#, 0.0
+	DbScaleObject 3, 100.0, 50.0, 100.0
+	DbColorObject 3, RGB(180, 180, 230)
+	DbFadeObject 3, 100.0
+	DbGhostObjectOff 3
+	DbShowObject 3
+	bulletalive = 50
+
+	MakeSmoke DbPositionObjectX#(3), DbPositionObjectY#(3), DbPositionObjectZ#(3), 1.0
+EndFunction
+
+Function MoveBullet()
+	DbXRotateObject 3, DbWrapValue#(DbObjectAngleX#(3) + 1.0)
+	DbMoveObject 3, 40.0
+
+	Local detonate = 0
+	Local t = 21
+	While t <= 35
+		Local bd# = GetDistance#(DbPositionObjectX#(3), DbPositionObjectZ#(3), t)
+		If bd# < Float(objSize(t)) And DbPositionObjectY#(3) < Float(objSize(t)) Then detonate = 1
+		t = t + 1
+	Wend
+
+	Local bx# = DbPositionObjectX#(3)
+	Local by# = DbPositionObjectY#(3)
+	Local bz# = DbPositionObjectZ#(3)
+	Local gh# = TankGround#(bx# - mx#, bz# - mz#)
+	If gh# > by# Or detonate = 1 Then
+		bulletalive = -20
+		DbPlaySound 1
+		DbTextureObject 3, 6
+		DbGhostObjectOn 3
+
+		Local gridunitsize# = 10000.0 / 25.0
+		Local gridx = DbTrunc((bx# - mx#) / gridunitsize#)
+		Local gridz = DbTrunc((bz# - mz#) / gridunitsize#)
+		Local tx = gridx - 1
+		While tx <= gridx + 1
+			Local ty = gridz - 1
+			While ty <= gridz + 1
+				If tx > 0 And tx < 25 And ty > 0 And ty < 25 Then
+					Local ngy# = th#(tx, ty) - 20.0 - Float(DbRnd(20))
+					If ngy# < -50.0 Then ngy# = -50.0
+					th#(tx, ty) = ngy#
+					Local relax = tx - shtrackx
+					If relax < 0 Then relax = relax + 25
+					If relax > 25 Then relax = relax - 25
+					Local relaz = ty - shtrackz
+					If relaz < 0 Then relaz = relaz + 25
+					If relaz > 25 Then relaz = relaz - 25
+					If relax = 12 Or relaz = 12 Then
+						tileArr(tx, ty) = 16
+					Else
+						Local tt = 12 - DbTrunc(Abs((ngy# + 50.0) / 10.0))
+						If tt < 0 Then tt = 0
+						If tt > 12 Then tt = 12
+						tileArr(tx, ty) = tt
+					EndIf
+				EndIf
+				ty = ty + 1
+			Wend
+			tx = tx + 1
+		Wend
+		RebuildTerrain()
+
+		Local gh2# = TankGround#(bx# - mx#, bz# - mz#)
+		MakeFire bx#, gh2#, bz#, 0
+		MakeFire bx#, gh2#, bz#, 45
+		MakeFire bx#, gh2#, bz#, 90
+		MakeFire bx#, gh2#, bz#, 135
+		MakeSmoke bx#, by# + 25.0, bz#, 1.0
+		MakeSmoke bx#, by# + 25.0, bz#, 1.0
+		Local dt = 1
+		While dt <= 5
+			MakeDebris bx#, by# + 25.0, bz#
+			dt = dt + 1
+		Wend
+	EndIf
+EndFunction
+
+Function ExplodeBullet()
+	Local scl = ((50 * 150) - (Abs(bulletalive) * 150)) - 3500
+	DbScaleObject 3, Float(scl), Float(scl), Float(scl)
+	Local fd = Abs(bulletalive * 5)
+	If fd < 0 Then fd = 0
+	If fd > 100 Then fd = 100
+	DbFadeObject 3, Float(fd)
+	DbXRotateObject 3, DbWrapValue#(DbObjectAngleX#(3) + 10.0)
+	bulletalive = bulletalive + 2
+	If bulletalive = 0 Then DbHideObject 3
+EndFunction
+
+Function ControlEnemyTank()
+	DbYRotateObject 35, 180.0
+	DbMoveObject 35, -20.0
+	If GetDistance#(x#, z#, 35) > 6000.0 Then
+		If enemygo = 0 Then
+			DbPositionObject 35, LAND#, 50.0, z# - 6000.0
+			enemygo = 1
+		EndIf
+	Else
+		enemygo = 0
+	EndIf
+
+	Local ex35# = DbPositionObjectX#(35)
+	Local ez35# = DbPositionObjectZ#(35)
+	Local gh# = TankGround#(ex35# - mx#, ez35# - mz#)
+	DbPositionObject 35, ex35#, gh# + 60.0, ez35#
+
+	Local ex# = ex35# - x#
+	Local ez# = ez35# - z#
+	Local dist# = Sqr(Abs(ex# * ex#) + Abs(ez# * ez#))
+	If dist# < 2500.0 Then
+		etankd# = DbWrapValue#(DbAtanFull#(ex#, ez#) + 180.0)
+	Else
+		etankd# = 0.0
+	EndIf
+	etank# = DbWrapValue#(DbCurveAngle#(etankd#, etank#, 5.0))
+	Local eox# = Sin(etank#) * -3.0
+	Local eoz# = (Sin(DbWrapValue#(etank# - 90.0)) * 3.0) + 1.5
+
+	DbYRotateObject 3502, etank#
+	DbPositionObject 3502, eox#, 0.0, eoz#
+
+	If dist# < 1500.0 Then
+		Local offX# = RotateX#(eox#, eoz#, 180.0) * 50.0
+		Local offZ# = RotateZ#(eox#, eoz#, 180.0) * 50.0
+		Local fx# = DbNewX#(ex35# + offX#, etank#, 250.0)
+		Local fy# = gh# + 60.0 - 35.0
+		Local fz# = DbNewZ#(ez35# + offZ#, etank#, 250.0)
+		Local inc# = Float(DbRnd(100)) / 100.0
+		MakeFlame fx#, fy#, fz#, etank#, inc#
+	EndIf
+
+	' Static turret at object 33
+	turretYaw# = DbWrapValue#(turretYaw# + 1.0)
+	DbYRotateObject 3302, turretYaw#
+	Local tx# = DbPositionObjectX#(33)
+	Local ty# = DbPositionObjectY#(33)
+	Local tz# = DbPositionObjectZ#(33)
+	Local ex2# = tx# - x#
+	Local ez2# = tz# - z#
+	Local dist2# = Sqr(Abs(ex2# * ex2#) + Abs(ez2# * ez2#))
+	Local adif# = Abs(DbWrapValue#(180.0 + (DbAtanFull#(ex2#, ez2#) - (turretYaw# + 90.0))))
+	If dist2# < 1000.0 And (adif# < 45.0 Or adif# > 315.0) Then turretflameon = 50
+	If turretflameon > 0 Then
+		turretflameon = turretflameon - 1
+		Local h2x# = tx# + TOP_X# + RotateX#(HOLE2_X#, HOLE2_Z#, turretYaw#)
+		Local h2y# = ty# + TOP_Y# + HOLE2_Y#
+		Local h2z# = tz# + TOP_Z# + RotateZ#(HOLE2_X#, HOLE2_Z#, turretYaw#)
+		MakeFlame h2x#, h2y# - 50.0, h2z#, turretYaw# + 90.0, -1.0
+		Local h1x# = tx# + TOP_X# + RotateX#(HOLE1_X#, HOLE1_Z#, turretYaw#)
+		Local h1y# = ty# + TOP_Y# + HOLE1_Y#
+		Local h1z# = tz# + TOP_Z# + RotateZ#(HOLE1_X#, HOLE1_Z#, turretYaw#)
+		MakeFlame h1x#, h1y# - 50.0, h1z#, turretYaw# + 90.0, -1.0
+	EndIf
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Main program
+' ---------------------------------------------------------------------------
+
+DbInit
+SetScreenFPS TANK_FPS
+SetCursorVisible False
+
+cam = CreateCamera()
+SetCameraClearColor cam, COLOR_BLACK
+SetCameraFOV cam, 61.93
+SetCameraRange cam, 10.0, LAND# * 2.0
+
+PlayMusic "music.wav", True
+
+LoadTankImages()
+LoadTankSounds()
+CreateTerrain()
+
+gCaptureBaseColors = 0
+CreateBuildings()
+DbSetAmbient 40.0
+SetFog RGB(150, 40, 0), 0.0, 5000.0
+CreateTank()
+
+CreateBulletAndSky()
+CreateHud()
+CreateForest()
+
+x# = LAND#
+z# = LAND#
+a# = 0.0
+s# = 0.0
+bulletalive = 0
+cx# = LAND#
+cy# = 2000.0
+cz# = LAND# - 2000.0
+mx# = 0.0
+mz# = 0.0
+shx# = 0.0
+shz# = 0.0
+shtrackx = 0
+shtrackz = 0
+lowmode = 0
+enemygo = 0
+etank# = 0.0
+turretYaw# = 0.0
+dishYaw# = 0.0
+turretflameon = 0
+trackScrollU# = 0.0
+DbPositionObject MATRIX_OBJ, 0.0, 0.0, 0.0
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+	If KeyHit(KEY_L) And lowmode = 0 Then
+		lowmode = 1
+		DbHideObject 4
+		DbHideObject 51
+		DbHideObject 52
+		SetCameraClearColor cam, RGB(0, 0, 0)
+		SetFog COLOR_BLACK, 1000000.0, 1000001.0
+	EndIf
+	If KeyHit(KEY_H) Then DbHideObject 65000
+
+	' Tank control
+	If KeyDown(KEY_UP) And s# < 10.0 Then s# = s# + 4.0
+	If KeyDown(KEY_DOWN) And s# > -10.0 Then s# = s# - 4.0
+	If KeyDown(KEY_LEFT) Then
+		s# = s# + 0.1
+		a# = DbWrapValue#(a# - 5.0)
+	EndIf
+	If KeyDown(KEY_RIGHT) Then
+		s# = s# + 0.1
+		a# = DbWrapValue#(a# + 5.0)
+	EndIf
+
+	' Turret bullet
+	If KeyDown(KEY_SPACE) And bulletalive = 0 Then StartBullet()
+	If bulletalive > 0 Then MoveBullet()
+	If bulletalive < 0 Then ExplodeBullet()
+
+	' Calculate tank data
+	Local oldx# = x#
+	Local oldz# = z#
+	x# = DbNewX#(x#, a#, s#)
+	z# = DbNewZ#(z#, a#, s#)
+	s# = s# / 1.2
+
+	' Collision with structures
+	Local t = 21
+	While t <= 34
+		If GetDistance#(x#, z#, t) < Float(objSize(t)) Then
+			x# = oldx#
+			z# = oldz#
+		EndIf
+		t = t + 1
+	Wend
+
+	' Collision with other tank
+	If GetDistance#(x#, z#, 35) < Float(objSize(35)) Then
+		Local dx# = DbPositionObjectX#(35) - x#
+		Local dz# = DbPositionObjectZ#(35) - z#
+		Local da# = DbAtanFull#(dx#, dz#)
+		a# = DbCurveAngle#(da#, a#, 15.0)
+		x# = DbNewX#(x#, a#, -30.0)
+		z# = DbNewZ#(z#, a#, -30.0)
+	EndIf
+
+	' Landscape follows tank
+	Local gridunitsize# = (LAND# * 2.0) / 25.0
+	shx# = shx# + (x# - oldx#)
+	shz# = shz# + (z# - oldz#)
+	If shx# < 0.0 Then
+		shx# = shx# + gridunitsize#
+		ShiftTerrain 0
+		shtrackx = shtrackx + 1
+	EndIf
+	If shx# >= gridunitsize# Then
+		shx# = shx# - gridunitsize#
+		ShiftTerrain 1
+		shtrackx = shtrackx - 1
+	EndIf
+	If shz# < 0.0 Then
+		shz# = shz# + gridunitsize#
+		ShiftTerrain 2
+		shtrackz = shtrackz + 1
+	EndIf
+	If shz# >= gridunitsize# Then
+		shz# = shz# - gridunitsize#
+		ShiftTerrain 3
+		shtrackz = shtrackz - 1
+	EndIf
+	mx# = (x# - LAND#) - shx#
+	mz# = (z# - LAND#) - shz#
+	DbPositionObject MATRIX_OBJ, mx#, 0.0, mz#
+
+	' Smooth camera
+	Local cdx# = DbNewX#(x#, a#, -500.0)
+	Local cdz# = DbNewZ#(z#, a#, -500.0)
+	Local cdy# = TankGround#(cx# - mx#, cz# - mz#) + 50.0
+	If cdy# < 225.0 Then cdy# = 225.0
+	cx# = DbCurveValue#(cdx#, cx#, 10.0)
+	cy# = DbCurveValue#(cdy#, cy#, 10.0)
+	cz# = DbCurveValue#(cdz#, cz#, 10.0)
+	SetEntityPosition cam, cx#, cy#, cz#
+	Local lookX# = x#
+	Local lookY# = TankGround#(x# - mx#, z# - mz#) + 100.0
+	Local lookZ# = z#
+	PointCameraAt cam, lookX#, lookY#, lookZ#
+
+	' Track texture scroll
+	If s# <= -0.1 Or s# >= 0.1 Then ScrollTankTracks s#
+
+	' Sky
+	DbScrollObjectTexture 4, 0.0005, 0.0
+	DbFadeObject 4, 0.0
+
+	' Four corners for terrain tilt
+	Local foot# = 110.0
+	Local ta# = DbWrapValue#(a# - 45.0)
+	Local flx# = DbNewX#(x#, ta#, foot#)
+	Local flz# = DbNewZ#(z#, ta#, foot#)
+	ta# = DbWrapValue#(a# + 45.0)
+	Local frx# = DbNewX#(x#, ta#, foot#)
+	Local frz# = DbNewZ#(z#, ta#, foot#)
+	ta# = DbWrapValue#(a# + 225.0)
+	Local blx# = DbNewX#(x#, ta#, foot#)
+	Local blz# = DbNewZ#(z#, ta#, foot#)
+	ta# = DbWrapValue#(a# + 135.0)
+	Local brx# = DbNewX#(x#, ta#, foot#)
+	Local brz# = DbNewZ#(z#, ta#, foot#)
+
+	Local flh# = TankGround#(flx# - mx#, flz# - mz#)
+	Local frh# = TankGround#(frx# - mx#, frz# - mz#)
+	Local blh# = TankGround#(blx# - mx#, blz# - mz#)
+	Local brh# = TankGround#(brx# - mx#, brz# - mz#)
+	Local across# = ((frh# - flh#) + (brh# - blh#)) / 2.0
+	Local length# = ((blh# - flh#) + (brh# - frh#)) / 2.0
+
+	' Update tank model
+	Local h# = TankGround#(x# - mx#, z# - mz#)
+	Local trackh# = (flh# + frh# + blh# + brh#) / 4.0
+	If trackh# > h# Then h# = trackh#
+	DbPositionObject 1, x#, h#, z#
+	DbYRotateObject 1, a#
+	tankTiltX# = DbWrapValue#(length# / 4.0)
+	tankTiltZ# = DbWrapValue#(across# / 4.0)
+	DbRotateObject 2, tankTiltX#, 0.0, tankTiltZ#
+
+	DbPositionObject 4, x#, 0.0, z#
+
+	' Rotate radar dish
+	dishYaw# = DbWrapValue#(dishYaw# + 0.1)
+	DbYRotateObject 3402, dishYaw#
+
+	ControlEnemyTank()
+	ControlDecals mx#, mz#
+	DbUpdateAnims()
+
+	DrawWorld
+	RefreshScreen
+Wend
+End 0

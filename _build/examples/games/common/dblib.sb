@@ -1,0 +1,1193 @@
+' DarkBASIC compatibility helpers for the SteelBasic game ports.
+' Engine is used as-is; this layer maps DarkBASIC semantics onto the existing API.
+
+Const MAX_ID = 65536
+Const MAX_MESH_SLOTS = 8
+
+' ---------------------------------------------------------------------------
+' DarkBASIC math helpers
+' ---------------------------------------------------------------------------
+
+Function DbTrunc(x#)
+	If x# >= 0.0 Then Return Int(Floor(x#))
+	Return -Int(Floor(-x#))
+EndFunction
+
+Function DbRound(x#)
+	If x# >= 0.0 Then Return Int(Floor(x# + 0.5))
+	Return -Int(Floor(-x# + 0.5))
+EndFunction
+
+Function DbRnd(n)
+	If n <= 0 Then Return 0
+	Return Rand(0, n + 1)
+EndFunction
+
+Function DbRndF#(n)
+	If n <= 0.0 Then Return 0.0
+	Return Float(Rand(0, Int(Floor(n)) + 1))
+EndFunction
+
+Function DbWrapValue#(a#)
+	Return Wrap(a#, 360.0)
+EndFunction
+
+Function DbCurveValue#(dest#, cur#, sp#)
+	If sp# < 1.0 Then sp# = 1.0
+	Return cur# + (dest# - cur#) / sp#
+EndFunction
+
+Function DbCurveAngle#(dest#, cur#, sp#)
+	If sp# < 1.0 Then sp# = 1.0
+	Local a# = DbWrapValue#(dest#)
+	Local da# = DbWrapValue#(cur#)
+	Local diff# = a# - da#
+	If diff# < -180.0 Then diff# = (a# + 360.0) - da#
+	If diff# > 180.0 Then diff# = a# - (da# + 360.0)
+	da# = da# + (diff# / sp#)
+	Return DbWrapValue#(da#)
+EndFunction
+
+Function DbNewX#(x#, a#, d#)
+	Return x# + Sin(a#) * d#
+EndFunction
+
+Function DbNewZ#(z#, a#, d#)
+	Return z# + Cos(a#) * d#
+EndFunction
+
+Function DbAtanFull#(x#, z#)
+	Return DbWrapValue#(ATan2(x#, z#))
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Globals
+' ---------------------------------------------------------------------------
+
+Global gAmbientPct# = 100.0
+Global gUsedCount = 0
+Global gAnimCount = 0
+Global gQuadVerts = 0
+Global gQuadIndices = 0
+Global gInvisTex = 0
+
+Global gListenerX# = 0.0
+Global gListenerY# = 0.0
+Global gListenerZ# = 0.0
+Global gListenerYaw# = 0.0
+Global gCaptureBaseColors = 0
+
+Dim BaseR#(MAX_ID, 16)
+Dim BaseG#(MAX_ID, 16)
+Dim BaseB#(MAX_ID, 16)
+Dim BaseCaptured(MAX_ID, 16)
+
+Dim gUsedList(MAX_ID)
+Dim gInUsedList(MAX_ID)
+
+' Image / texture registry
+Dim ImgFile$(MAX_ID)
+Dim ImgTex(MAX_ID)
+Dim ImgTexCK(MAX_ID)
+Dim ImgSrc(MAX_ID)
+Dim ImgU0#(MAX_ID)
+Dim ImgV0#(MAX_ID)
+Dim ImgU1#(MAX_ID)
+Dim ImgV1#(MAX_ID)
+Dim ImgLoaded(MAX_ID)
+
+' Object registry
+Dim ObjRoot(MAX_ID)
+Dim ObjScaleEnt(MAX_ID)
+Dim ObjPivX(MAX_ID)
+Dim ObjPivY(MAX_ID)
+Dim ObjPivZ(MAX_ID)
+Dim ObjExists(MAX_ID)
+Dim ObjZYX(MAX_ID)
+Dim ObjMeshCount(MAX_ID)
+Dim ObjMeshA(MAX_ID, MAX_MESH_SLOTS)
+Dim ObjPosX#(MAX_ID)
+Dim ObjPosY#(MAX_ID)
+Dim ObjPosZ#(MAX_ID)
+Dim ObjAngX#(MAX_ID)
+Dim ObjAngY#(MAX_ID)
+Dim ObjAngZ#(MAX_ID)
+Dim ObjScaleX#(MAX_ID)
+Dim ObjScaleY#(MAX_ID)
+Dim ObjScaleZ#(MAX_ID)
+Dim ObjBaseRotX#(MAX_ID)
+Dim ObjBaseRotY#(MAX_ID)
+Dim ObjBaseRotZ#(MAX_ID)
+Dim ObjBaseSX#(MAX_ID)
+Dim ObjBaseSY#(MAX_ID)
+Dim ObjBaseSZ#(MAX_ID)
+Dim ObjVisible(MAX_ID)
+Dim ObjLocked(MAX_ID)
+Dim ObjGhost(MAX_ID)
+Dim ObjTransparent(MAX_ID)
+Dim ObjCull(MAX_ID)
+Dim ObjWire(MAX_ID)
+Dim ObjFade#(MAX_ID)
+Dim ObjColor(MAX_ID)
+Dim ObjHasImg(MAX_ID)
+Dim ObjImg(MAX_ID)
+Dim ObjScrollU#(MAX_ID)
+Dim ObjScrollV#(MAX_ID)
+
+' Animation state per object
+Dim ObjAnimPrimary(MAX_ID)
+Dim ObjAnimOffset#(MAX_ID)
+Dim ObjAnimInited(MAX_ID)
+Dim ObjAnimInList(MAX_ID)
+Dim AnimList(MAX_ID)
+Dim ObjAnimPlaying(MAX_ID)
+Dim ObjAnimLooping(MAX_ID)
+Dim ObjAnimStart(MAX_ID)
+Dim ObjAnimEnd(MAX_ID)
+Dim ObjAnimLoopStart(MAX_ID)
+Dim ObjAnimFrame#(MAX_ID)
+Dim ObjAnimSpeed#(MAX_ID)
+Dim ObjAnimInterp#(MAX_ID)
+Dim ObjAnimSlerp(MAX_ID)
+Dim ObjAnimSlerpStart#(MAX_ID)
+Dim ObjAnimSlerpEnd#(MAX_ID)
+Dim ObjAnimSlerpTime#(MAX_ID)
+
+' Sound registry
+Const MAX_SND = 1200
+Dim SndHandle(MAX_SND)
+Dim SndExists(MAX_SND)
+Dim SndFile$(MAX_SND)
+Dim SndIs3D(MAX_SND)
+Dim SndRate#(MAX_SND)
+Dim SndChannel(MAX_SND)
+Dim SndPitch#(MAX_SND)
+Dim SndVolume#(MAX_SND)
+Dim SndLoop(MAX_SND)
+Dim SndX#(MAX_SND)
+Dim SndY#(MAX_SND)
+Dim SndZ#(MAX_SND)
+Dim SndRadius#(MAX_SND)
+
+' ---------------------------------------------------------------------------
+' Initialization and memory helpers
+' ---------------------------------------------------------------------------
+
+Function DbWriteVertex(mb, idx, x#, y#, z#, nx#, ny#, nz#, color, u#, v#)
+	Local o = idx * 36
+	PokeFloat mb, o + 0, x#
+	PokeFloat mb, o + 4, y#
+	PokeFloat mb, o + 8, z#
+	PokeFloat mb, o + 12, nx#
+	PokeFloat mb, o + 16, ny#
+	PokeFloat mb, o + 20, nz#
+	PokeInt mb, o + 24, color
+	PokeFloat mb, o + 28, u#
+	PokeFloat mb, o + 32, v#
+EndFunction
+
+Function DbInit()
+	' Shared unit quad (1x1 in XY plane, +Z normal), texture coords top-left at v=0
+	gQuadVerts = CreateMemblock(4 * 36)
+	DbWriteVertex gQuadVerts, 0, -0.5, 0.5, 0.0, 0.0, 0.0, 1.0, COLOR_WHITE, 0.0, 0.0
+	DbWriteVertex gQuadVerts, 1, 0.5, 0.5, 0.0, 0.0, 0.0, 1.0, COLOR_WHITE, 1.0, 0.0
+	DbWriteVertex gQuadVerts, 2, 0.5, -0.5, 0.0, 0.0, 0.0, 1.0, COLOR_WHITE, 1.0, 1.0
+	DbWriteVertex gQuadVerts, 3, -0.5, -0.5, 0.0, 0.0, 0.0, 1.0, COLOR_WHITE, 0.0, 1.0
+	gQuadIndices = CreateMemblock(6 * 2)
+	PokeShort gQuadIndices, 0, 0
+	PokeShort gQuadIndices, 2, 1
+	PokeShort gQuadIndices, 4, 2
+	PokeShort gQuadIndices, 6, 0
+	PokeShort gQuadIndices, 8, 2
+	PokeShort gQuadIndices, 10, 3
+
+	Local pm = CreatePixmap(1, 1)
+	WritePixel pm, 0, 0, RGBA(0, 0, 0, 0)
+	gInvisTex = CreateTextureFromPixmap(pm)
+	FreePixmap pm
+
+	SetAmbient COLOR_WHITE
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Image / texture helpers
+' ---------------------------------------------------------------------------
+
+Function DbLoadImage(imgId, file$)
+	ImgFile$(imgId) = file$
+	ImgTex(imgId) = LoadTexture(file$)
+	ImgTexCK(imgId) = 0
+	ImgSrc(imgId) = imgId
+	ImgU0#(imgId) = 0.0
+	ImgV0#(imgId) = 0.0
+	ImgU1#(imgId) = 1.0
+	ImgV1#(imgId) = 1.0
+	ImgLoaded(imgId) = 1
+EndFunction
+
+Function DbRegisterAtlasFrame(frameId, srcId, col, row, cols, rows)
+	ImgSrc(frameId) = srcId
+	ImgU0#(frameId) = Float(col) / Float(cols)
+	ImgV0#(frameId) = Float(row) / Float(rows)
+	ImgU1#(frameId) = Float(col + 1) / Float(cols)
+	ImgV1#(frameId) = Float(row + 1) / Float(rows)
+	ImgLoaded(frameId) = 1
+EndFunction
+
+Function DbRegisterAtlasFrames(startId, count, srcId, cols, rows)
+	Local i = 0
+	Local col = 0
+	Local row = 0
+	While i < count
+		col = i Mod cols
+		row = DbTrunc(Float(i) / Float(cols))
+		DbRegisterAtlasFrame startId + i, srcId, col, row, cols, rows
+		i = i + 1
+	Wend
+EndFunction
+
+Function DbImageSource(imgId)
+	Local src = ImgSrc(imgId)
+	If src = 0 Then src = imgId
+	Return src
+EndFunction
+
+Function DbImageTexture(imgId, colorKey)
+	Local src = DbImageSource(imgId)
+	If colorKey = 1 Then
+		If ImgTexCK(src) = 0 Then
+			Local pm = LoadPixmap(ImgFile$(src))
+			If pm <> Null Then
+				Local tex = CreateTextureFromPixmap(pm)
+				FreePixmap pm
+				SetTextureColorKey tex, COLOR_BLACK
+				ImgTexCK(src) = tex
+			EndIf
+		EndIf
+		Return ImgTexCK(src)
+	EndIf
+	If ImgTex(src) = 0 And ImgFile$(src) <> "" Then
+		ImgTex(src) = LoadTexture(ImgFile$(src))
+	EndIf
+	Return ImgTex(src)
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Used lists
+' ---------------------------------------------------------------------------
+
+Function DbMarkUsed(id)
+	If gInUsedList(id) = 0 Then
+		gInUsedList(id) = 1
+		gUsedCount = gUsedCount + 1
+		gUsedList(gUsedCount) = id
+	EndIf
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Object creation and registration
+' ---------------------------------------------------------------------------
+
+Function DbClearObjectState(id)
+	ObjExists(id) = 0
+	ObjZYX(id) = 0
+	ObjMeshCount(id) = 0
+	ObjPivX(id) = 0
+	ObjPivY(id) = 0
+	ObjPivZ(id) = 0
+	ObjPosX#(id) = 0.0
+	ObjPosY#(id) = 0.0
+	ObjPosZ#(id) = 0.0
+	ObjAngX#(id) = 0.0
+	ObjAngY#(id) = 0.0
+	ObjAngZ#(id) = 0.0
+	ObjScaleX#(id) = 100.0
+	ObjScaleY#(id) = 100.0
+	ObjScaleZ#(id) = 100.0
+	ObjBaseRotX#(id) = 0.0
+	ObjBaseRotY#(id) = 0.0
+	ObjBaseRotZ#(id) = 0.0
+	ObjBaseSX#(id) = 1.0
+	ObjBaseSY#(id) = 1.0
+	ObjBaseSZ#(id) = 1.0
+	ObjVisible(id) = 1
+	ObjLocked(id) = 0
+	ObjGhost(id) = 0
+	ObjTransparent(id) = 0
+	ObjCull(id) = 1
+	ObjWire(id) = 1
+	ObjFade#(id) = 100.0
+	ObjColor(id) = COLOR_WHITE
+	ObjHasImg(id) = 0
+	ObjImg(id) = 0
+	ObjScrollU#(id) = 0.0
+	ObjScrollV#(id) = 0.0
+	ObjAnimInited(id) = 0
+	ObjAnimPrimary(id) = 0
+	ObjAnimOffset#(id) = 0.0
+	ObjAnimPlaying(id) = 0
+	ObjAnimLooping(id) = 0
+EndFunction
+
+Function DbBeginObject(id, cullDefault)
+	If ObjExists(id) = 1 Then
+		DbDeleteObject id
+	EndIf
+	DbClearObjectState id
+	Local root = CreateEntity()
+	ObjRoot(id) = root
+	ObjScaleEnt(id) = root
+	ObjCull(id) = cullDefault
+	ObjExists(id) = 1
+	DbMarkUsed id
+	Return root
+EndFunction
+
+Function DbAddMeshEntity(id, ent)
+	Local n = ObjMeshCount(id) + 1
+	If n > MAX_MESH_SLOTS Then n = MAX_MESH_SLOTS
+	If n > ObjMeshCount(id) Then
+		ObjMeshCount(id) = n
+		ObjMeshA(id, n) = ent
+	EndIf
+	SetEntityParent ent, ObjScaleEnt(id)
+	DbApplyObject id
+EndFunction
+
+Function DbFinalizeObjectTransform(id)
+	Local posX# = ObjPosX#(id)
+	Local posY# = ObjPosY#(id)
+	Local posZ# = ObjPosZ#(id)
+	Local angX# = ObjAngX#(id)
+	Local angY# = ObjAngY#(id)
+	Local angZ# = ObjAngZ#(id)
+	Local sX# = ObjScaleX#(id) / 100.0
+	Local sY# = ObjScaleY#(id) / 100.0
+	Local sZ# = ObjScaleZ#(id) / 100.0
+	Local root = ObjRoot(id)
+	If ObjZYX(id) = 0 Then
+		SetEntityPosition root, posX#, posY#, posZ#
+		SetEntityRotation root, angX#, angY#, angZ#
+		SetEntityScale ObjScaleEnt(id), sX#, sY#, sZ#
+	Else
+		SetEntityPosition root, posX#, posY#, posZ#
+		SetEntityRotation ObjPivX(id), angX#, 0.0, 0.0
+		SetEntityRotation ObjPivY(id), 0.0, angY#, 0.0
+		SetEntityRotation ObjPivZ(id), 0.0, 0.0, angZ#
+		SetEntityScale ObjScaleEnt(id), sX#, sY#, sZ#
+	EndIf
+EndFunction
+
+Function DbSetupInnerModel(id, ent)
+	' ent is a model/primitive node; base rotation/scale holds baked pivot and geometry dimensions
+	SetEntityParent ent, ObjScaleEnt(id)
+	SetEntityRotation ent, ObjBaseRotX#(id), ObjBaseRotY#(id), ObjBaseRotZ#(id)
+	SetEntityScale ent, ObjBaseSX#(id), ObjBaseSY#(id), ObjBaseSZ#(id)
+EndFunction
+
+Function DbCaptureMaterialBases(id, ent)
+	Local n = EntityNumMaterials(ent)
+	If n > 16 Then n = 16
+	Local k = 1
+	While k <= n
+		Local mat = EntityMaterial(ent, k)
+		Local dc = MaterialDiffuse(mat)
+		BaseR#(id, k) = Float(RedVal(dc))
+		BaseG#(id, k) = Float(GreenVal(dc))
+		BaseB#(id, k) = Float(BlueVal(dc))
+		BaseCaptured(id, k) = 1
+		k = k + 1
+	Wend
+EndFunction
+
+Function DbAddModelEntity(id, ent, isPrimary)
+	Local n = ObjMeshCount(id) + 1
+	If n <= MAX_MESH_SLOTS Then
+		ObjMeshCount(id) = n
+		ObjMeshA(id, n) = ent
+	EndIf
+	If gCaptureBaseColors = 1 Then DbCaptureMaterialBases id, ent
+	DbSetupInnerModel id, ent
+	If isPrimary = 1 Or ObjAnimPrimary(id) = 0 Then ObjAnimPrimary(id) = ent
+	DbApplyObject id
+EndFunction
+
+Function DbMakePlain(id, w#, h#)
+	DbBeginObject id, 0
+	ObjBaseSX#(id) = w#
+	ObjBaseSY#(id) = h#
+	ObjBaseSZ#(id) = 1.0
+	Local mesh = CreateMesh()
+	AddSurface mesh, gQuadVerts, 4, gQuadIndices, 6, SURFACE_STANDARD
+	Local ent = CreateModel(mesh)
+	FreeMesh mesh
+	DbAddModelEntity id, ent, 1
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbMakeSphere(id, size#)
+	DbBeginObject id, 1
+	ObjBaseSX#(id) = size#
+	ObjBaseSY#(id) = size#
+	ObjBaseSZ#(id) = size#
+	Local ent = CreateSphereModel(16)
+	DbAddModelEntity id, ent, 1
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbMakeCone(id, size#)
+	DbBeginObject id, 1
+	ObjBaseSX#(id) = size#
+	ObjBaseSY#(id) = size#
+	ObjBaseSZ#(id) = size#
+	Local ent = CreateConeModel(16)
+	DbAddModelEntity id, ent, 1
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbMakeCube(id, size#)
+	DbBeginObject id, 1
+	ObjBaseSX#(id) = size#
+	ObjBaseSY#(id) = size#
+	ObjBaseSZ#(id) = size#
+	Local ent = CreateCubeModel()
+	DbAddModelEntity id, ent, 1
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbMakeCylinder(id, size#)
+	DbBeginObject id, 1
+	ObjBaseSX#(id) = size#
+	ObjBaseSY#(id) = size#
+	ObjBaseSZ#(id) = size#
+	Local ent = CreateCylinderModel(16)
+	DbAddModelEntity id, ent, 1
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbMakeTriangle(id, x1#, y1#, z1#, x2#, y2#, z2#, x3#, y3#, z3#)
+	DbBeginObject id, 0
+	Local verts = CreateMemblock(3 * 36)
+	DbWriteVertex verts, 0, x1#, y1#, z1#, 0.0, 0.0, -1.0, COLOR_WHITE, 0.0, 0.0
+	DbWriteVertex verts, 1, x2#, y2#, z2#, 0.0, 0.0, -1.0, COLOR_WHITE, 1.0, 0.0
+	DbWriteVertex verts, 2, x3#, y3#, z3#, 0.0, 0.0, -1.0, COLOR_WHITE, 0.5, 1.0
+	Local inds = CreateMemblock(3 * 2)
+	PokeShort inds, 0, 0
+	PokeShort inds, 2, 1
+	PokeShort inds, 4, 2
+	Local mesh = CreateMesh()
+	AddSurface mesh, verts, 3, inds, 3, SURFACE_STANDARD
+	FreeMemblock verts
+	FreeMemblock inds
+	Local ent = CreateModel(mesh)
+	FreeMesh mesh
+	DbAddModelEntity id, ent, 1
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbLoadObject(id, file$)
+	DbBeginObject id, 1
+	Local ent = LoadModel(file$)
+	If ent = 0 Then
+		' keep object existing with an empty root if load failed
+		DbFinalizeObjectTransform id
+		Return 0
+	EndIf
+	DbAddModelEntity id, ent, 1
+	SetModelFPS ent, 0.0
+	DbInitAnim id, ModelLastFrame(ent), 0.0
+	DbFinalizeObjectTransform id
+	Return ent
+EndFunction
+
+Function DbDeleteObject(id)
+	If ObjExists(id) = 0 Then Return 0
+	Local root = ObjRoot(id)
+	If root <> 0 Then FreeEntity root
+	ObjExists(id) = 0
+	ObjRoot(id) = 0
+	ObjMeshCount(id) = 0
+	ObjAnimPrimary(id) = 0
+EndFunction
+
+Function DbObjectExists(id)
+	Return ObjExists(id)
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Transforms
+' ---------------------------------------------------------------------------
+
+Function DbPositionObject(id, x#, y#, z#)
+	ObjPosX#(id) = x#
+	ObjPosY#(id) = y#
+	ObjPosZ#(id) = z#
+	SetEntityPosition ObjRoot(id), x#, y#, z#
+EndFunction
+
+Function DbPositionObjectX#(id)
+	Return EntityX(ObjRoot(id))
+EndFunction
+Function DbPositionObjectY#(id)
+	Return EntityY(ObjRoot(id))
+EndFunction
+Function DbPositionObjectZ#(id)
+	Return EntityZ(ObjRoot(id))
+EndFunction
+
+Function DbRotateObject(id, x#, y#, z#)
+	ObjAngX#(id) = x#
+	ObjAngY#(id) = y#
+	ObjAngZ#(id) = z#
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbXRotateObject(id, x#)
+	ObjAngX#(id) = x#
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbYRotateObject(id, y#)
+	ObjAngY#(id) = y#
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbZRotateObject(id, z#)
+	ObjAngZ#(id) = z#
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbObjectAngleX#(id)
+	Return ObjAngX#(id)
+EndFunction
+Function DbObjectAngleY#(id)
+	Return ObjAngY#(id)
+EndFunction
+Function DbObjectAngleZ#(id)
+	Return ObjAngZ#(id)
+EndFunction
+
+Function DbScaleObject(id, x#, y#, z#)
+	ObjScaleX#(id) = x#
+	ObjScaleY#(id) = y#
+	ObjScaleZ#(id) = z#
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbFixObjectPivot(id)
+	' Bake current object rotation into inner model base rotation and reset runtime angles.
+	ObjBaseRotX#(id) = ObjBaseRotX#(id) + ObjAngX#(id)
+	ObjBaseRotY#(id) = ObjBaseRotY#(id) + ObjAngY#(id)
+	ObjBaseRotZ#(id) = ObjBaseRotZ#(id) + ObjAngZ#(id)
+	ObjAngX#(id) = 0.0
+	ObjAngY#(id) = 0.0
+	ObjAngZ#(id) = 0.0
+	Local i = 1
+	While i <= ObjMeshCount(id)
+		Local ent = ObjMeshA(id, i)
+		SetEntityRotation ent, ObjBaseRotX#(id), ObjBaseRotY#(id), ObjBaseRotZ#(id)
+		i = i + 1
+	Wend
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbSetRotationZYX(id)
+	If ObjZYX(id) = 1 Then Return 0
+	Local root = ObjRoot(id)
+	Local px = CreateEntity()
+	Local py = CreateEntity()
+	Local pz = CreateEntity()
+	Local se = CreateEntity()
+	SetEntityParent px, root
+	SetEntityParent py, px
+	SetEntityParent pz, py
+	SetEntityParent se, pz
+	ObjPivX(id) = px
+	ObjPivY(id) = py
+	ObjPivZ(id) = pz
+	ObjScaleEnt(id) = se
+	ObjZYX(id) = 1
+	Local i = 1
+	While i <= ObjMeshCount(id)
+		SetEntityParent ObjMeshA(id, i), se
+		i = i + 1
+	Wend
+	' The root only carries position for ZYX objects; rotation and scale live in the pivot chain.
+	SetEntityRotation root, 0.0, 0.0, 0.0
+	SetEntityScale root, 1.0, 1.0, 1.0
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbGlueObjectToLimb(objId, targetId, limb)
+	' Only limb 0 (target root) is used by the five games.
+	SetEntityParent ObjRoot(objId), ObjRoot(targetId)
+	DbFinalizeObjectTransform objId
+EndFunction
+
+Function DbLockObjectOn(id, cam)
+	SetEntityParent ObjRoot(id), cam
+	ObjLocked(id) = 1
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbMoveObject(id, dist#)
+	Local x# = ObjAngX#(id)
+	Local y# = ObjAngY#(id)
+	Local z# = ObjAngZ#(id)
+	Local fx# = 0.0
+	Local fy# = 0.0
+	Local fz# = 0.0
+	Local sx# = Sin(x#)
+	Local cx# = Cos(x#)
+	Local sy# = Sin(y#)
+	Local cy# = Cos(y#)
+	If ObjZYX(id) = 1 Then
+		' Z first, then Y, then X
+		fx# = sy#
+		fy# = -cy# * sx#
+		fz# = cy# * cx#
+	Else
+		' X first, then Y, then Z
+		Local sz# = Sin(z#)
+		Local cz# = Cos(z#)
+		fx# = cx# * sy# * cz# + sx# * sz#
+		fy# = cx# * sy# * sz# - sx# * cz#
+		fz# = cx# * cy#
+	EndIf
+	TranslateEntity ObjRoot(id), fx# * dist#, fy# * dist#, fz# * dist#
+EndFunction
+
+Function DbPointObject(id, tx#, ty#, tz#)
+	' For loaded models: local +Z points at target.
+	Local dx# = tx# - EntityX(ObjRoot(id))
+	Local dy# = ty# - EntityY(ObjRoot(id))
+	Local dz# = tz# - EntityZ(ObjRoot(id))
+	Local horiz# = Sqr(dx# * dx# + dz# * dz#)
+	ObjAngX#(id) = -ATan2(dy#, horiz#)
+	ObjAngY#(id) = DbWrapValue#(ATan2(dx#, dz#))
+	DbFinalizeObjectTransform id
+EndFunction
+
+Function DbPointPlane(id, tx#, ty#, tz#)
+	' For our XY quad planes: local -Z is the visible front.
+	Local dx# = tx# - EntityX(ObjRoot(id))
+	Local dy# = ty# - EntityY(ObjRoot(id))
+	Local dz# = tz# - EntityZ(ObjRoot(id))
+	Local horiz# = Sqr(dx# * dx# + dz# * dz#)
+	ObjAngX#(id) = -ATan2(dy#, horiz#)
+	ObjAngY#(id) = DbWrapValue#(ATan2(dx#, dz#) + 180.0)
+	DbFinalizeObjectTransform id
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Visibility, look and material application
+' ---------------------------------------------------------------------------
+
+Function DbShowObject(id)
+	ObjVisible(id) = 1
+	Local i = 1
+	While i <= ObjMeshCount(id)
+		SetEntityVisible ObjMeshA(id, i), True
+		i = i + 1
+	Wend
+EndFunction
+
+Function DbHideObject(id)
+	ObjVisible(id) = 0
+	Local i = 1
+	While i <= ObjMeshCount(id)
+		SetEntityVisible ObjMeshA(id, i), False
+		i = i + 1
+	Wend
+EndFunction
+
+Function DbObjectVisible(id)
+	Return ObjVisible(id)
+EndFunction
+
+Function DbFadeFactor#(id)
+	Local f# = ObjFade#(id)
+	If f# = 0.0 Then f# = 100.0
+	Return gAmbientPct / 100.0 * f# / 100.0
+EndFunction
+
+Function DbTintR#(id)
+	Local c = ObjColor(id)
+	Return Clamp(Float(RedVal(c)) * DbFadeFactor#(id), 0.0, 255.0)
+EndFunction
+Function DbTintG#(id)
+	Local c = ObjColor(id)
+	Return Clamp(Float(GreenVal(c)) * DbFadeFactor#(id), 0.0, 255.0)
+EndFunction
+Function DbTintB#(id)
+	Local c = ObjColor(id)
+	Return Clamp(Float(BlueVal(c)) * DbFadeFactor#(id), 0.0, 255.0)
+EndFunction
+
+Function DbApplyMaterialLook(id, mat, matIndex, meshSlot)
+	SetMaterialFlag mat, FLAG_VERTEXCOLORS, False
+	SetMaterialFlag mat, FLAG_LIGHTING, True
+	SetMaterialSpecular mat, COLOR_BLACK
+	SetMaterialShininess mat, 0.0
+	SetMaterialEmissive mat, COLOR_BLACK
+	Local tr# = DbTintR#(id)
+	Local tg# = DbTintG#(id)
+	Local tb# = DbTintB#(id)
+	If BaseCaptured(id, matIndex) = 1 Then
+		tr# = tr# * BaseR#(id, matIndex) / 255.0
+		tg# = tg# * BaseG#(id, matIndex) / 255.0
+		tb# = tb# * BaseB#(id, matIndex) / 255.0
+	EndIf
+	Local col = RGBA(DbRound(Clamp(tr#, 0.0, 255.0)), DbRound(Clamp(tg#, 0.0, 255.0)), DbRound(Clamp(tb#, 0.0, 255.0)), 255)
+	SetMaterialAmbient mat, col
+	SetMaterialDiffuse mat, col
+	If ObjGhost(id) = 1 Then
+		SetMaterialType mat, MATERIAL_ADD
+	ElseIf ObjTransparent(id) = 1 Then
+		SetMaterialType mat, MATERIAL_ALPHA
+	Else
+		SetMaterialType mat, MATERIAL_SOLID
+	EndIf
+	If ObjCull(id) = 1 Then
+		SetMaterialFlag mat, FLAG_BACKFACECULLING, True
+	Else
+		SetMaterialFlag mat, FLAG_BACKFACECULLING, False
+	EndIf
+	If ObjWire(id) = 0 Then
+		SetMaterialRenderMode mat, RENDER_WIREFRAME
+	Else
+		SetMaterialRenderMode mat, RENDER_FILLED
+	EndIf
+	' Texture override (if texture object was called)
+	If ObjHasImg(id) = 1 Then
+		Local img = ObjImg(id)
+		Local ck = 0
+		If ObjTransparent(id) = 1 Then ck = 1
+		Local tex = DbImageTexture(img, ck)
+		SetMaterialTexture mat, 1, tex
+		Local u0# = ImgU0#(img) + ObjScrollU#(id)
+		Local v0# = ImgV0#(img) + ObjScrollV#(id)
+		Local du# = ImgU1#(img) - ImgU0#(img)
+		Local dv# = ImgV1#(img) - ImgV0#(img)
+		SetMaterialTextureTransform mat, 1, u0#, v0#, 0.0, du#, dv#
+	EndIf
+EndFunction
+
+Function DbApplyObject(id)
+	If ObjExists(id) = 0 Then Return 0
+	Local m = 1
+	While m <= ObjMeshCount(id)
+		Local ent = ObjMeshA(id, m)
+		Local n = EntityNumMaterials(ent)
+		Local k = 1
+		While k <= n
+			DbApplyMaterialLook id, EntityMaterial(ent, k), k, m
+			k = k + 1
+		Wend
+		m = m + 1
+	Wend
+EndFunction
+
+Function DbSetAmbient(pct#)
+	gAmbientPct# = pct#
+	Local i = 1
+	While i <= gUsedCount
+		Local id = gUsedList(i)
+		If ObjExists(id) = 1 Then DbApplyObject id
+		i = i + 1
+	Wend
+EndFunction
+
+Function DbGhostObjectOn(id)
+	ObjGhost(id) = 1
+	DbApplyObject id
+EndFunction
+
+Function DbGhostObjectOff(id)
+	ObjGhost(id) = 0
+	DbApplyObject id
+EndFunction
+
+Function DbFadeObject(id, pct#)
+	ObjFade#(id) = pct#
+	DbApplyObject id
+EndFunction
+
+Function DbColorObject(id, color)
+	ObjColor(id) = color
+	DbApplyObject id
+EndFunction
+
+Function DbSetObjectFlags(id, wireframe, transparency, cull)
+	ObjWire(id) = wireframe
+	If transparency = 0 Then ObjTransparent(id) = 1 Else ObjTransparent(id) = 0
+	ObjCull(id) = cull
+	DbApplyObject id
+EndFunction
+
+Function DbTextureObject(id, imgId)
+	ObjHasImg(id) = 1
+	ObjImg(id) = imgId
+	DbApplyObject id
+EndFunction
+
+Function DbScrollObjectTexture(id, u#, v#)
+	ObjScrollU#(id) = ObjScrollU#(id) + u#
+	ObjScrollV#(id) = ObjScrollV#(id) + v#
+	If ObjHasImg(id) = 1 Then
+		Local img = ObjImg(id)
+		Local ck = 0
+		If ObjTransparent(id) = 1 Then ck = 1
+		Local tex = DbImageTexture(img, ck)
+		Local u0# = ImgU0#(img) + ObjScrollU#(id)
+		Local v0# = ImgV0#(img) + ObjScrollV#(id)
+		Local du# = ImgU1#(img) - ImgU0#(img)
+		Local dv# = ImgV1#(img) - ImgV0#(img)
+		Local m = 1
+		While m <= ObjMeshCount(id)
+			Local ent = ObjMeshA(id, m)
+			Local n = EntityNumMaterials(ent)
+			Local k = 1
+			While k <= n
+				SetMaterialTexture EntityMaterial(ent, k), 1, tex
+				SetMaterialTextureTransform EntityMaterial(ent, k), 1, u0#, v0#, 0.0, du#, dv#
+				k = k + 1
+			Wend
+			m = m + 1
+		Wend
+	EndIf
+EndFunction
+
+' Set a material slot (1-based) on a mesh entity to an image, optionally color-keyed and scrolled.
+Function DbSetEntityMaterialImage(ent, matIdx, imgId, colorKey, scrollU#, scrollV#)
+	Local mat = EntityMaterial(ent, matIdx)
+	Local tex = DbImageTexture(imgId, colorKey)
+	SetMaterialTexture mat, 1, tex
+	Local u0# = ImgU0#(imgId) + scrollU#
+	Local v0# = ImgV0#(imgId) + scrollV#
+	Local du# = ImgU1#(imgId) - ImgU0#(imgId)
+	Local dv# = ImgV1#(imgId) - ImgV0#(imgId)
+	SetMaterialTextureTransform mat, 1, u0#, v0#, 0.0, du#, dv#
+EndFunction
+
+Function DbHideEntityMaterial(ent, matIdx)
+	Local mat = EntityMaterial(ent, matIdx)
+	SetMaterialTexture mat, 1, gInvisTex
+	SetMaterialType mat, MATERIAL_ALPHA
+	SetMaterialFlag mat, FLAG_LIGHTING, False
+	SetMaterialFlag mat, FLAG_ZWRITE, False
+	SetMaterialFlag mat, FLAG_ZREAD, False
+	SetMaterialFlag mat, FLAG_BACKFACECULLING, False
+	SetMaterialAmbient mat, RGBA(0, 0, 0, 0)
+	SetMaterialDiffuse mat, RGBA(0, 0, 0, 0)
+EndFunction
+
+Function DbHideModelLimb(id, limb)
+	Local m = 1
+	While m <= ObjMeshCount(id)
+		Local ent = ObjMeshA(id, m)
+		If limb <= EntityNumMaterials(ent) Then
+			DbHideEntityMaterial ent, limb
+		EndIf
+		m = m + 1
+	Wend
+EndFunction
+
+Function DbSetModelLimbImage(id, limb, imgId, colorKey, scrollU#, scrollV#)
+	Local m = 1
+	While m <= ObjMeshCount(id)
+		Local ent = ObjMeshA(id, m)
+		If limb <= EntityNumMaterials(ent) Then
+			DbSetEntityMaterialImage ent, limb, imgId, colorKey, scrollU#, scrollV#
+		EndIf
+		m = m + 1
+	Wend
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Animation (DarkBASIC style frame stepping, per rendered frame)
+' ---------------------------------------------------------------------------
+
+Function DbInitAnim(id, totalFrames, frame#)
+	ObjAnimInited(id) = 1
+	ObjAnimStart(id) = 0
+	ObjAnimEnd(id) = totalFrames
+	ObjAnimLoopStart(id) = 0
+	ObjAnimFrame#(id) = frame#
+	ObjAnimSpeed#(id) = 1.0
+	ObjAnimInterp#(id) = 1.0
+	ObjAnimPlaying(id) = 0
+	ObjAnimLooping(id) = 0
+	ObjAnimSlerp(id) = 0
+	ObjAnimSlerpTime#(id) = 0.0
+	If ObjAnimInList(id) = 0 Then
+		ObjAnimInList(id) = 1
+		gAnimCount = gAnimCount + 1
+		AnimList(gAnimCount) = id
+	EndIf
+EndFunction
+
+Function DbSetAnimPrimary(id, ent, offset#)
+	ObjAnimPrimary(id) = ent
+	ObjAnimOffset#(id) = offset#
+EndFunction
+
+Function DbPlayObject(id)
+	ObjAnimPlaying(id) = 1
+	ObjAnimLooping(id) = 0
+	ObjAnimFrame#(id) = 0.0
+	ObjAnimSlerp(id) = 0
+EndFunction
+
+Function DbPlayObject2(id, st)
+	ObjAnimPlaying(id) = 1
+	ObjAnimLooping(id) = 0
+	ObjAnimFrame#(id) = Float(st)
+	If ObjAnimFrame#(id) > Float(ObjAnimEnd(id)) Then ObjAnimEnd(id) = ObjAnimEnd(id)
+	ObjAnimSlerp(id) = 0
+EndFunction
+
+Function DbPlayObject3(id, st, en)
+	ObjAnimPlaying(id) = 1
+	ObjAnimLooping(id) = 0
+	ObjAnimFrame#(id) = Float(st)
+	ObjAnimEnd(id) = en
+	ObjAnimSlerp(id) = 0
+EndFunction
+
+Function DbLoopObject(id)
+	ObjAnimPlaying(id) = 1
+	ObjAnimLooping(id) = 1
+	ObjAnimFrame#(id) = 0.0
+	ObjAnimSlerp(id) = 0
+EndFunction
+
+Function DbLoopObject2(id, st)
+	ObjAnimPlaying(id) = 1
+	ObjAnimLooping(id) = 1
+	ObjAnimLoopStart(id) = st
+	If ObjAnimFrame#(id) < Float(st) Then ObjAnimFrame#(id) = Float(st)
+	ObjAnimSlerp(id) = 0
+EndFunction
+
+Function DbLoopObject3(id, st, en)
+	ObjAnimPlaying(id) = 1
+	ObjAnimLooping(id) = 1
+	ObjAnimLoopStart(id) = st
+	ObjAnimEnd(id) = en
+	If ObjAnimFrame#(id) < Float(st) Then ObjAnimFrame#(id) = Float(st)
+	If ObjAnimFrame#(id) > Float(en) Then ObjAnimFrame#(id) = Float(st)
+	ObjAnimSlerp(id) = 0
+EndFunction
+
+Function DbStopObject(id)
+	ObjAnimPlaying(id) = 0
+	ObjAnimLooping(id) = 0
+EndFunction
+
+Function DbSetObjectSpeed(id, spd)
+	ObjAnimSpeed#(id) = Float(spd) / 100.0
+EndFunction
+
+Function DbSetObjectInterpolation(id, pct)
+	ObjAnimInterp#(id) = Float(pct) / 100.0
+	If pct = 100 Then
+		ObjAnimSlerp(id) = 0
+	EndIf
+EndFunction
+
+Function DbSetObjectFrame(id, frame#)
+	If ObjAnimInterp#(id) >= 1.0 Or ObjAnimPlaying(id) = 1 Then
+		ObjAnimFrame#(id) = frame#
+		ObjAnimSlerp(id) = 0
+	Else
+		ObjAnimSlerp(id) = 1
+		ObjAnimSlerpStart#(id) = ObjAnimFrame#(id)
+		ObjAnimSlerpEnd#(id) = frame#
+		ObjAnimSlerpTime#(id) = 0.0
+	EndIf
+EndFunction
+
+Function DbObjectFrame#(id)
+	Return ObjAnimFrame#(id)
+EndFunction
+
+Function DbObjectPlaying(id)
+	Return ObjAnimPlaying(id)
+EndFunction
+
+Function DbObjectLooping(id)
+	Return ObjAnimLooping(id)
+EndFunction
+
+Function DbApplyAnimFrame(id, frame#)
+	Local ent = ObjAnimPrimary(id)
+	If ent <> 0 Then
+		Local f# = frame# - ObjAnimOffset#(id)
+		SetModelFrame ent, f#
+	EndIf
+EndFunction
+
+Function DbUpdateAnims()
+	Local i = 1
+	While i <= gAnimCount
+		Local id = AnimList(i)
+		If ObjExists(id) = 1 And ObjAnimInited(id) = 1 Then
+			Local disp# = ObjAnimFrame#(id)
+			If ObjAnimPlaying(id) = 1 Then
+				Local spd# = ObjAnimSpeed#(id)
+				ObjAnimFrame#(id) = ObjAnimFrame#(id) + spd#
+				If ObjAnimFrame#(id) >= Float(ObjAnimEnd(id)) Then
+					If ObjAnimLooping(id) = 0 Then
+						ObjAnimFrame#(id) = Float(ObjAnimEnd(id))
+						ObjAnimPlaying(id) = 0
+					Else
+						ObjAnimFrame#(id) = Float(ObjAnimLoopStart(id))
+					EndIf
+				EndIf
+				If spd# < 0.0 And ObjAnimFrame#(id) < Float(ObjAnimLoopStart(id)) Then
+					If ObjAnimLooping(id) = 0 Then
+						ObjAnimPlaying(id) = 0
+					Else
+						ObjAnimFrame#(id) = Float(ObjAnimEnd(id))
+					EndIf
+				EndIf
+				disp# = ObjAnimFrame#(id)
+			ElseIf ObjAnimSlerp(id) = 1 Then
+				ObjAnimSlerpTime#(id) = ObjAnimSlerpTime#(id) + ObjAnimInterp#(id)
+				If ObjAnimSlerpTime#(id) >= 1.0 Then
+					ObjAnimSlerp(id) = 0
+					ObjAnimFrame#(id) = ObjAnimSlerpEnd#(id)
+					disp# = ObjAnimFrame#(id)
+				Else
+					Local t# = ObjAnimSlerpTime#(id)
+					' smoothstep interpolation between old and new pose
+					t# = t# * t# * (3.0 - 2.0 * t#)
+					disp# = ObjAnimSlerpStart#(id) + (ObjAnimSlerpEnd#(id) - ObjAnimSlerpStart#(id)) * t#
+				EndIf
+			EndIf
+			DbApplyAnimFrame id, disp#
+		EndIf
+		i = i + 1
+	Wend
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Sound helpers
+' ---------------------------------------------------------------------------
+
+Function DbLoadSound(id, file$, is3d, rate#)
+	SndFile$(id) = file$
+	SndHandle(id) = LoadSound(file$)
+	SndExists(id) = 1
+	SndIs3D(id) = is3d
+	SndRate#(id) = rate#
+	SndPitch#(id) = 1.0
+	SndVolume#(id) = 1.0
+	SndChannel(id) = 0
+	SndLoop(id) = 0
+	SndX#(id) = 0.0
+	SndY#(id) = 0.0
+	SndZ#(id) = 0.0
+	SndRadius#(id) = 1000.0
+EndFunction
+
+Function DbCloneSound(dest, src)
+	SndFile$(dest) = SndFile$(src)
+	SndHandle(dest) = LoadSound(SndFile$(src))
+	SndExists(dest) = 1
+	SndIs3D(dest) = SndIs3D(src)
+	SndRate#(dest) = SndRate#(src)
+	SndPitch#(dest) = SndPitch#(src)
+	SndVolume#(dest) = SndVolume#(src)
+	SndChannel(dest) = 0
+	SndLoop(dest) = 0
+	SndX#(dest) = SndX#(src)
+	SndY#(dest) = SndY#(src)
+	SndZ#(dest) = SndZ#(src)
+	SndRadius#(dest) = SndRadius#(src)
+EndFunction
+
+Function DbSoundSetRadius(id, r#)
+	SndRadius#(id) = r#
+	If SndChannel(id) <> 0 Then
+		If ChannelPlaying(SndChannel(id)) Then SetChannelRadius SndChannel(id), r#
+	EndIf
+EndFunction
+
+Function DbSoundStopChannel(id)
+	If SndChannel(id) <> 0 Then
+		If ChannelPlaying(SndChannel(id)) Then StopChannel SndChannel(id)
+		SndChannel(id) = 0
+	EndIf
+EndFunction
+
+Function DbSoundStart(id, loopFlag)
+	If SndExists(id) = 0 Then Return 0
+	DbSoundStopChannel id
+	Local ch = 0
+	If SndIs3D(id) = 1 Then
+		ch = PlaySound3D(SndHandle(id), SndX#(id), SndY#(id), SndZ#(id), SndRadius#(id), loopFlag)
+	Else
+		ch = PlaySound(SndHandle(id), loopFlag)
+	EndIf
+	SndChannel(id) = ch
+	SndLoop(id) = loopFlag
+	If ch <> 0 Then
+		SetChannelPitch ch, SndPitch#(id)
+		SetChannelVolume ch, SndVolume#(id)
+	EndIf
+EndFunction
+
+Function DbPlaySound(id)
+	DbSoundStart id, False
+EndFunction
+
+Function DbLoopSound(id)
+	DbSoundStart id, True
+EndFunction
+
+Function DbStopSound(id)
+	DbSoundStopChannel id
+EndFunction
+
+Function DbSoundPlaying(id)
+	If SndChannel(id) = 0 Then Return 0
+	If ChannelPlaying(SndChannel(id)) = 0 Then Return 0
+	Return 1
+EndFunction
+
+Function DbSetSoundSpeed(id, freq#)
+	SndPitch#(id) = freq# / SndRate#(id)
+	If SndChannel(id) <> 0 Then
+		If ChannelPlaying(SndChannel(id)) Then SetChannelPitch SndChannel(id), SndPitch#(id)
+	EndIf
+EndFunction
+
+Function DbSetSoundVolume(id, volPct#)
+	SndVolume#(id) = Clamp(volPct#, 0.0, 100.0) / 100.0
+	If SndChannel(id) <> 0 Then
+		If ChannelPlaying(SndChannel(id)) Then SetChannelVolume SndChannel(id), SndVolume#(id)
+	EndIf
+EndFunction
+
+Function DbPositionSound(id, x#, y#, z#)
+	SndX#(id) = x#
+	SndY#(id) = y#
+	SndZ#(id) = z#
+	If SndChannel(id) <> 0 Then
+		If ChannelPlaying(SndChannel(id)) Then SetChannel3DPosition SndChannel(id), x#, y#, z#
+	EndIf
+EndFunction
+
+Function DbPositionListener(x#, y#, z#)
+	gListenerX# = x#
+	gListenerY# = y#
+	gListenerZ# = z#
+	SetListener gListenerX#, gListenerY#, gListenerZ#, gListenerYaw#
+EndFunction
+
+Function DbRotateListener(x#, y#, z#)
+	gListenerYaw# = y#
+	SetListener gListenerX#, gListenerY#, gListenerZ#, gListenerYaw#
+EndFunction

@@ -1,0 +1,808 @@
+' DarkSWARM - SteelBasic port of the DarkBASIC game
+' Original game (c) 2000 Dark Basic Software, written by Lee Bamber
+
+Include "../common/dblib.sb"
+
+OpenScreen 640, 480, DesktopDepth(), 0
+
+Const SWARM_FPS = 30
+
+Dim hiscore(1)
+Dim enemy#(40,5)
+Dim bullet#(40,5)
+Dim explode#(10,5)
+Dim formA(6)
+Dim formB(6)
+Dim formC(6)
+Dim formD(6)
+Dim livesLimbs(3)
+
+Global enemymax = 0
+Global bulletmax = 0
+Global explosionmax = 0
+Global level = 1
+Global score = 0
+Global lives = 3
+Global gameactive = 0
+Global messagedelay = 0
+Global message$ = ""
+Global shipx# = 0.0
+Global speedx# = 0.0
+Global playershield = 0
+Global gunready = 0
+Global alienspeed# = 1.0
+Global alienshiftdirection = 0
+Global alienshiftx# = 0.0
+Global aliendrop = 0
+Global alienshifty# = 0.0
+Global visiblealiens = 0
+Global currentalien = 0
+Global starscrolly# = 0.0
+Global stellarscrolly# = 0.0
+Global mothx# = -400.0
+Global wobble# = 0.0
+Global cam = 0
+Global starsTex = 0
+Global shipMesh = 0
+Global domeMesh = 0
+
+' ---------------------------------------------------------------------------
+' Camera helper
+' ---------------------------------------------------------------------------
+
+Function PointCameraAt(c, tx#, ty#, tz#)
+	Local dx# = tx# - EntityX(c)
+	Local dy# = ty# - EntityY(c)
+	Local dz# = tz# - EntityZ(c)
+	Local horiz# = Sqr(dx# * dx# + dz# * dz#)
+	SetEntityRotation c, -ATan2(dy#, horiz#), ATan2(dx#, dz#), 0.0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Files / hi-score
+' ---------------------------------------------------------------------------
+
+Function LoadHiScore()
+	Local mb = LoadMemblock("hiscore.dat")
+	If mb <> Null Then
+		If MemblockSize(mb) >= 8 Then
+			hiscore(0) = PeekInt(mb, 0)
+			hiscore(1) = PeekInt(mb, 4)
+		Else
+			hiscore(0) = 0
+			hiscore(1) = 0
+		EndIf
+		FreeMemblock mb
+	Else
+		hiscore(0) = 0
+		hiscore(1) = 0
+	EndIf
+EndFunction
+
+Function SaveHiScore()
+	Local mb = CreateMemblock(8)
+	PokeInt mb, 0, hiscore(0)
+	PokeInt mb, 4, hiscore(1)
+	SaveMemblock mb, "hiscore.dat"
+	FreeMemblock mb
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Loading
+' ---------------------------------------------------------------------------
+
+Function LoadImages()
+	DbLoadImage 1, "bmp/stars.bmp"
+	DbLoadImage 2, "bmp/stellar.bmp"
+	DbLoadImage 3, "bmp/bullet.bmp"
+	DbLoadImage 4, "bmp/bolt.bmp"
+	DbLoadImage 5, "bmp/explode1.bmp"
+	DbLoadImage 6, "bmp/explode2.bmp"
+	DbLoadImage 7, "bmp/alien1.bmp"
+	DbLoadImage 8, "bmp/alien2.bmp"
+	DbLoadImage 9, "bmp/alien3.bmp"
+	Local n = 0
+	While n <= 9
+		DbLoadImage 10 + n, "bmp/digit_" + Str(n) + ".bmp"
+		n = n + 1
+	Wend
+	starsTex = DbImageTexture(1, 0)
+EndFunction
+
+Function LoadSounds()
+	DbLoadSound 1, "wav/lasergun.wav", 0, 22050.0
+	DbLoadSound 2, "wav/edestroy.wav", 0, 11025.0
+	DbLoadSound 3, "wav/pdestroy.wav", 0, 11025.0
+	DbLoadSound 4, "wav/pdestroy.wav", 0, 11025.0
+	DbSetSoundSpeed 4, 20000.0
+	DbLoadSound 5, "wav/moth.wav", 0, 22050.0
+	DbLoadSound 6, "wav/getready.wav", 0, 22050.0
+	DbLoadSound 7, "wav/ping.wav", 0, 22050.0
+	DbSetSoundSpeed 7, 30000.0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Creation
+' ---------------------------------------------------------------------------
+
+Function CreateDecals()
+	shipMesh = LoadMesh("obj/ship.x")
+
+	' Lives icon: object 30 built from three ship meshes (limbs 0,1,2).
+	DbBeginObject 30, 1
+	Local i = 0
+	While i <= 2
+		Local oid = 181 + i
+		livesLimbs(i) = oid
+		DbBeginObject oid, 1
+		Local lent = CreateModel(shipMesh)
+		DbAddModelEntity oid, lent, 1
+		DbScaleObject oid, 200.0, 100.0, 100.0
+		DbColorObject oid, RGB(64, 128, 255)
+		DbGhostObjectOn oid
+		SetEntityParent ObjRoot(oid), ObjRoot(30)
+		SetEntityPosition ObjRoot(oid), Float(i * 20), 0.0, 0.0
+		i = i + 1
+	Wend
+	DbLockObjectOn 30, cam
+	DbPositionObject 30, -375.0, -265.0, 500.0
+
+	' Message decal
+	DbMakePlain 31, 300.0, 100.0
+	DbScaleObject 31, 200.0, 100.0, 100.0
+	DbXRotateObject 31, 45.0
+	DbGhostObjectOn 31
+	DbHideObject 31
+	DbLockObjectOn 31, cam
+	DbPositionObject 31, 0.0, 0.0, 0.0
+EndFunction
+
+Function CreateNumbers()
+	Local n = 20
+	While n <= 27
+		DbMakePlain n, 40.0, 60.0
+		DbScaleObject n, 200.0, 320.0, 200.0
+		DbRotateObject n, 20.0, 0.0, 0.0
+		DbSetObjectFlags n, 1, 0, 1
+		DbFadeObject n, 200.0
+		DbLockObjectOn n, cam
+		DbHideObject n
+		DbTextureObject n, 10
+		' Score digits n=20..23, hiscore digits n=24..27
+		If n < 24 Then
+			DbPositionObject n, Float((n - 20) * 65 - 730), 540.0, 1000.0
+		Else
+			DbPositionObject n, Float((n - 20) * 65 + 285), 540.0, 1000.0
+		EndIf
+		n = n + 1
+	Wend
+EndFunction
+
+Function CreateBackdrop()
+	DbMakePlain 15, 400.0, 300.0
+	DbTextureObject 15, 2
+	DbGhostObjectOn 15
+	DbFadeObject 15, 5.0
+	DbMakePlain 16, 400.0, 300.0
+	DbTextureObject 16, 2
+	DbGhostObjectOn 16
+	DbFadeObject 16, 5.0
+	DbHideObject 15
+	DbHideObject 16
+EndFunction
+
+Function CreatePlayer()
+	domeMesh = LoadMesh("obj/dome.x")
+
+	DbBeginObject 50, 1
+	DbBeginObject 51, 1
+	Local shipEnt = CreateModel(shipMesh)
+	DbAddModelEntity 51, shipEnt, 1
+	DbColorObject 51, RGB(64, 128, 255)
+	SetEntityParent ObjRoot(51), ObjRoot(50)
+	SetEntityPosition ObjRoot(51), 0.0, 0.0, 0.0
+
+	DbBeginObject 52, 1
+	Local domeEnt = CreateModel(domeMesh)
+	DbAddModelEntity 52, domeEnt, 1
+	DbColorObject 52, RGB(255, 255, 128)
+	SetEntityParent ObjRoot(52), ObjRoot(50)
+	SetEntityPosition ObjRoot(52), 0.0, -5.0, -5.0
+
+	DbScaleObject 50, 75.0, 50.0, 75.0
+	DbPositionObject 50, 0.0, -90.0, -10.0
+	RestorePlayer()
+EndFunction
+
+Function MakeSingleAlien(objid, typ)
+	DbMakePlain objid, 50.0, 40.0
+	DbSetObjectFlags objid, 1, 0, 0
+	DbXRotateObject objid, 340.0
+	DbScaleObject objid, 50.0, 50.0, 500.0
+	DbTextureObject objid, 7 + typ
+	DbFadeObject objid, 200.0
+EndFunction
+
+Function CreateAliens()
+	enemymax = 0
+	Local row = 0
+	While row <= 3
+		Local x = 0
+		While x <= 7
+			Local objid = 100 + x + row * 8
+			Local etype = 0
+			If row = 3 Then etype = 2
+			If row = 2 Then etype = 1
+			MakeSingleAlien objid, etype
+			Local sc# = Float(50 + row * 5)
+			DbScaleObject objid, sc#, sc#, 50.0
+			enemymax = enemymax + 1
+			enemy#(enemymax, 1) = objid
+			enemy#(enemymax, 2) = Float(x) - 3.5
+			enemy#(enemymax, 2) = enemy#(enemymax, 2) * 25.0
+			enemy#(enemymax, 3) = Float(row + 1) * 20.0
+			enemy#(enemymax, 4) = 0.0
+			enemy#(enemymax, 5) = etype
+			x = x + 1
+		Wend
+		row = row + 1
+	Wend
+	RestoreAliens()
+EndFunction
+
+Function MakeSingleBullet(objid, typ)
+	If typ = 1 Then
+		DbMakePlain objid, 5.0, 20.0
+	Else
+		DbMakePlain objid, 10.0, 10.0
+	EndIf
+	DbTextureObject objid, 2 + typ
+	DbScaleObject objid, 100.0, 100.0, 200.0
+	DbSetObjectFlags objid, 1, 0, 1
+	DbGhostObjectOn objid
+	DbFadeObject objid, 200.0
+	DbHideObject objid
+EndFunction
+
+Function CreateBullets()
+	bulletmax = 0
+	Local b = 1
+	While b <= 40
+		Local objid = 300 + b
+		Local btype = 2
+		If b = 1 Then btype = 1
+		MakeSingleBullet objid, btype
+		bulletmax = bulletmax + 1
+		bullet#(bulletmax, 1) = objid
+		bullet#(bulletmax, 2) = 0.0
+		bullet#(bulletmax, 3) = 0.0
+		bullet#(bulletmax, 4) = btype
+		b = b + 1
+	Wend
+EndFunction
+
+Function MakeSingleExplosion(objid)
+	DbMakePlain objid, 30.0, 30.0
+	DbTextureObject objid, 5
+	DbScaleObject objid, 100.0, 100.0, 200.0
+	DbSetObjectFlags objid, 1, 0, 1
+	DbGhostObjectOn objid
+	DbFadeObject objid, 200.0
+	DbHideObject objid
+EndFunction
+
+Function CreateExplosions()
+	explosionmax = 0
+	Local ex = 1
+	While ex <= 10
+		Local objid = 400 + ex
+		MakeSingleExplosion objid
+		explosionmax = explosionmax + 1
+		explode#(explosionmax, 1) = objid
+		explode#(explosionmax, 2) = 0.0
+		explode#(explosionmax, 3) = 0.0
+		explode#(explosionmax, 4) = 0.0
+		ex = ex + 1
+	Wend
+EndFunction
+
+Function CreateMothership()
+	DbBeginObject 200, 1
+	DbLoadObject 201, "obj/mothship.x"
+	DbColorObject 201, RGB(250, 250, 200)
+	SetEntityParent ObjRoot(201), ObjRoot(200)
+	SetEntityPosition ObjRoot(201), 0.0, 0.0, 0.0
+	DbLoadObject 202, "obj/mothrim.x"
+	DbColorObject 202, RGB(255, 0, 0)
+	SetEntityParent ObjRoot(202), ObjRoot(200)
+	SetEntityPosition ObjRoot(202), 0.0, 0.0, 0.0
+	mothx# = -400.0
+	DbPositionObject 200, mothx#, 115.0, 0.0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Control subroutines
+' ---------------------------------------------------------------------------
+
+Function TextureDigits(value, th, hu, te, un)
+	If value > 9999 Then value = 9999
+	Local vt = DbTrunc(Float(value) / 1000.0)
+	value = value - vt * 1000
+	Local vh = DbTrunc(Float(value) / 100.0)
+	value = value - vh * 100
+	Local vte = DbTrunc(Float(value) / 10.0)
+	value = value - vte * 10
+	Local vun = value
+	DbTextureObject th, 10 + vt
+	DbTextureObject hu, 10 + vh
+	DbTextureObject te, 10 + vte
+	DbTextureObject un, 10 + vun
+	DbShowObject th
+	DbShowObject hu
+	DbShowObject te
+	DbShowObject un
+EndFunction
+
+Function ControlDecals()
+	TextureDigits score, 20, 21, 22, 23
+	TextureDigits hiscore(0), 24, 25, 26, 27
+	If messagedelay > 0 Then
+		If messagedelay = 50 Then
+			If message$ = "GET READY" Then
+				DbPlaySound 6
+			Else
+				DbPlaySound 7
+			EndIf
+		EndIf
+		Local ma# = 0.0
+		If messagedelay >= 50 Then ma# = Float((messagedelay - 50) * 2)
+		Local wa# = DbWrapValue#(ma#)
+		DbPositionObject 31, 0.0, -50.0 + Sin(wa#) * 500.0, Cos(wa#) * 500.0
+		DbXRotateObject 31, 45.0 + ma# * 3.0
+	EndIf
+EndFunction
+
+Function ControlBackdrop()
+	starscrolly# = starscrolly# + 1.0
+	stellarscrolly# = stellarscrolly# + 2.9
+	If stellarscrolly# >= 300.0 Then stellarscrolly# = stellarscrolly# - 300.0
+	DbPositionObject 15, 0.0, 0.0 - stellarscrolly#, 0.0
+	DbPositionObject 16, 0.0, 300.0 - stellarscrolly#, 0.0
+	DbShowObject 15
+	DbShowObject 16
+EndFunction
+
+Function ControlPlayer()
+	If KeyDown(KEY_LEFT) Then speedx# = speedx# - 6.0
+	If KeyDown(KEY_RIGHT) Then speedx# = speedx# + 6.0
+
+	If gameactive = 1 Then
+		If KeyDown(KEY_SPACE) And gunready = 0 Then
+			If FireBullet(1, shipx#, -90.0) > 0 Then
+				gunready = 10
+				DbPlaySound 1
+			EndIf
+		EndIf
+		If gunready > 0 Then gunready = gunready - 1
+	EndIf
+
+	speedx# = speedx# / 2.5
+	shipx# = shipx# + speedx#
+	If shipx# < -130.0 Then shipx# = -130.0
+	If shipx# > 130.0 Then shipx# = 130.0
+
+	DbYRotateObject 50, DbWrapValue#(180.0 - (shipx# / 2.0))
+	DbPositionObject 50, shipx#, -90.0, -10.0
+
+	If playershield > 0 Then
+		Local fd# = Abs(Cos(DbWrapValue#(Float(playershield) * 10.0))) * 100.0
+		DbFadeObject 51, fd#
+		DbFadeObject 52, fd#
+		playershield = playershield - 1
+		If playershield = 0 Then
+			DbGhostObjectOff 51
+			DbGhostObjectOff 52
+			DbFadeObject 51, 200.0
+			DbFadeObject 52, 200.0
+		EndIf
+	EndIf
+EndFunction
+
+Function DestroyPlayer()
+	DbPlaySound 2
+	shipx# = Float(DbRnd(200)) - 100.0
+	DbGhostObjectOn 51
+	DbGhostObjectOn 52
+	playershield = 100
+	lives = lives - 1
+	If lives = 2 Then DbHideObject livesLimbs(2)
+	If lives = 1 Then DbHideObject livesLimbs(1)
+	If lives = 0 Then DbHideObject livesLimbs(0)
+	If lives = -1 Then
+		level = 1
+		DestroyBullets()
+		RestorePlayer()
+		RestoreAliens()
+		message$ = "GET READY"
+		NewMessage()
+	EndIf
+EndFunction
+
+Function RestorePlayer()
+	DbShowObject livesLimbs(0)
+	DbShowObject livesLimbs(1)
+	DbShowObject livesLimbs(2)
+	lives = 3
+	If score > hiscore(0) Then hiscore(0) = score
+	If hiscore(0) > 0 Then SaveHiScore()
+	score = 0
+EndFunction
+
+Function ControlAliens()
+	If gameactive = 1 Then
+		alienspeed# = 1.0 + (Float(enemymax - visiblealiens) / 20.0)
+		If alienshiftdirection = 0 Then
+			alienshiftx# = alienshiftx# + alienspeed#
+			If alienshiftx# > 50.0 Then
+				alienshiftdirection = 1
+				aliendrop = 8
+			EndIf
+		EndIf
+		If alienshiftdirection = 1 Then
+			aliendrop = aliendrop - 1
+			alienshifty# = alienshifty# - 1.0
+			If aliendrop = 0 Then alienshiftdirection = 2
+		EndIf
+		If alienshiftdirection = 2 Then
+			alienshiftx# = alienshiftx# - alienspeed#
+			If alienshiftx# < -50.0 Then
+				alienshiftdirection = 3
+				aliendrop = 8
+			EndIf
+		EndIf
+		If alienshiftdirection = 3 Then
+			aliendrop = aliendrop - 1
+			alienshifty# = alienshifty# - 1.0
+			If aliendrop = 0 Then alienshiftdirection = 0
+		EndIf
+	EndIf
+
+	Local e = 1
+	While e <= enemymax
+		Local objid = Int(enemy#(e, 1))
+		DbPositionObject objid, alienshiftx# + enemy#(e, 2), alienshifty# + enemy#(e, 3), -10.0
+		DbYRotateObject objid, DbWrapValue#(180.0 - (Cos(enemy#(e, 4)) * 10.0))
+		enemy#(e, 4) = DbWrapValue#(enemy#(e, 4) + 16.0)
+		Local ax# = DbPositionObjectX#(objid)
+		Local ay# = DbPositionObjectY#(objid)
+		Local playerlost = 0
+		If DbObjectVisible(objid) = 1 Then
+			Local dx# = shipx# - ax#
+			Local dy# = -90.0 - ay#
+			Local dist# = Sqr(Abs(dx# * dx#) + Abs(dy# * dy#))
+			If dist# <= 10.0 Then
+				DbHideObject objid
+				TriggerExplosion ax#, ay#
+				playerlost = 1
+			EndIf
+			If ay# < -105.0 Then playerlost = 1
+		EndIf
+		If playerlost = 1 Then
+			TriggerExplosion shipx#, -90.0
+			DestroyPlayer()
+			RestoreAliens()
+		EndIf
+		e = e + 1
+	Wend
+
+	e = 1 + DbRnd(enemymax - 1)
+	Local oid = Int(enemy#(e, 1))
+	If DbObjectVisible(oid) = 1 And DbRnd(5) = 0 And gameactive = 1 Then
+		Local fx# = DbPositionObjectX#(oid)
+		Local fy# = DbPositionObjectY#(oid)
+		FireBullet 2, fx#, fy#
+	EndIf
+EndFunction
+
+Function RestoreAliens()
+	Local e = 1
+	While e <= enemymax
+		Local objid = Int(enemy#(e, 1))
+		DbPositionObject objid, -500.0, -500.0, 0.0
+		DbShowObject objid
+		e = e + 1
+	Wend
+	alienshiftdirection = 0
+	alienshiftx# = 0.0
+	alienshifty# = 0.0
+	aliendrop = 0
+	FormAliens()
+EndFunction
+
+Function FormAliens()
+	If level > 0 Then
+		Local maxlevel = level
+		If maxlevel > 6 Then maxlevel = 6
+		Local a = formA(maxlevel)
+		Local b = formB(maxlevel)
+		Local c = formC(maxlevel)
+		Local d = formD(maxlevel)
+		visiblealiens = 0
+		currentalien = 1
+		Local row = 0
+		While row <= 3
+			Local hf = 0
+			If row = 0 Then hf = a / 2
+			If row = 1 Then hf = b / 2
+			If row = 2 Then hf = c / 2
+			If row = 3 Then hf = d / 2
+			Local x = 0
+			While x <= 7
+				If x < 4 - hf Or x > 3 + hf Then
+					Local objid = Int(enemy#(currentalien, 1))
+					DbHideObject objid
+				Else
+					visiblealiens = visiblealiens + 1
+				EndIf
+				currentalien = currentalien + 1
+				x = x + 1
+			Wend
+			row = row + 1
+		Wend
+	EndIf
+EndFunction
+
+Function ControlBullets()
+	Local b = 1
+	While b <= bulletmax
+		Local objid = Int(bullet#(b, 1))
+		If DbObjectVisible(objid) = 1 Then
+			If bullet#(b, 4) = 1 Then bullet#(b, 3) = bullet#(b, 3) + 10.0
+			If bullet#(b, 4) = 2 Then bullet#(b, 3) = bullet#(b, 3) - 5.0
+			DbPositionObject objid, bullet#(b, 2), bullet#(b, 3), -10.0
+			If bullet#(b, 3) < -130.0 Then DbHideObject objid
+			If bullet#(b, 3) > 130.0 Then DbHideObject objid
+
+			If bullet#(b, 4) = 1 Then
+				Local e = 1
+				While e <= enemymax
+					Local eobj = Int(enemy#(e, 1))
+					If DbObjectVisible(eobj) = 1 Then
+						Local ax# = DbPositionObjectX#(eobj)
+						Local ay# = DbPositionObjectY#(eobj)
+						Local dx# = bullet#(b, 2) - ax#
+						Local dy# = bullet#(b, 3) - ay#
+						Local dist# = Sqr(Abs(dx# * dx#) + Abs(dy# * dy#))
+						If dist# <= 10.0 Then
+							DbPlaySound 3
+							DbHideObject eobj
+							DbHideObject Int(bullet#(b, 1))
+							TriggerExplosion ax#, ay#
+							TriggerExplosion bullet#(b, 2), bullet#(b, 3)
+							visiblealiens = visiblealiens - 1
+							If enemy#(e, 5) = 0 Then score = score + 5
+							If enemy#(e, 5) = 1 Then score = score + 10
+							If enemy#(e, 5) = 2 Then score = score + 15
+							If visiblealiens = 0 Then
+								level = level + 1
+								RestoreAliens()
+								message$ = "LEVEL " + Str(level)
+								NewMessage()
+							EndIf
+						EndIf
+					EndIf
+					e = e + 1
+				Wend
+
+				Local mdx# = bullet#(b, 2) - mothx#
+				Local mdy# = bullet#(b, 3) - 115.0
+				Local mdist# = Sqr(Abs(mdx# * mdx#) + Abs(mdy# * mdy#))
+				If mdist# <= 15.0 Then
+					DbPlaySound 4
+					DbHideObject Int(bullet#(b, 1))
+					TriggerExplosion mothx#, 115.0
+					TriggerExplosion bullet#(b, 2), bullet#(b, 3)
+					mothx# = -2000.0
+					score = score + 100
+				EndIf
+			EndIf
+
+			If bullet#(b, 4) = 2 Then
+				If playershield = 0 Then
+					Local pdx# = shipx# - bullet#(b, 2)
+					Local pdy# = -90.0 - bullet#(b, 3)
+					Local pdist# = Sqr(Abs(pdx# * pdx#) + Abs(pdy# * pdy#))
+					If pdist# < 5.0 Then
+						DbHideObject Int(bullet#(b, 1))
+						TriggerExplosion shipx#, -90.0
+						TriggerExplosion bullet#(b, 2), bullet#(b, 3)
+						DestroyPlayer()
+					EndIf
+				EndIf
+			EndIf
+		EndIf
+		b = b + 1
+	Wend
+EndFunction
+
+Function DestroyBullets()
+	Local b = 1
+	While b <= bulletmax
+		DbHideObject Int(bullet#(b, 1))
+		b = b + 1
+	Wend
+EndFunction
+
+Function ControlExplosions()
+	Local ex = 1
+	While ex <= explosionmax
+		Local objid = Int(explode#(ex, 1))
+		If DbObjectVisible(objid) = 1 Then
+			DbPositionObject objid, explode#(ex, 2), explode#(ex, 3), -10.0
+			Local s# = explode#(ex, 4)
+			DbScaleObject objid, s# * 2.0, s# * 2.0, s# * 4.0
+			DbFadeObject objid, s# * 2.0
+			DbZRotateObject objid, s# * 3.0
+			explode#(ex, 4) = s# - 10.0
+			If explode#(ex, 4) <= 0.0 Then DbHideObject objid
+		EndIf
+		ex = ex + 1
+	Wend
+EndFunction
+
+Function ControlMothership()
+	If mothx# > -200.0 And mothx# < 200.0 Then
+		If DbSoundPlaying(5) = 0 Then DbPlaySound 5
+	EndIf
+	mothx# = mothx# + 4.0
+	If mothx# > 400.0 Then mothx# = -400.0
+	DbPositionObject 200, mothx#, 115.0, 0.0
+	wobble# = DbWrapValue#(wobble# + 16.0)
+	DbXRotateObject 200, DbWrapValue#(315.0 + (Cos(wobble#) * 20.0))
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Functions
+' ---------------------------------------------------------------------------
+
+Function FireBullet(who, x#, y#)
+	Local freebullet = 0
+	Local b = 1
+	While b <= 40
+		Local objid = Int(bullet#(b, 1))
+		If DbObjectVisible(objid) = 0 And bullet#(b, 4) = who Then freebullet = b
+		b = b + 1
+	Wend
+	If freebullet > 0 Then
+		DbShowObject Int(bullet#(freebullet, 1))
+		bullet#(freebullet, 2) = x#
+		bullet#(freebullet, 3) = y#
+	EndIf
+	Return freebullet
+EndFunction
+
+Function TriggerExplosion(x#, y#)
+	Local freeexplosion = 0
+	Local ex = 1
+	While ex <= 10
+		Local objid = Int(explode#(ex, 1))
+		If DbObjectVisible(objid) = 0 Then freeexplosion = ex
+		ex = ex + 1
+	Wend
+	If freeexplosion > 0 Then
+		objid = Int(explode#(freeexplosion, 1))
+		DbShowObject objid
+		explode#(freeexplosion, 2) = x#
+		explode#(freeexplosion, 3) = y#
+		explode#(freeexplosion, 4) = 100.0
+		DbTextureObject objid, 5 + DbRnd(1)
+	EndIf
+EndFunction
+
+Function NewMessage()
+	Local file$ = "bmp/msg_getready.bmp"
+	If message$ <> "GET READY" Then
+		Local lvl = level
+		If lvl < 1 Then lvl = 1
+		If lvl > 99 Then lvl = 99
+		file$ = "bmp/msg_level_" + Str(lvl) + ".bmp"
+	EndIf
+	DbLoadImage 20, file$
+	DbTextureObject 31, 20
+	DbShowObject 31
+	messagedelay = 100
+	gameactive = 0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Backdrop drawing (2D behind 3D world)
+' ---------------------------------------------------------------------------
+
+Function DrawSwarmBackdrop()
+	Local offX = Int(DbWrapValue#(-starscrolly# * 0.0))
+	Local scX# = 0.0
+	Local scY# = 0.0 - starscrolly#
+	Local shiftX# = Wrap(-scX# / 100.0 * 256.0, 256.0)
+	Local shiftY# = Wrap(-scY# / 100.0 * 256.0, 256.0)
+	Local px = -256 + Int(shiftX#)
+	Local col = 0
+	While col <= 3
+		Local py = -256 + Int(shiftY#)
+		Local row = 0
+		While row <= 2
+			DrawTextureEx2 starsTex, 0, 0, 256, 256, px, py, 256, 256, COLOR_WHITE
+			py = py + 256
+			row = row + 1
+		Wend
+		px = px + 256
+		col = col + 1
+	Wend
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Main program
+' ---------------------------------------------------------------------------
+
+formA(1) = 6 ; formB(1) = 6 ; formC(1) = 4 ; formD(1) = 2
+formA(2) = 8 ; formB(2) = 6 ; formC(2) = 4 ; formD(2) = 2
+formA(3) = 8 ; formB(3) = 8 ; formC(3) = 6 ; formD(3) = 4
+formA(4) = 8 ; formB(4) = 8 ; formC(4) = 8 ; formD(4) = 4
+formA(5) = 8 ; formB(5) = 8 ; formC(5) = 8 ; formD(5) = 6
+formA(6) = 8 ; formB(6) = 8 ; formC(6) = 8 ; formD(6) = 8
+
+DbInit
+SetScreenFPS SWARM_FPS
+SetCursorVisible False
+
+cam = CreateCamera()
+SetCameraClearColor cam, COLOR_BLACK
+SetCameraClearMode cam, False, True
+SetCameraFOV cam, 61.93
+SetCameraRange cam, 1.0, 5000.0
+SetEntityPosition cam, 0.0, -40.0, -200.0
+PointCameraAt cam, 0.0, 0.0, 0.0
+
+PlayMusic "swarm.wav", True
+
+LoadImages()
+LoadSounds()
+CreateDecals()
+CreateNumbers()
+CreateBackdrop()
+CreatePlayer()
+CreateAliens()
+CreateBullets()
+CreateExplosions()
+CreateMothership()
+
+DbSetAmbient 40.0
+
+LoadHiScore()
+message$ = "GET READY"
+NewMessage()
+level = 1
+FormAliens()
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+	If messagedelay > 0 Then
+		messagedelay = messagedelay - 1
+		If messagedelay = 0 Then
+			DbHideObject 31
+			DbPositionObject 31, 0.0, 0.0, 0.0
+			gameactive = 1
+		EndIf
+	EndIf
+
+	ControlDecals()
+	ControlBackdrop()
+	ControlPlayer()
+	ControlAliens()
+	ControlMothership()
+	ControlBullets()
+	ControlExplosions()
+
+	DrawSwarmBackdrop()
+	DrawWorld
+	RefreshScreen
+Wend
+End 0

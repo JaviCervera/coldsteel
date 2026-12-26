@@ -1,0 +1,1418 @@
+' ICED - SteelBasic port of the DarkBASIC game
+' Original game (c) 2000 Dark Basic Software, written by Lee Bamber
+
+Include "../common/dblib.sb"
+
+OpenScreen 640, 480, DesktopDepth(), 0
+
+Const ICED_FPS = 30
+Const MATRIX_OBJ = 600
+Const IDLESTART = 0
+Const IDLEEND = 20
+Const WALKSTART = 21
+Const WALKEND = 46
+Const ATTACKSTART = 181
+Const ATTACKEND = 211
+Const CHARGESTART = 212
+Const CHARGEEND = 237
+Const SLIDESTART = 238
+Const SLIDEEND = 278
+
+Dim decal#(10, 20)
+Dim goblin#(50, 20)
+Dim bullet#(10, 10)
+Dim gunrecoil#(2)
+Dim fallstart(4)
+Dim fallend(4)
+Dim real(5)
+Dim gpx#(2)
+Dim gpy#(2)
+Dim gpz#(2)
+Dim floorH#(25, 25)
+Dim floorTile(25, 25)
+Dim mapArr(25, 25)
+Dim mhArr(25, 25)
+
+Global enemymax = 20
+Global decalmax = 10
+Global lowmode = 0
+Global mx# = 1000.0
+Global mz# = 1000.0
+Global x# = 0.0
+Global y# = 0.0
+Global z# = 0.0
+Global cya# = 90.0
+Global cxa# = 0.0
+Global walkha# = 0.0
+Global walkh# = 0.0
+Global hurt# = 0.0
+Global stage = 0
+Global gunlag# = 5.0
+Global closestgoblin = 0
+Global closestdist# = 9999.0
+Global compass# = 0.0
+Global compassscale# = 0.0
+Global gunprefered = 0
+Global gunpressed = 0
+Global rp = 0
+Global cam = 0
+Global lastMx = 320
+Global lastMy = 240
+
+' ---------------------------------------------------------------------------
+' Helpers
+' ---------------------------------------------------------------------------
+
+Function FloorGround#(fx#, fz#)
+	Local bitX# = 80.0
+	Local bitZ# = 80.0
+	Local iX = DbTrunc(fx# / bitX#)
+	Local iZ = DbTrunc(fz# / bitZ#)
+	Local iX2 = iX + 1
+	Local iZ2 = iZ + 1
+	If iX < 0 Then iX = 0
+	If iZ < 0 Then iZ = 0
+	If iX > 25 Then iX = 25
+	If iZ > 25 Then iZ = 25
+	If iX2 < 0 Then iX2 = 0
+	If iZ2 < 0 Then iZ2 = 0
+	If iX2 > 25 Then iX2 = 25
+	If iZ2 > 25 Then iZ2 = 25
+	Local hA# = floorH#(iX, iZ)
+	Local hB# = floorH#(iX2, iZ)
+	Local hC# = floorH#(iX, iZ2)
+	Local hD# = floorH#(iX2, iZ2)
+	Local topX# = Float(iX) * bitX#
+	Local topZ# = Float(iZ) * bitZ#
+	Local u# = (fx# - topX#) / bitX#
+	Local v# = (fz# - topZ#) / bitZ#
+	If v# < u# Then
+		Return hA# + (hB# - hA#) * u# + (hD# - hB#) * v#
+	Else
+		Return hA# + (hC# - hA#) * v# + (hD# - hC#) * u#
+	EndIf
+EndFunction
+
+Function BuildFloorMesh()
+	Local verts = CreateMemblock(25 * 25 * 4 * 36)
+	Local inds = CreateMemblock(25 * 25 * 6 * 2)
+	Local vi = 0
+	Local ii = 0
+	Local cz = 0
+	While cz < 25
+		Local cx = 0
+		While cx < 25
+			Local tile = floorTile(cx, cz)
+			Local col = (tile - 1) Mod 4
+			Local row = DbTrunc(Float(tile - 1) / 4.0)
+			Local u0# = Float(col) / 4.0
+			Local v0# = Float(row) / 4.0
+			Local u1# = u0# + 0.25
+			Local v1# = v0# + 0.25
+			Local x0# = Float(cx) * 80.0
+			Local x1# = Float(cx + 1) * 80.0
+			Local z0# = Float(cz) * 80.0
+			Local z1# = Float(cz + 1) * 80.0
+			DbWriteVertex verts, vi + 0, x0#, floorH#(cx, cz), z0#, 0.0, 1.0, 0.0, COLOR_WHITE, u0#, v0#
+			DbWriteVertex verts, vi + 1, x1#, floorH#(cx + 1, cz), z0#, 0.0, 1.0, 0.0, COLOR_WHITE, u1#, v0#
+			DbWriteVertex verts, vi + 2, x1#, floorH#(cx + 1, cz + 1), z1#, 0.0, 1.0, 0.0, COLOR_WHITE, u1#, v1#
+			DbWriteVertex verts, vi + 3, x0#, floorH#(cx, cz + 1), z1#, 0.0, 1.0, 0.0, COLOR_WHITE, u0#, v1#
+			PokeShort inds, ii + 0, vi + 0
+			PokeShort inds, ii + 2, vi + 1
+			PokeShort inds, ii + 4, vi + 2
+			PokeShort inds, ii + 6, vi + 0
+			PokeShort inds, ii + 8, vi + 2
+			PokeShort inds, ii + 10, vi + 3
+			vi = vi + 4
+			ii = ii + 12
+			cx = cx + 1
+		Wend
+		cz = cz + 1
+	Wend
+	Local mesh = CreateMesh()
+	AddSurface mesh, verts, 25 * 25 * 4, inds, 25 * 25 * 6, SURFACE_STANDARD
+	UpdateMesh mesh
+	FreeMemblock verts
+	FreeMemblock inds
+	DbBeginObject MATRIX_OBJ, 1
+	Local ent = CreateModel(mesh)
+	FreeMesh mesh
+	DbAddModelEntity MATRIX_OBJ, ent, 1
+	DbTextureObject MATRIX_OBJ, 1
+	DbSetObjectFlags MATRIX_OBJ, 1, 1, 0
+	DbPositionObject MATRIX_OBJ, -1000.0, 0.0, -1000.0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Loading
+' ---------------------------------------------------------------------------
+
+Function LoadIcedImages()
+	DbLoadImage 1001, "smoke.bmp"
+	DbLoadImage 150, "goblin.bmp"
+	DbRegisterAtlasFrames 100, 50, 150, 10, 5
+EndFunction
+
+Function LoadIcedSounds()
+	Local s = 0
+	Local ss = 0
+	DbLoadSound 1, "rain.wav", 0, 11025.0
+	DbLoopSound 1
+
+	DbLoadSound 2, "phaser.wav", 0, 22050.0
+	s = 3
+	While s <= 12
+		DbCloneSound s, 2
+		s = s + 1
+	Wend
+
+	s = 1
+	While s <= 20
+		ss = 100 + (s * 2)
+		DbLoadSound ss, "howl.wav", 1, 11025.0
+		DbSetSoundSpeed ss, Float(5000 + DbRnd(3000))
+		DbSoundSetRadius ss, 1000.0
+		DbLoadSound ss + 1, "die.wav", 1, 22050.0
+		DbSetSoundSpeed ss + 1, Float(30000 + DbRnd(5000))
+		DbSoundSetRadius ss + 1, 1000.0
+		s = s + 1
+	Wend
+	s = 1
+	While s <= 5
+		ss = 1000 + (s * 2)
+		DbLoadSound ss, "attack.wav", 1, 22050.0
+		DbSetSoundSpeed ss, Float(15000 + DbRnd(5000))
+		DbSoundSetRadius ss, 1000.0
+		DbLoadSound ss + 1, "thump.wav", 1, 11025.0
+		DbSetSoundSpeed ss + 1, 3000.0
+		DbSoundSetRadius ss + 1, 1000.0
+		s = s + 1
+	Wend
+EndFunction
+
+' ---------------------------------------------------------------------------
+' World creation
+' ---------------------------------------------------------------------------
+
+Function CreateWorld()
+	Local mb = 0
+	Local lz = 0
+	Local lx = 0
+	Local ix = 0
+	Local iz = 0
+	Local c = 0
+	Local tx = 0
+	Local tz = 0
+	Local ox = 0
+	Local oz = 0
+	Local gx = 0
+	Local gz = 0
+	Local add = 0
+	Local lowest = 0
+	Local lowestx = 0
+	Local lowestz = 0
+	mx# = 1000.0
+	mz# = 1000.0
+
+	DbLoadImage 1, "floor.bmp"
+	DbLoadImage 3, "clouds.bmp"
+
+	' Load terrain map (26x26 int32 values)
+	mb = LoadMemblock("map.dat")
+	If mb <> Null Then
+		lz = 0
+		While lz <= 25
+			lx = 0
+			While lx <= 25
+				mapArr(lx, lz) = PeekInt(mb, (lz * 26 + lx) * 4)
+				lx = lx + 1
+			Wend
+			lz = lz + 1
+		Wend
+		FreeMemblock mb
+	EndIf
+
+	' Clear heights and tiles
+	ix = 0
+	While ix <= 25
+		iz = 0
+		While iz <= 25
+			floorH#(ix, iz) = 0.0
+			mhArr(ix, iz) = 0
+			iz = iz + 1
+		Wend
+		ix = ix + 1
+	Wend
+	ix = 0
+	While ix <= 24
+		iz = 0
+		While iz <= 24
+			floorTile(ix, iz) = 1
+			iz = iz + 1
+		Wend
+		ix = ix + 1
+	Wend
+
+	' Build hills over 20 passes
+	c = 1
+	While c <= 20
+		tx = 0
+		While tx <= 25
+			tz = 0
+			While tz <= 25
+				If mapArr(tx, tz) > 0 Then
+					mapArr(tx, tz) = mapArr(tx, tz) - 1
+					ox = -1
+					While ox <= 1
+						oz = -1
+						While oz <= 1
+							gx = tx + ox
+							gz = tz + oz
+							If gx >= 0 And gx <= 25 And gz >= 0 And gz <= 25 Then
+								add = 5 - ((Abs(ox) + Abs(oz)) / 2)
+								mhArr(gx, gz) = mhArr(gx, gz) + add
+								floorH#(gx, gz) = Float(mhArr(gx, gz))
+							EndIf
+							oz = oz + 1
+						Wend
+						ox = ox + 1
+					Wend
+				Else
+					floorH#(tx, tz) = -100.0
+				EndIf
+				If tx >= 0 And tx <= 24 And tz >= 0 And tz <= 24 Then
+					If tx <= 2 Or tx = 23 Or tx = 24 Or tz <= 2 Or tz = 23 Or tz = 24 Then
+						floorTile(tx, tz) = 9 + DbRnd(7)
+					Else
+						floorTile(tx, tz) = 1 + DbRnd(7)
+					EndIf
+				EndIf
+				tz = tz + 1
+			Wend
+			tx = tx + 1
+		Wend
+		c = c + 1
+	Wend
+
+	' Find lowest map point and erode a path to the center
+	lowest = 9999
+	lowestx = 0
+	lowestz = 0
+	ix = 2
+	While ix <= 24
+		iz = 2
+		While iz <= 24
+			If mhArr(ix, iz) < lowest Then
+				lowest = mhArr(ix, iz)
+				lowestx = ix
+				lowestz = iz
+			EndIf
+			iz = iz + 1
+		Wend
+		ix = ix + 1
+	Wend
+	x# = Float(lowestx) * ((mx# * 2.0) / 25.0) - mx#
+	z# = Float(lowestz) * ((mz# * 2.0) / 25.0) - mz#
+	ix = lowestx
+	While ix <= 12
+		iz = lowestz
+		While iz <= 12
+			floorH#(ix, iz) = -100.0
+			iz = iz + 1
+		Wend
+		ix = ix + 1
+	Wend
+
+	BuildFloorMesh()
+
+	' Sky / cloud cover shells
+	DbLoadObject 51, "sky.x"
+	DbPositionObject 51, 0.0, -50.0, 0.0
+	DbScaleObject 51, 500000.0, 500000.0, 500000.0
+	DbTextureObject 51, 3
+	DbSetObjectFlags 51, 1, 1, 0
+	DbGhostObjectOn 51
+
+	DbLoadObject 52, "sky.x"
+	DbPositionObject 52, 0.0, 550.0, 0.0
+	DbScaleObject 52, 5000000.0, 5000000.0, 5000000.0
+	DbTextureObject 52, 3
+	DbSetObjectFlags 52, 1, 1, 0
+	DbGhostObjectOn 52
+
+	DbLoadObject 53, "sky.x"
+	DbPositionObject 53, 0.0, 545.0, 0.0
+	DbScaleObject 53, 5000000.0, 5000000.0, 5000000.0
+	DbTextureObject 53, 3
+	DbSetObjectFlags 53, 1, 1, 0
+	DbGhostObjectOn 53
+	DbScrollObjectTexture 53, 0.5, 0.2
+
+	' Doorways
+	DbLoadObject 91, "cave.x"
+	DbPositionObject 91, 850.0, -50.0, 300.0
+	DbYRotateObject 91, 270.0
+	DbFadeObject 91, 200.0
+
+	DbLoadObject 92, "cave.x"
+	DbPositionObject 92, -650.0, -50.0, 850.0
+	DbYRotateObject 92, 180.0
+	DbFadeObject 92, 200.0
+
+	SetCameraRange cam, 3.0, 10000.0
+	DbSetAmbient 50.0
+EndFunction
+
+Function CreateEnemies()
+	fallstart(1) = 47 ; fallend(1) = 92
+	fallstart(2) = 93 ; fallend(2) = 118
+	fallstart(3) = 119 ; fallend(3) = 154
+	fallstart(4) = 155 ; fallend(4) = 180
+
+	Local g = 1
+	While g <= enemymax
+		Local ex# = Float(DbRnd(1000) - 500)
+		Local ez# = Float(DbRnd(1000) - 500)
+		goblin#(g, 1) = 1.0
+		goblin#(g, 2) = ex#
+		goblin#(g, 3) = ez#
+		goblin#(g, 4) = Float(100 + DbRnd(7))
+		goblin#(g, 5) = 0.0
+		goblin#(g, 6) = Float(45 + (DbRnd(3) * 90))
+		goblin#(g, 11) = 0.0
+		goblin#(g, 12) = 0.0
+		goblin#(g, 13) = Float(1 + DbRnd(3))
+
+		Local eh# = FloorGround#(ex# + mx#, ez# + mz#)
+		If eh# < -50.0 Then eh# = -50.0
+
+		Local objid = 100 + (g * 2) + 0
+		DbMakePlain objid, 30.0, 40.0
+		DbTextureObject objid, 100
+		DbSetObjectFlags objid, 1, 0, 0
+		DbPositionObject objid, ex#, eh# + 18.0, ez#
+
+		objid = 100 + (g * 2) + 1
+		DbMakePlain objid, 30.0, 40.0
+		DbTextureObject objid, 100
+		DbSetObjectFlags objid, 1, 0, 0
+		DbPositionObject objid, ex#, -68.0 - (eh# + 50.0), ez#
+		DbScaleObject objid, 100.0, -100.0, 100.0
+		g = g + 1
+	Wend
+
+	' Five real animated goblins (and their reflections)
+	g = 1
+	While g <= 5
+		ex# = goblin#(g, 2)
+		ez# = goblin#(g, 3)
+		Local ea# = goblin#(g, 6)
+		Local ew# = Float(5 + DbRnd(15))
+		eh# = FloorGround#(ex# + mx#, ez# + mz#)
+		If eh# < -50.0 Then eh# = -50.0
+
+		objid = 1000 + (g * 2) + 0
+		DbLoadObject objid, "goblin_all.x"
+		DbPositionObject objid, ex#, eh#, ez#
+		DbYRotateObject objid, ea#
+		DbScaleObject objid, 90.0, 90.0, 90.0
+		DbSetObjectSpeed objid, 10
+		DbSetRotationZYX objid
+		DbSetObjectFrame objid, ew#
+		DbLoopObject3 objid, WALKSTART + 5, WALKEND
+		DbHideObject objid
+
+		objid = 1000 + (g * 2) + 1
+		DbLoadObject objid, "goblin_all.x"
+		DbPositionObject objid, ex#, -50.0 - (eh# + 50.0), ez#
+		DbYRotateObject objid, ea#
+		DbScaleObject objid, 90.0, -90.0, 90.0
+		DbSetObjectSpeed objid, 10
+		DbSetRotationZYX objid
+		DbSetObjectFrame objid, ew#
+		DbLoopObject3 objid, WALKSTART + 5, WALKEND
+		DbHideObject objid
+
+		g = g + 1
+	Wend
+
+	' First five are active
+	g = 1
+	While g <= 5
+		goblin#(g, 12) = 1.0
+		Local rg = g
+		DecalToReal g, rg
+		g = g + 1
+	Wend
+EndFunction
+
+Function CreatePlayer()
+	DbMakeCube 1, 10.0
+	DbHideObject 1
+
+	' Guns
+	Local g = 2
+	While g <= 3
+		If g = 2 Then
+			DbLoadObject g, "gunR.x"
+		Else
+			DbLoadObject g, "gunL.x"
+		EndIf
+		DbScaleObject g, 200.0, 200.0, 200.0
+		DbSetRotationZYX g
+		gpx#(g - 2) = x#
+		gpy#(g - 2) = y# - 100.0
+		gpz#(g - 2) = z#
+		g = g + 1
+	Wend
+
+	' Laser bolts (real + reflection)
+	Local l = 0
+	While l <= 10
+		Local b = 0
+		While b <= 1
+			Local ll = 4 + (l * 2) + b
+			DbLoadObject ll, "pulse001.x"
+			DbScaleObject ll, 500.0, 200.0, 5000.0
+			DbSetRotationZYX ll
+			DbHideObject ll
+			b = b + 1
+		Wend
+		l = l + 1
+	Wend
+
+	' Compass needle
+	DbLoadImage 80, "needle.bmp"
+	DbMakePlain 80, 128.0, 128.0
+	DbTextureObject 80, 80
+	DbLockObjectOn 80, cam
+	DbSetObjectFlags 80, 1, 0, 0
+	DbPositionObject 80, 1.836, 1.26225, 3.06
+	DbScaleObject 80, 0.19125, 0.57375, 3.825
+	DbFadeObject 80, 200.0
+
+	' Compass face
+	DbLoadImage 81, "compass.bmp"
+	DbMakePlain 81, 128.0, 128.0
+	DbTextureObject 81, 81
+	DbLockObjectOn 81, cam
+	DbSetObjectFlags 81, 1, 0, 0
+	DbPositionObject 81, 1.842, 1.266375, 3.07
+	DbScaleObject 81, 0.7675, 0.7675, 3.8375
+	DbFadeObject 81, 200.0
+
+	' Compass shade
+	DbLoadImage 82, "shade.bmp"
+	DbMakePlain 82, 128.0, 128.0
+	DbTextureObject 82, 82
+	DbLockObjectOn 82, cam
+	DbSetObjectFlags 82, 1, 0, 0
+	DbPositionObject 82, 1.83, 1.258125, 3.05
+	DbScaleObject 82, 0.7625, 0.7625, 3.8125
+	DbFadeObject 82, 200.0
+	DbGhostObjectOn 82
+
+	' Status panel
+	DbLoadImage 83, "stats.bmp"
+	DbMakePlain 83, 128.0, 128.0
+	DbTextureObject 83, 83
+	DbLockObjectOn 83, cam
+	DbSetObjectFlags 83, 1, 0, 0
+	DbPositionObject 83, -1.842, 1.266375, 3.07
+	DbScaleObject 83, 0.7675, 0.7675, 3.8375
+	DbFadeObject 83, 200.0
+
+	cya# = 90.0
+EndFunction
+
+Function PlaceLogo()
+	DbLoadImage 65000, "logow.bmp"
+	DbMakePlain 65000, 128.0, 144.0
+	DbPositionObject 65000, 1.91875, -1.2587, 3.07
+	DbTextureObject 65000, 65000
+	DbScaleObject 65000, 0.7675, 0.7675, 3.8375
+	DbSetObjectFlags 65000, 1, 0, 0
+	DbFadeObject 65000, 200.0
+	DbLockObjectOn 65000, cam
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Decals
+' ---------------------------------------------------------------------------
+
+Function Dodecal(objid)
+	If DbObjectExists(objid) = 0 Then DbMakePlain objid, 10.0, 10.0
+	DbSetObjectFlags objid, 1, 0, 0
+	DbGhostObjectOn objid
+EndFunction
+
+Function MakeRaindrop(px#, py#, pz#)
+	Local fd = 1
+	Local d = 1
+	While d <= decalmax
+		If decal#(d, 1) = 0.0 Then fd = d
+		d = d + 1
+	Wend
+	decal#(fd, 1) = 1.0
+	decal#(fd, 2) = (px# + 100.0) - Float(DbRnd(200))
+	decal#(fd, 3) = py# + 150.0 + Float(DbRnd(50))
+	decal#(fd, 4) = (pz# + 100.0) - Float(DbRnd(200))
+	Local objid = 10000 + fd
+	Dodecal objid
+EndFunction
+
+Function MakeSmoke(px#, py#, pz#, size#)
+	Local fd = 1
+	Local d = 1
+	While d <= decalmax
+		If decal#(d, 1) = 0.0 Then fd = d
+		d = d + 1
+	Wend
+	decal#(fd, 1) = 2.0
+	decal#(fd, 2) = (px# + 1.0) - Float(DbRnd(2))
+	decal#(fd, 3) = (py# + 1.0) - Float(DbRnd(2))
+	decal#(fd, 4) = (pz# + 1.0) - Float(DbRnd(2))
+	decal#(fd, 5) = Float(DbRnd(350))
+	decal#(fd, 6) = Float(2 + DbRnd(2)) / 10.0
+	decal#(fd, 7) = Float(DbRnd(10)) / 10.0
+	decal#(fd, 8) = Float(100 - DbRnd(10))
+	decal#(fd, 9) = size#
+	Local objid = 10000 + fd
+	Dodecal objid
+	DbTextureObject objid, 1001
+EndFunction
+
+Function ControlDecals(dmx#, dmz#)
+	Local d = 1
+	While d <= decalmax
+		Local objid = 10000 + d
+		If DbObjectExists(objid) = 1 Then
+			If decal#(d, 1) = 1.0 Then
+				DbPositionObject objid, decal#(d, 2), decal#(d, 3), decal#(d, 4)
+				DbPointPlane objid, EntityX(cam), EntityY(cam), EntityZ(cam)
+				DbXRotateObject objid, 0.0
+				DbZRotateObject objid, 0.0
+				DbScaleObject objid, 3.0, 100.0, 100.0
+				decal#(d, 3) = decal#(d, 3) - 15.0
+				If decal#(d, 3) < -50.0 Then decal#(d, 1) = 0.0
+				DbShowObject objid
+			EndIf
+			If decal#(d, 1) = 2.0 Then
+				DbPositionObject objid, decal#(d, 2), decal#(d, 3), decal#(d, 4)
+				DbPointPlane objid, EntityX(cam), EntityY(cam), EntityZ(cam)
+				DbXRotateObject objid, 0.0
+				DbZRotateObject objid, 0.0
+				decal#(d, 5) = DbWrapValue#(decal#(d, 5) + 2.0)
+				decal#(d, 2) = decal#(d, 2) + (Cos(decal#(d, 5)) * decal#(d, 7))
+				decal#(d, 3) = decal#(d, 3) + decal#(d, 6)
+				Local scx# = (150.0 - (decal#(d, 8) * 1.3)) * decal#(d, 9)
+				Local scz# = (250.0 - decal#(d, 8)) * decal#(d, 9)
+				DbScaleObject objid, scx#, decal#(d, 8), scz#
+				decal#(d, 8) = decal#(d, 8) - 2.0
+				If decal#(d, 8) <= 0.0 Then decal#(d, 1) = 0.0
+				DbShowObject objid
+			EndIf
+			If decal#(d, 1) = 0.0 Then DbHideObject objid
+		EndIf
+		d = d + 1
+	Wend
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Real/decal goblin switching
+' ---------------------------------------------------------------------------
+
+Function DecalToReal(g, rg)
+	Local ex# = goblin#(g, 2)
+	Local eh# = 0.0
+	Local ez# = goblin#(g, 3)
+	goblin#(g, 11) = Float(rg)
+	real(rg) = g
+
+	DbHideObject 100 + (g * 2) + 0
+	If DbObjectExists(100 + (g * 2) + 1) = 1 Then DbHideObject 100 + (g * 2) + 1
+
+	DbShowObject 1000 + (rg * 2) + 0
+	If DbObjectExists(1000 + (rg * 2) + 1) = 1 Then DbShowObject 1000 + (rg * 2) + 1
+
+	DbSetObjectSpeed 1000 + (rg * 2) + 0, 50
+	If DbObjectExists(1000 + (rg * 2) + 1) = 1 Then DbSetObjectSpeed 1000 + (rg * 2) + 1, 50
+
+	DbPositionObject 1000 + (rg * 2) + 0, ex#, eh#, ez#
+	If DbObjectExists(1000 + (rg * 2) + 1) = 1 Then DbPositionObject 1000 + (rg * 2) + 1, ex#, -50.0 - (eh# + 50.0), ez#
+EndFunction
+
+Function RealToDecal(g, rg)
+	goblin#(g, 11) = 0.0
+	real(rg) = 0
+
+	DbShowObject 100 + (g * 2) + 0
+	If DbObjectExists(100 + (g * 2) + 1) = 1 Then DbShowObject 100 + (g * 2) + 1
+
+	DbHideObject 1000 + (rg * 2) + 0
+	If DbObjectExists(1000 + (rg * 2) + 1) = 1 Then DbHideObject 1000 + (rg * 2) + 1
+
+	DbSetObjectSpeed 1000 + (rg * 2) + 0, 10
+	If DbObjectExists(1000 + (rg * 2) + 1) = 1 Then DbSetObjectSpeed 1000 + (rg * 2) + 1, 10
+EndFunction
+
+Function ActivateEnemy(g, ax#, az#)
+	If goblin#(g, 1) > 0.0 Then
+		If goblin#(g, 11) = 0.0 Then
+			Local rgfound = -1
+			Local rg = 1
+			While rg <= 5
+				If real(rg) = 0 Then rgfound = rg
+				rg = rg + 1
+			Wend
+
+			If rgfound = -1 Then
+				Local nx# = goblin#(g, 2) - ax#
+				Local nz# = goblin#(g, 3) - az#
+				Local nd# = Sqr(Abs(nx# * nx#) + Abs(nz# * nz#))
+				rg = 1
+				While rg <= 5
+					Local tg = real(rg)
+					Local tx# = goblin#(tg, 2) - ax#
+					Local tz# = goblin#(tg, 3) - az#
+					Local td# = Sqr(Abs(tx# * tx#) + Abs(tz# * tz#))
+					If nd# < td# And goblin#(tg, 12) = 1.0 Then rgfound = rg
+					rg = rg + 1
+				Wend
+				If rgfound > 0 Then
+					tg = real(rgfound)
+					If tg > 0 Then RealToDecal tg, rgfound
+				EndIf
+			EndIf
+
+			If rgfound = -1 Then
+				If goblin#(g, 12) = 2.0 And goblin#(g, 11) = 0.0 Then
+					rg = 1
+					While rg <= 5
+						tg = real(rg)
+						If goblin#(tg, 12) <> 2.0 Then rgfound = rg
+						rg = rg + 1
+					Wend
+					If rgfound > 0 Then
+						tg = real(rgfound)
+						If tg > 0 Then RealToDecal tg, rgfound
+						DecalToReal g, rgfound
+						rgfound = -1
+					EndIf
+				EndIf
+			EndIf
+
+			If rgfound > 0 Then DecalToReal g, rgfound
+		EndIf
+	EndIf
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Player control
+' ---------------------------------------------------------------------------
+
+Function ControlPlayer()
+	Local olx# = x#
+	Local olz# = z#
+	stage = 0
+	gunlag# = 5.0
+	If KeyDown(KEY_UP) Then
+		x# = DbNewX#(x#, cya#, 8.0)
+		z# = DbNewZ#(z#, cya#, 8.0)
+		gunlag# = 1.1
+		stage = 1
+	EndIf
+	If KeyDown(KEY_DOWN) Then
+		x# = DbNewX#(x#, cya#, -8.0)
+		z# = DbNewZ#(z#, cya#, -8.0)
+		gunlag# = 1.1
+		stage = 1
+	EndIf
+	If KeyDown(KEY_LEFT) Then
+		x# = DbNewX#(x#, DbWrapValue#(cya# - 90.0), 6.0)
+		z# = DbNewZ#(z#, DbWrapValue#(cya# - 90.0), 6.0)
+		gunlag# = 1.1
+	EndIf
+	If KeyDown(KEY_RIGHT) Then
+		x# = DbNewX#(x#, DbWrapValue#(cya# + 90.0), 6.0)
+		z# = DbNewZ#(z#, DbWrapValue#(cya# + 90.0), 6.0)
+		gunlag# = 1.1
+	EndIf
+
+	If stage = 1 Then
+		walkha# = DbWrapValue#(walkha# + 16.0)
+	Else
+		walkha# = DbCurveAngle#(0.0, walkha#, 5.0)
+	EndIf
+	walkh# = Cos(walkha#) * 4.5
+
+	Local fx# = 0.0
+	Local fz# = 0.0
+	Local r = 0
+	While r <= 35
+		Local ex# = DbNewX#(x#, Float(r * 10), 15.0)
+		Local ez# = DbNewZ#(z#, Float(r * 10), 15.0)
+		Local eh# = FloorGround#(ex# + mx#, ez# + mz#)
+		If eh# < -50.0 Then eh# = -50.0
+		Local force# = (eh# + 50.0) / 10.0
+		fx# = fx# + ((ex# - x#) * force#)
+		fz# = fz# + ((ez# - z#) * force#)
+		r = r + 1
+	Wend
+	x# = x# - (fx# / 35.0)
+	z# = z# - (fz# / 35.0)
+
+	y# = FloorGround#(x# + mx#, z# + mz#)
+	If y# < -50.0 Then y# = -50.0
+
+	DbPositionListener x#, y#, z#
+	DbRotateListener 0.0, DbWrapValue#(cya#), 0.0
+
+	If KeyDown(KEY_RETURN) And hurt# = 0.0 Then hurt# = 100.0
+	If hurt# > 0.0 Then
+		hurt# = hurt# - (1.0 + (100.0 - hurt#))
+		Local fr = DbRound((255.0 / 100.0) * hurt#)
+		If fr < 0 Then fr = 0
+		If fr > 255 Then fr = 255
+		Local fd# = 50000.0 - ((50000.0 / 100.0) * hurt#)
+		If fd# < 0.001 Then fd# = 0.001
+		SetFog RGB(fr, 0, 0), 0.0, fd#
+		If hurt# <= 0.0 Then
+			hurt# = 0.0
+			SetFog COLOR_BLACK, 1000000.0, 1000001.0
+		EndIf
+	EndIf
+
+	If closestgoblin > 0 Then
+		Local g = closestgoblin
+		Local dx# = goblin#(g, 2) - x#
+		Local dz# = goblin#(g, 3) - z#
+		Local aa# = DbWrapValue#(cya# - DbAtanFull#(dx#, dz#))
+		compass# = aa#
+		If compassscale# < 25.0 Then compassscale# = compassscale# + 1.0
+	Else
+		compass# = 0.0
+		If compassscale# > 0.0 Then compassscale# = compassscale# - 1.0
+	EndIf
+	DbZRotateObject 80, compass#
+	DbScaleObject 80, compassscale# * 0.00765, 0.57375, 3.825
+EndFunction
+
+Function ControlCamera()
+	Local mdx = CursorX() - lastMx
+	Local mdy = CursorY() - lastMy
+	SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
+	lastMx = ScreenWidth() / 2
+	lastMy = ScreenHeight() / 2
+
+	cya# = DbWrapValue#(cya# + Float(mdx) / 3.0)
+	cxa# = cxa# + Float(mdy) / 3.0
+	If cxa# < -45.0 Then cxa# = -45.0
+	If cxa# > 45.0 Then cxa# = 45.0
+	Local cx# = DbNewX#(x#, cya#, Sin(cxa#) * 10.0)
+	Local cz# = DbNewZ#(z#, cya#, Sin(cxa#) * 10.0)
+	SetEntityPosition cam, cx#, y# + 30.0 + walkh#, cz#
+	SetEntityRotation cam, DbWrapValue#(cxa#), cya#, 0.0
+EndFunction
+
+Function ControlGuns()
+	Local g = 0
+	While g <= 1
+		If gunrecoil#(g) > 0.0 Then gunrecoil#(g) = gunrecoil#(g) - 1.0
+		g = g + 1
+	Wend
+
+	g = 0
+	While g <= 1
+		Local gga# = DbWrapValue#((cya# - 20.0) + Float(g * 40))
+		Local ggx# = DbNewX#(x#, gga#, gunrecoil#(g) * -1.0)
+		Local ggz# = DbNewZ#(z#, gga#, gunrecoil#(g) * -1.0)
+		Local gpdx# = DbNewX#(ggx#, DbWrapValue#((cya# - 20.0) + Float(g * 40)), 10.0)
+		Local gpdy# = y# - (Sin(cxa#) * 10.0)
+		Local gpdz# = DbNewZ#(ggz#, gga#, 10.0)
+		gpx#(g) = DbCurveValue#(gpdx#, gpx#(g), gunlag#)
+		gpy#(g) = DbCurveValue#(gpdy#, gpy#(g), gunlag#)
+		gpz#(g) = DbCurveValue#(gpdz#, gpz#(g), gunlag#)
+		DbPositionObject 2 + g, gpx#(g), gpy#(g) + 22.0 + walkh#, gpz#(g)
+		DbXRotateObject 2 + g, DbWrapValue#(0.0 - cxa#)
+		DbYRotateObject 2 + g, DbWrapValue#(cya# + 180.0)
+		g = g + 1
+	Wend
+
+	If ButtonDown(BUTTON_LEFT) Then
+		If gunpressed = 0 Then
+			gunprefered = 1 - gunprefered
+			Local gunobj = 2 + gunprefered
+			gunrecoil#(gunobj - 2) = 10.0
+			gunpressed = 1
+
+			Local bf = -1
+			Local b = 0
+			While b <= 10
+				If bullet#(b, 1) = 0.0 Then bf = b
+				b = b + 1
+			Wend
+			If bf >= 0 Then
+				Local objid = 4 + (bf * 2) + 0
+				bullet#(bf, 1) = 1.0
+				bullet#(bf, 2) = 0.0
+				DbPlaySound 2 + bf
+				Local tx# = DbPositionObjectX#(gunobj)
+				Local ty# = DbPositionObjectY#(gunobj)
+				Local tz# = DbPositionObjectZ#(gunobj)
+				Local txa# = DbObjectAngleX#(gunobj)
+				Local tya# = DbObjectAngleY#(gunobj)
+				DbPositionObject objid, tx#, ty#, tz#
+				DbRotateObject objid, txa#, DbWrapValue#(tya# + 90.0), 0.0
+				If gunobj = 2 Then
+					DbMoveObject objid, 2.0
+				Else
+					DbMoveObject objid, -2.0
+				EndIf
+				DbRotateObject objid, txa#, tya#, 0.0
+				DbMoveObject objid, 5.0
+				DbShowObject objid
+				If DbObjectExists(objid + 1) = 1 Then DbShowObject objid + 1
+			EndIf
+			Local adv = 1
+			While adv <= 10
+				objid = 3 + (adv * 2) + 0
+				If adv <> rp And bullet#(adv, 1) = 1.0 Then DbMoveObject objid, -25.0
+				adv = adv + 1
+			Wend
+		EndIf
+	Else
+		gunpressed = 0
+	EndIf
+
+	b = 0
+	While b <= 10
+		If bullet#(b, 1) = 1.0 Then
+			objid = 4 + (b * 2) + 0
+			DbMoveObject objid, -25.0
+			Local ex# = DbPositionObjectX#(objid)
+			Local eh# = DbPositionObjectY#(objid)
+			Local ez# = DbPositionObjectZ#(objid)
+			DbPositionObject objid + 1, ex#, -50.0 - (eh# + 50.0), ez#
+			DbRotateObject objid + 1, DbWrapValue#(0.0 - DbObjectAngleX#(objid)), DbObjectAngleY#(objid), 0.0
+
+			If eh# < -50.0 Then
+				Local sx# = DbPositionObjectX#(objid)
+				Local sy# = DbPositionObjectY#(objid)
+				Local sz# = DbPositionObjectZ#(objid)
+				Local sxa# = DbObjectAngleX#(objid)
+				Local sya# = DbObjectAngleY#(objid)
+				DbPositionObject objid, DbPositionObjectX#(objid + 1), DbPositionObjectY#(objid + 1), DbPositionObjectZ#(objid + 1)
+				DbRotateObject objid, DbObjectAngleX#(objid + 1), DbObjectAngleY#(objid + 1), 0.0
+				DbPositionObject objid + 1, sx#, sy#, sz#
+				DbRotateObject objid + 1, sxa#, sya#, 0.0
+			EndIf
+
+			Local killbullet = 0
+			bullet#(b, 2) = bullet#(b, 2) + 1.0
+			If bullet#(b, 2) > 40.0 Then killbullet = 1
+			If eh# < FloorGround#(ex# + mx#, ez# + mz#) Then killbullet = 1
+
+			Local triggerrevenge = -1
+			Local gg = 1
+			While gg <= enemymax
+				If killbullet = 0 Then
+					If goblin#(gg, 1) = 1.0 Then
+						Local gobjid = 100 + (gg * 2) + 0
+						Local gx# = goblin#(gg, 2) - ex#
+						Local gy# = FloorGround#(goblin#(gg, 2) + mx#, goblin#(gg, 3) + mz#)
+						If gy# < -50.0 Then gy# = -50.0
+						gy# = gy# + 15.0
+						Local gz# = goblin#(gg, 3) - ez#
+						If Sqr(Abs(gx# * gx#) + Abs(gz# * gz#)) < 20.0 Then
+							If Abs(eh# - gy#) < 15.0 Then
+								Local ss# = goblin#(gg, 12)
+								If goblin#(gg, 12) <> 2.0 Then
+									goblin#(gg, 12) = 2.0
+									ActivateEnemy gg, mx#, mz#
+									Local rg = DbTrunc(goblin#(gg, 11))
+									If rg > 0 Then
+										Local rgobj = 1000 + (rg * 2) + 0
+										DbPositionSound 100 + (gg * 2) + 0, DbPositionObjectX#(rgobj), DbPositionObjectY#(rgobj), DbPositionObjectZ#(rgobj)
+										DbPlaySound 100 + (gg * 2) + 1
+										DbStopSound 100 + (gg * 2) + 0
+										Local fn = DbTrunc(goblin#(gg, 13))
+										DbPlayObject3 rgobj, fallstart(fn), fallend(fn)
+										If DbObjectExists(rgobj + 1) = 1 Then DbPlayObject3 rgobj + 1, fallstart(fn), fallend(fn)
+										killbullet = 1
+										triggerrevenge = gg
+									Else
+										goblin#(gg, 12) = ss#
+									EndIf
+								EndIf
+							EndIf
+						EndIf
+					EndIf
+				EndIf
+				gg = gg + 1
+			Wend
+
+			If triggerrevenge > 0 Then
+				gg = 1
+				While gg <= enemymax
+					Local vex# = goblin#(gg, 2) - goblin#(triggerrevenge, 2)
+					Local vez# = goblin#(gg, 3) - goblin#(triggerrevenge, 3)
+					Local vd# = Sqr(Abs(vex# * vex#) + Abs(vez# * vez#))
+					If vd# < 200.0 Then
+						If goblin#(gg, 12) <= 1.0 And goblin#(gg, 14) = 0.0 Then
+							goblin#(gg, 12) = 1.0
+							goblin#(gg, 14) = 2.0
+							ActivateEnemy gg, x#, z#
+						EndIf
+					EndIf
+					gg = gg + 1
+				Wend
+			EndIf
+
+			If killbullet = 1 Then
+				DbMoveObject objid, 25.0
+				Local kx# = DbPositionObjectX#(objid)
+				Local kz# = DbPositionObjectZ#(objid)
+				MakeSmoke kx#, eh#, kz#, 3.0
+				DbHideObject objid + 0
+				DbHideObject objid + 1
+				bullet#(b, 1) = 0.0
+			EndIf
+		EndIf
+		b = b + 1
+	Wend
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Enemy control
+' ---------------------------------------------------------------------------
+
+Function ControlEnemies()
+	Local g = 1
+	While g <= enemymax
+		Local initialfind = 0
+		If goblin#(g, 12) = 0.0 Then
+			Local dex# = goblin#(g, 2) - x#
+			Local dez# = goblin#(g, 3) - z#
+			Local dd# = Sqr(Abs(dex# * dex#) + Abs(dez# * dez#))
+			If dd# < 400.0 Then
+				goblin#(g, 12) = 1.0
+				initialfind = 1
+			EndIf
+		EndIf
+		If goblin#(g, 12) > 0.0 Then
+			ActivateEnemy g, x#, z#
+			If initialfind = 1 Then
+				Local rg = DbTrunc(goblin#(g, 11))
+				If rg > 0 Then
+					Local gobjid = 1000 + (rg * 2) + 0
+					DbPositionSound 1000 + (rg * 2) + 0, DbPositionObjectX#(gobjid), DbPositionObjectY#(gobjid), DbPositionObjectZ#(gobjid)
+					DbPlaySound 1000 + (rg * 2) + 0
+					DbLoopObject3 gobjid + 0, WALKSTART + 5, WALKEND
+					If DbObjectExists(gobjid + 1) = 1 Then DbLoopObject3 gobjid + 1, WALKSTART + 5, WALKEND
+					DbSetObjectFrame gobjid + 0, Float(WALKSTART)
+					If DbObjectExists(gobjid + 1) = 1 Then DbSetObjectFrame gobjid + 1, Float(WALKSTART)
+				EndIf
+			EndIf
+		EndIf
+		If goblin#(g, 1) = 0.0 Then
+			rg = DbTrunc(goblin#(g, 11))
+			If rg > 0 Then
+				gobjid = 1000 + (rg * 2) + 0
+				DbLoopObject3 gobjid + 0, WALKSTART + 5, WALKEND
+				If DbObjectExists(gobjid + 1) = 1 Then DbLoopObject3 gobjid + 1, WALKSTART + 5, WALKEND
+				DbSetObjectFrame gobjid + 0, Float(WALKSTART)
+				If DbObjectExists(gobjid + 1) = 1 Then DbSetObjectFrame gobjid + 1, Float(WALKSTART)
+				RealToDecal g, rg
+			EndIf
+
+			Local ex# = 0.0
+			Local eh# = -50.0
+			Local ez# = 0.0
+			If DbRnd(1) = 0 Then
+				ex# = 850.0
+				ez# = 300.0
+			Else
+				ex# = -650.0
+				ez# = 850.0
+			EndIf
+			goblin#(g, 1) = 1.0
+			goblin#(g, 2) = ex#
+			goblin#(g, 3) = ez#
+			goblin#(g, 4) = Float(100 + DbRnd(7))
+			goblin#(g, 6) = Float(45 + (DbRnd(3) * 90))
+			goblin#(g, 7) = 1.0
+			goblin#(g, 8) = Float(DbRnd(1000) - 500)
+			goblin#(g, 9) = Float(DbRnd(1000) - 500)
+			goblin#(g, 12) = 1.0
+			goblin#(g, 13) = Float(1 + DbRnd(3))
+			goblin#(g, 14) = 0.0
+			goblin#(g, 15) = 0.0
+			Local objid = 100 + (g * 2)
+			DbPositionObject objid + 0, ex#, eh#, ez#
+			If DbObjectExists(objid + 1) = 1 Then DbPositionObject objid + 1, ex#, eh#, ez#
+			DbShowObject objid + 0
+			If DbObjectExists(objid + 1) = 1 Then DbShowObject objid + 1
+		EndIf
+		g = g + 1
+	Wend
+
+	closestgoblin = -1
+	closestdist# = 9999.0
+
+	g = 1
+	While g <= enemymax
+		objid = 100 + (g * 2)
+		If goblin#(g, 1) = 1.0 Then
+			If goblin#(g, 7) = 1.0 Then
+				Local tx# = goblin#(g, 8)
+				Local tz# = goblin#(g, 9)
+				DbPointPlane objid, tx#, -50.0, tz#
+				DbXRotateObject objid, 0.0
+				DbZRotateObject objid, 0.0
+
+				Local cx = DbTrunc(goblin#(g, 2) / 10.0)
+				Local cz = DbTrunc(goblin#(g, 3) / 10.0)
+				Local txi = DbTrunc(goblin#(g, 8) / 10.0)
+				Local tzi = DbTrunc(goblin#(g, 9) / 10.0)
+				If cx = txi And cz = tzi Then
+					goblin#(g, 7) = 0.0
+					goblin#(g, 12) = 0.0
+					rg = DbTrunc(goblin#(g, 11))
+					If rg > 0 Then
+						DbLoopObject3 1000 + (rg * 2) + 0, IDLESTART, IDLEEND
+						If DbObjectExists(1000 + (rg * 2) + 1) = 1 Then DbLoopObject3 1000 + (rg * 2) + 1, IDLESTART, IDLEEND
+						DbSetObjectFrame 1000 + (rg * 2) + 0, Float(IDLESTART)
+						If DbObjectExists(1000 + (rg * 2) + 1) = 1 Then DbSetObjectFrame 1000 + (rg * 2) + 1, Float(IDLESTART)
+					EndIf
+				EndIf
+			Else
+				DbPointPlane objid, x#, y#, z#
+				DbXRotateObject objid, 0.0
+				DbZRotateObject objid, 0.0
+
+				Local boverlap = 0
+				Local bx = DbTrunc(DbPositionObjectX#(objid) / 50.0)
+				Local bz = DbTrunc(DbPositionObjectZ#(objid) / 50.0)
+				Local bg = 1
+				While bg <= enemymax
+					Local bgobjid = 100 + (bg * 2) + 0
+					If goblin#(bg, 1) = 1.0 Then
+						Local btx = DbTrunc(DbPositionObjectX#(bgobjid) / 50.0)
+						Local btz = DbTrunc(DbPositionObjectZ#(bgobjid) / 50.0)
+						If bg > g Then
+							If bx = btx And bz = btz Then boverlap = bg
+						EndIf
+					EndIf
+					bg = bg + 1
+				Wend
+				If boverlap > 0 Then
+					Local bb = DbTrunc(Float(boverlap) / 2.0)
+					bb = boverlap - (bb * 2)
+					DbYRotateObject objid, DbWrapValue#((DbObjectAngleY#(objid) - 70.0) + (140.0 * Float(bb)))
+				EndIf
+			EndIf
+
+			If goblin#(g, 12) = 1.0 Then
+				Local dx# = goblin#(g, 2) - x#
+				Local dz# = goblin#(g, 3) - z#
+				Local d# = Sqr(Abs(dx# * dx#) + Abs(dz# * dz#))
+				If d# < 200.0 Or goblin#(g, 14) = 2.0 Then
+					If goblin#(g, 14) <> 1.0 Then
+						goblin#(g, 14) = 1.0
+						goblin#(g, 7) = 0.0
+						rg = DbTrunc(goblin#(g, 11))
+						If rg > 0 Then
+							gobjid = 1000 + (rg * 2)
+							DbLoopObject3 gobjid + 0, CHARGESTART + 5, CHARGEEND
+							If DbObjectExists(gobjid + 1) = 1 Then DbLoopObject3 gobjid + 1, CHARGESTART + 5, CHARGEEND
+							DbSetObjectFrame gobjid + 0, Float(CHARGESTART)
+							If DbObjectExists(gobjid + 1) = 1 Then DbSetObjectFrame gobjid + 1, Float(CHARGESTART)
+							DbSetObjectSpeed gobjid + 0, 75
+							If DbObjectExists(gobjid + 1) = 1 Then DbSetObjectSpeed gobjid + 1, 75
+							DbPositionSound 1000 + (rg * 2) + 0, DbPositionObjectX#(gobjid), DbPositionObjectY#(gobjid), DbPositionObjectZ#(gobjid)
+							DbPlaySound 1000 + (rg * 2) + 0
+						EndIf
+					EndIf
+				EndIf
+
+				If d# < closestdist# Then
+					If goblin#(g, 7) = 0.0 Then
+						closestdist# = d#
+						closestgoblin = g
+					EndIf
+				EndIf
+
+				If goblin#(g, 14) = 1.0 Then
+					DbMoveObject objid, 7.5
+				Else
+					DbMoveObject objid, 2.5
+					Local tdx# = goblin#(g, 2) - x#
+					Local tdz# = goblin#(g, 3) - z#
+					Local td# = Sqr(Abs(tdx# * tdx#) + Abs(tdz# * tdz#))
+					If DbRnd(100) = 0 Or (DbRnd(20) = 0 And td# < 250.0) Then
+						If DbSoundPlaying(100 + (g * 2) + 0) = 0 Then
+							DbPositionSound 100 + (g * 2) + 0, DbPositionObjectX#(objid), DbPositionObjectY#(objid), DbPositionObjectZ#(objid)
+							DbPlaySound 100 + (g * 2) + 0
+						EndIf
+					EndIf
+				EndIf
+			EndIf
+
+			goblin#(g, 2) = DbPositionObjectX#(objid)
+			goblin#(g, 3) = DbPositionObjectZ#(objid)
+
+			If goblin#(g, 12) = 2.0 Then
+				rg = DbTrunc(goblin#(g, 11))
+				If rg > 0 Then
+					gobjid = 1000 + (rg * 2)
+					Local fn = DbTrunc(goblin#(g, 13))
+					Local vanishvalue = 45
+					Local cutoff = 0
+					If OicFrame(gobjid) >= Float(fallstart(fn) + vanishvalue) Then
+						Local sc# = 100.0 - ((OicFrame(gobjid) - Float(fallstart(fn) + vanishvalue)) * 4.0)
+						DbScaleObject gobjid + 0, sc#, sc#, 100.0
+						If DbObjectExists(gobjid + 1) = 1 Then DbScaleObject gobjid + 1, sc#, sc# * -1.0, 100.0
+						If DbSoundPlaying(1000 + (rg * 2) + 1) = 0 Then
+							DbPositionSound 1000 + (rg * 2) + 1, DbPositionObjectX#(gobjid), DbPositionObjectY#(gobjid), DbPositionObjectZ#(gobjid)
+							DbPlaySound 1000 + (rg * 2) + 1
+						EndIf
+					EndIf
+					If OicFrame(gobjid) >= Float(fallend(fn) - cutoff) Then
+						DbLoopObject3 gobjid + 0, WALKSTART + 5, WALKEND
+						If DbObjectExists(gobjid + 1) = 1 Then DbLoopObject3 gobjid + 1, WALKSTART + 5, WALKEND
+						DbSetObjectSpeed gobjid + 0, 50
+						If DbObjectExists(gobjid + 1) = 1 Then DbSetObjectSpeed gobjid + 1, 50
+						DbScaleObject gobjid, 100.0, 100.0, 100.0
+						If DbObjectExists(gobjid + 1) = 1 Then DbScaleObject gobjid + 1, 100.0, -100.0, 100.0
+						RealToDecal g, rg
+						goblin#(g, 1) = 0.0
+						goblin#(g, 11) = 0.0
+						goblin#(g, 12) = 0.0
+						DbHideObject 100 + (g * 2) + 0
+						If DbObjectExists(100 + (g * 2) + 1) = 1 Then DbHideObject 100 + (g * 2) + 1
+					EndIf
+				EndIf
+			EndIf
+
+			If goblin#(g, 12) = 3.0 Then
+				rg = DbTrunc(goblin#(g, 11))
+				If rg > 0 Then
+					gobjid = 1000 + (rg * 2)
+					If OicFrame(gobjid) >= Float(ATTACKEND - 2) Then
+						goblin#(g, 12) = 1.0
+						DbLoopObject3 gobjid + 0, WALKSTART + 5, WALKEND
+						If DbObjectExists(gobjid + 1) = 1 Then DbLoopObject3 gobjid + 1, WALKSTART + 5, WALKEND
+					EndIf
+					If OicFrame(gobjid) >= Float(ATTACKSTART + 10) And OicFrame(gobjid) <= Float(ATTACKSTART + 20) Then
+						hurt# = 100.0
+					EndIf
+				EndIf
+			EndIf
+
+			rg = DbTrunc(goblin#(g, 11))
+			If rg > 0 Then
+				gobjid = 1000 + (rg * 2)
+				Local ey# = DbPositionObjectY#(objid)
+				DbPositionObject gobjid, goblin#(g, 2), ey#, goblin#(g, 3)
+				DbRotateObject gobjid, DbObjectAngleX#(objid), DbObjectAngleY#(objid), DbObjectAngleZ#(objid)
+				DbYRotateObject gobjid + 0, DbWrapValue#(DbObjectAngleY#(gobjid) + 180.0)
+				If DbObjectExists(gobjid + 1) = 1 Then DbYRotateObject gobjid + 1, DbObjectAngleY#(gobjid)
+
+				Local dx2# = goblin#(g, 2) - x#
+				Local dz2# = goblin#(g, 3) - z#
+				Local d2# = Sqr((dx2# * dx2#) + (dz2# * dz2#))
+				If d2# < 50.0 And goblin#(g, 12) <= 1.0 Then
+					goblin#(g, 12) = 3.0
+					DbPositionSound 1000 + (rg * 2) + 0, DbPositionObjectX#(gobjid), DbPositionObjectY#(gobjid), DbPositionObjectZ#(gobjid)
+					DbPlaySound 1000 + (rg * 2) + 0
+					DbPlayObject3 gobjid + 0, ATTACKSTART, ATTACKEND
+					If DbObjectExists(gobjid + 1) = 1 Then DbPlayObject3 gobjid + 1, ATTACKSTART, ATTACKEND
+				EndIf
+			EndIf
+		EndIf
+		g = g + 1
+	Wend
+
+	' Gravity and real->decal transfer
+	g = 1
+	While g <= enemymax
+		Local fx# = 0.0
+		Local fz# = 0.0
+		Local r = 0
+		While r <= 35
+			ex# = DbNewX#(goblin#(g, 2), Float(r * 10), 10.0)
+			ez# = DbNewZ#(goblin#(g, 3), Float(r * 10), 10.0)
+			eh# = FloorGround#(ex# + mx#, ez# + mz#)
+			If eh# < -50.0 Then eh# = -50.0
+			Local force# = (eh# + 50.0) / 50.0
+			fx# = fx# + ((ex# - goblin#(g, 2)) * force#)
+			fz# = fz# + ((ez# - goblin#(g, 3)) * force#)
+			r = r + 1
+		Wend
+		Local ex2# = goblin#(g, 2) - (fx# / 36.0)
+		Local ez2# = goblin#(g, 3) - (fz# / 36.0)
+		goblin#(g, 2) = ex2#
+		goblin#(g, 3) = ez2#
+		objid = 100 + (g * 2) + 0
+		rg = DbTrunc(goblin#(g, 11))
+		If rg > 0 Then
+			gobjid = 1000 + (rg * 2)
+			Local fa# = DbObjectAngleY#(gobjid)
+			Local fx2# = DbNewX#(goblin#(g, 2), fa#, 5.0)
+			Local fz2# = DbNewZ#(goblin#(g, 3), fa#, 5.0)
+			Local fb# = FloorGround#(goblin#(g, 2) + mx#, goblin#(g, 3) + mz#)
+			Local fa2# = FloorGround#(fx2# + mx#, fz2# + mz#)
+
+			DbPositionObject gobjid + 0, ex2#, eh#, ez2#
+			If DbObjectExists(gobjid + 1) = 1 Then DbPositionObject gobjid + 1, ex2#, -50.0 - (eh# + 50.0), ez2#
+
+			If goblin#(g, 12) = 1.0 Then
+				If force# > 1.0 And fb# > fa2# Then
+					If goblin#(g, 15) = 0.0 Then
+						goblin#(g, 15) = 1.0
+						DbLoopObject3 gobjid + 0, SLIDESTART + 10, SLIDEEND - 10
+						If DbObjectExists(gobjid + 1) = 1 Then DbLoopObject3 gobjid + 1, SLIDESTART + 10, SLIDEEND - 10
+						DbSetObjectFrame gobjid + 0, Float(SLIDESTART)
+						If DbObjectExists(gobjid + 1) = 1 Then DbSetObjectFrame gobjid + 1, Float(SLIDESTART)
+					EndIf
+					MakeSmoke ex2#, eh#, ez2#, 5.0
+				Else
+					If goblin#(g, 15) = 1.0 Then
+						goblin#(g, 15) = 0.0
+						DbLoopObject3 gobjid + 0, WALKSTART + 5, WALKEND
+						If DbObjectExists(gobjid + 1) = 1 Then DbLoopObject3 gobjid + 1, WALKSTART + 5, WALKEND
+						DbSetObjectFrame gobjid + 0, Float(WALKSTART + 5)
+						If DbObjectExists(gobjid + 1) = 1 Then DbSetObjectFrame gobjid + 1, Float(WALKSTART + 5)
+					EndIf
+				EndIf
+			EndIf
+		Else
+			DbPositionObject objid + 0, ex2#, eh# + 18.0, ez2#
+			If DbObjectExists(objid + 1) = 1 Then DbPositionObject objid + 1, ex2#, -68.0 - (eh# + 50.0), ez2#
+		EndIf
+
+		Local b = 0
+		While b <= 1
+			Local dobjid = 100 + (g * 2) + b
+			If DbObjectExists(dobjid) = 1 Then
+				DbPointPlane dobjid, x#, y#, z#
+				DbXRotateObject dobjid, 0.0
+				DbZRotateObject dobjid, 0.0
+				goblin#(g, 5) = goblin#(g, 5) + 1.0
+				If goblin#(g, 5) > 3.0 Then
+					goblin#(g, 5) = 0.0
+					goblin#(g, 4) = goblin#(g, 4) + 1.0
+					If goblin#(g, 4) > 109.0 Then goblin#(g, 4) = 100.0
+				EndIf
+				Local sighty# = DbAtanFull#(x# - goblin#(g, 2), z# - goblin#(g, 3))
+				Local dirface = 0
+				If goblin#(g, 12) = 1.0 Then
+					dirface = 4
+					goblin#(g, 5) = goblin#(g, 5) + 1.0
+				Else
+					dirface = DbTrunc(DbWrapValue#(goblin#(g, 6) + sighty#) / 90.0)
+				EndIf
+				Local image = DbTrunc(goblin#(g, 4)) + (dirface * 10)
+				DbTextureObject dobjid, image
+			EndIf
+			b = b + 1
+		Wend
+
+		dobjid = 100 + (g * 2)
+		If goblin#(g, 12) = 1.0 Then
+			DbScaleObject dobjid, 130.0, 100.0, 500.0
+			If DbObjectExists(dobjid + 1) = 1 Then DbScaleObject dobjid + 1, 130.0, -100.0, 500.0
+		Else
+			DbScaleObject dobjid, 100.0, 100.0, 500.0
+			If DbObjectExists(dobjid + 1) = 1 Then DbScaleObject dobjid + 1, 100.0, -100.0, 500.0
+		EndIf
+		g = g + 1
+	Wend
+EndFunction
+
+Function OicFrame#(id)
+	Return DbObjectFrame#(id)
+EndFunction
+
+Function ControlWeather()
+	DbScrollObjectTexture 52, 0.001, 0.0001
+	DbScrollObjectTexture 53, 0.002, -0.002
+	If lowmode = 0 Then
+		Local t = 1
+		While t <= 20
+			MakeRaindrop x#, y#, z#
+			t = t + 1
+		Wend
+	EndIf
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Main program
+' ---------------------------------------------------------------------------
+
+DbInit
+SetScreenFPS ICED_FPS
+SetCursorVisible False
+
+cam = CreateCamera()
+SetCameraClearColor cam, COLOR_BLACK
+SetCameraFOV cam, 61.93
+SetCameraRange cam, 3.0, 10000.0
+
+' Initial loading sound and loading screen
+DbLoadSound 1, "rain.wav", 0, 11025.0
+DbLoopSound 1
+Local loadTex = LoadTexture("loading.bmp")
+ClearScreen COLOR_BLACK
+DrawTextureEx loadTex, 0, 0, 640, 480, COLOR_WHITE
+RefreshScreen
+
+LoadIcedSounds()
+LoadIcedImages()
+CreateWorld()
+CreateEnemies()
+CreatePlayer()
+PlaceLogo()
+
+lowmode = 0
+SetCursorPosition ScreenWidth() / 2, ScreenHeight() / 2
+lastMx = ScreenWidth() / 2
+lastMy = ScreenHeight() / 2
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+	If KeyHit(KEY_L) And lowmode = 0 Then
+		lowmode = 1
+		DbHideObject 52
+		DbHideObject 53
+		DbHideObject 80
+		DbHideObject 81
+		DbHideObject 82
+		DbHideObject 83
+		Local e = 1
+		While e <= enemymax
+			DbDeleteObject 1000 + (e * 2) + 1
+			e = e + 1
+		Wend
+		e = 1
+		While e <= 5
+			DbDeleteObject 1000 + (e * 2) + 1
+			e = e + 1
+		Wend
+		SetCameraClearColor cam, COLOR_WHITE
+	EndIf
+	If KeyHit(KEY_H) Then DbHideObject 65000
+
+	ControlPlayer()
+	ControlCamera()
+	ControlGuns()
+	ControlEnemies()
+	ControlWeather()
+	ControlDecals mx#, mz#
+
+	DbUpdateAnims()
+
+	DrawWorld
+	RefreshScreen
+Wend
+End 0

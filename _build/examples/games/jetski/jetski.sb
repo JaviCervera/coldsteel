@@ -1,0 +1,766 @@
+' JETSKI - SteelBasic port of the DarkBASIC game
+' Original game (c) 2000 Dark Basic Software, written by Lee Bamber
+
+Include "../common/dblib.sb"
+
+OpenScreen 640, 480, DesktopDepth(), 0
+
+Const JETSKI_FPS = 40
+Const RIDER_BODY = 401
+Const RIDER_HEAD = 402
+Const RIDER_ARM1 = 403
+Const RIDER_ARM2 = 404
+Const RIDER_LEG1 = 405
+Const RIDER_LEG2 = 406
+Const SEA_OBJ = 500
+
+Dim decal#(50, 20)
+Dim ripple(25 * 26)
+Dim seaH#(25, 25)
+Dim flagEnts(100)
+
+Global decallimit = 50
+Global maxsize = 2900
+Global lowmode = 0
+Global boatx# = 0.0
+Global boatz# = 0.0
+Global boaty# = 0.0
+Global boata# = 0.0
+Global speed# = 0.0
+Global speeddest# = 0.0
+Global wheel# = 0.0
+Global boatadest# = 0.0
+Global ix# = 0.0
+Global iz# = 0.0
+Global gravity# = 0.0
+Global tilt# = 0.0
+Global tiltdest# = 0.0
+Global sealevel# = 0.0
+Global inwater = 0
+Global fuel# = -55.0
+Global lookatboat# = 0.0
+Global boatca# = 0.0
+Global camy# = 0.0
+Global fogdepth# = 3500.0
+Global sway# = 0.0
+Global bend# = 0.0
+Global benddest# = 0.0
+Global realboaty# = 0.0
+Global speedo# = 0.0
+Global cam = 0
+Global bouyMesh = 0
+Global flagCount = 0
+Global seaMesh = 0
+Global seaSurf = 0
+Global seaVerts = 0
+
+' ---------------------------------------------------------------------------
+' Geometry helpers
+' ---------------------------------------------------------------------------
+
+Function PointCameraAt(c, tx#, ty#, tz#)
+	Local dx# = tx# - EntityX(c)
+	Local dy# = ty# - EntityY(c)
+	Local dz# = tz# - EntityZ(c)
+	Local horiz# = Sqr(dx# * dx# + dz# * dz#)
+	SetEntityRotation c, -ATan2(dy#, horiz#), ATan2(dx#, dz#), 0.0
+EndFunction
+
+Function SeaGround#(fx#, fz#)
+	Local bitX# = 5800.0 / 25.0
+	Local bitZ# = 5800.0 / 25.0
+	Local iX = DbTrunc(fx# / bitX#)
+	Local iZ = DbTrunc(fz# / bitZ#)
+	Local iX2 = iX + 1
+	Local iZ2 = iZ + 1
+	If iX < 0 Then iX = 0
+	If iZ < 0 Then iZ = 0
+	If iX > 25 Then iX = 25
+	If iZ > 25 Then iZ = 25
+	If iX2 < 0 Then iX2 = 0
+	If iZ2 < 0 Then iZ2 = 0
+	If iX2 > 25 Then iX2 = 25
+	If iZ2 > 25 Then iZ2 = 25
+	Local hA# = seaH#(iX, iZ)
+	Local hB# = seaH#(iX2, iZ)
+	Local hC# = seaH#(iX, iZ2)
+	Local hD# = seaH#(iX2, iZ2)
+	Local topX# = Float(iX) * bitX#
+	Local topZ# = Float(iZ) * bitZ#
+	Local u# = (fx# - topX#) / bitX#
+	Local v# = (fz# - topZ#) / bitZ#
+	If v# < u# Then
+		Return hA# + (hB# - hA#) * u# + (hD# - hB#) * v#
+	Else
+		Return hA# + (hC# - hA#) * v# + (hD# - hC#) * u#
+	EndIf
+EndFunction
+
+Function RampTopY#(pz#)
+	' The collision plane (object 20) is a 100x200 rectangle in the YZ plane at x=2900,
+	' rotated 65 degrees around X after a 270 degree Y rotation.
+	Local s65# = Sin(65.0)
+	Local c65# = Cos(65.0)
+	Local a# = pz# - 3650.0
+	Local lo1# = (a# * c65# - 50.0) / s65#
+	Local hi1# = (a# * c65# + 50.0) / s65#
+	Local lo2# = (-100.0 - a# * s65#) / c65#
+	Local hi2# = (100.0 - a# * s65#) / c65#
+	Local lo# = lo1#
+	If lo2# > lo# Then lo# = lo2#
+	Local hi# = hi1#
+	If hi2# < hi# Then hi# = hi2#
+	If hi# < lo# Then Return -999.0
+	Return 10.0 + hi#
+EndFunction
+
+Function UpdateSeaMeshAll()
+	Local idx = 0
+	While idx < 676
+		Local ix = idx Mod 26
+		Local iz = DbTrunc(Float(idx) / 26.0)
+		PokeFloat seaVerts, idx * 36 + 4, seaH#(ix, iz)
+		idx = idx + 1
+	Wend
+	SetVertices seaSurf, seaVerts, 676
+	UpdateMesh seaMesh
+EndFunction
+
+Function BuildSeaMesh()
+	Local cw# = 5800.0 / 25.0
+	Local cd# = 5800.0 / 25.0
+	seaVerts = CreateMemblock(676 * 36)
+	Local iz = 0
+	While iz <= 25
+		Local ix = 0
+		While ix <= 25
+			Local idx = ix + iz * 26
+			DbWriteVertex seaVerts, idx, Float(ix) * cw#, seaH#(ix, iz), Float(iz) * cd#, 0.0, 1.0, 0.0, COLOR_WHITE, Float(ix), Float(iz)
+			ix = ix + 1
+		Wend
+		iz = iz + 1
+	Wend
+	Local inds = CreateMemblock(25 * 25 * 6 * 2)
+	Local p = 0
+	iz = 0
+	While iz < 25
+		ix = 0
+		While ix < 25
+			Local v00 = ix + iz * 26
+			Local v10 = ix + 1 + iz * 26
+			Local v01 = ix + (iz + 1) * 26
+			Local v11 = ix + 1 + (iz + 1) * 26
+			PokeShort inds, p * 2, v00
+			PokeShort inds, p * 2 + 2, v01
+			PokeShort inds, p * 2 + 4, v10
+			PokeShort inds, p * 2 + 6, v10
+			PokeShort inds, p * 2 + 8, v01
+			PokeShort inds, p * 2 + 10, v11
+			p = p + 6
+			ix = ix + 1
+		Wend
+		iz = iz + 1
+	Wend
+	seaMesh = CreateMesh()
+	seaSurf = AddSurface(seaMesh, seaVerts, 676, inds, 3750, SURFACE_STANDARD)
+	UpdateMesh seaMesh
+	FreeMemblock inds
+	DbBeginObject SEA_OBJ, 1
+	Local ent = CreateModel(seaMesh)
+	DbAddModelEntity SEA_OBJ, ent, 1
+	DbTextureObject SEA_OBJ, 2
+	DbSetObjectFlags SEA_OBJ, 1, 1, 0
+EndFunction
+
+Function InitSeaMatrix()
+	RandSeed Millisecs()
+	Local x = 0
+	While x <= 25
+		Local z = 0
+		While z <= 25
+			seaH#(x, z) = Float(Rand(0, 15))
+			z = z + 1
+		Wend
+		x = x + 1
+	Wend
+	Local t = 0
+	While t <= 25
+		seaH#(0, t) = -100.0
+		seaH#(25, t) = -100.0
+		seaH#(t, 0) = -100.0
+		seaH#(t, 25) = -100.0
+		t = t + 1
+	Wend
+	BuildSeaMesh()
+	' ripple heights array (integers, DarkBASIC implicit int conversion)
+	Local r = 0
+	While r <= 625
+		ripple(r) = DbRnd(350)
+		r = r + 1
+	Wend
+	UpdateSeaMeshAll()
+EndFunction
+
+Function SeaFill(height#, tile)
+	Local x = 0
+	While x <= 25
+		Local z = 0
+		While z <= 25
+			seaH#(x, z) = height#
+			z = z + 1
+		Wend
+		x = x + 1
+	Wend
+	UpdateSeaMeshAll()
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Flags / buoys
+' ---------------------------------------------------------------------------
+
+Function ApplyFlagLook(ent)
+	Local tex = DbImageTexture(70, 0)
+	Local n = EntityNumMaterials(ent)
+	Local k = 1
+	While k <= n
+		Local mat = EntityMaterial(ent, k)
+		SetMaterialTexture mat, 1, tex
+		SetMaterialFlag mat, FLAG_VERTEXCOLORS, False
+		SetMaterialFlag mat, FLAG_LIGHTING, True
+		SetMaterialAmbient mat, RGB(204, 204, 204)
+		SetMaterialDiffuse mat, RGB(204, 204, 204)
+		SetMaterialSpecular mat, COLOR_BLACK
+		SetMaterialEmissive mat, COLOR_BLACK
+		SetMaterialType mat, MATERIAL_SOLID
+		SetMaterialFlag mat, FLAG_BACKFACECULLING, False
+		k = k + 1
+	Wend
+EndFunction
+
+Function DeleteFlags()
+	Local i = 1
+	While i <= flagCount
+		If flagEnts(i) <> 0 Then FreeEntity flagEnts(i)
+		i = i + 1
+	Wend
+	flagCount = 0
+EndFunction
+
+Function CreateFlags(incStep, msize)
+	DeleteFlags()
+	Local b = 0
+	While b <= 35
+		Local ang# = Float(b * 10)
+		Local bx# = DbNewX#(Float(msize), ang#, Float(msize) / 5.0)
+		Local bz# = DbNewZ#(Float(msize), ang#, Float(msize) / 5.0)
+		flagCount = flagCount + 1
+		Local e1 = CreateModel(bouyMesh)
+		ApplyFlagLook e1
+		SetEntityPosition e1, bx#, -5.0, bz#
+		SetEntityRotation e1, 0.0, Float(DbRnd(350)), 0.0
+		SetEntityScale e1, 8.0, 15.0, 8.0
+		flagEnts(flagCount) = e1
+
+		bx# = DbNewX#(Float(msize), ang#, Float(msize) / 2.0)
+		bz# = DbNewZ#(Float(msize), ang#, Float(msize) / 2.0)
+		flagCount = flagCount + 1
+		Local e2 = CreateModel(bouyMesh)
+		ApplyFlagLook e2
+		SetEntityPosition e2, bx#, -5.0, bz#
+		SetEntityRotation e2, 0.0, Float(DbRnd(350)), 0.0
+		SetEntityScale e2, 8.0, 15.0, 8.0
+		flagEnts(flagCount) = e2
+		b = b + incStep
+	Wend
+EndFunction
+
+' ---------------------------------------------------------------------------
+' World and player creation
+' ---------------------------------------------------------------------------
+
+Function CreateWorld()
+	Local maxs = maxsize
+
+	' Sea ambience sound starts while loading
+	DbLoadSound 1, "sea.wav", 0, 22050.0
+	DbLoopSound 1
+
+	SetFog COLOR_WHITE, 0.0, 3500.0
+
+	DbLoadImage 1, "sky.bmp"
+	DbLoadImage 2, "water.bmp"
+	DbMakeSphere 1, 2900.0
+	DbSetObjectFlags 1, 1, 1, 0
+	DbTextureObject 1, 1
+	DbScaleObject 1, 200.0, 60.0, 200.0
+	DbPositionObject 1, Float(maxs), 0.0, Float(maxs)
+	DbFadeObject 1, 0.0
+	DbScrollObjectTexture 1, 0.5, 0.0
+
+	DbLoadObject 10, "carrier4.x"
+	DbScaleObject 10, 400.0, 400.0, 300.0
+	DbPositionObject 10, Float(maxs), -5.0, Float(maxs)
+
+	DbLoadImage 70, "bouy.bmp"
+	bouyMesh = LoadMesh("bouy.x")
+	CreateFlags 1, maxs
+
+	InitSeaMatrix()
+
+	' Invisible ramp collision geometry is evaluated analytically.
+	DbLoadObject 21, "ramp.x"
+	DbPositionObject 21, Float(maxs), 0.0, Float(maxs) + 750.0
+	DbScaleObject 21, 1500.0, 1500.0, 1500.0
+	DbSetRotationZYX 21
+	DbRotateObject 21, 10.0, 90.0, 0.0
+
+	DbLoadSound 2, "sea.wav", 0, 22050.0
+	DbLoopSound 2
+	DbSetSoundSpeed 2, 12000.0
+
+	DbLoadImage 1001, "spray.bmp"
+	DbLoadImage 1002, "stats1.bmp"
+	DbLoadImage 1003, "stats2.bmp"
+	DbLoadImage 1004, "stats3.bmp"
+	DbLoadImage 1005, "stats4.bmp"
+
+	Local s = 0
+	While s <= 1
+		Local sx# = 12.5
+		If s = 0 Then sx# = -12.5
+
+		' Left side panel
+		Local ss = 76 + (s * 3) + 0
+		DbMakePlain ss, 256.0, 96.0
+		DbPositionObject ss, sx#, 19.3, 40.0
+		DbTextureObject ss, 1002 + s
+		DbScaleObject ss, 10.0, 10.0, 50.0
+		DbSetObjectFlags ss, 1, 0, 0
+		DbFadeObject ss, 200.0
+		DbLockObjectOn ss, cam
+
+		' Right side panel
+		ss = 76 + (s * 3) + 1
+		DbMakePlain ss, 256.0, 96.0
+		DbPositionObject ss, sx#, 19.3, 40.0
+		DbTextureObject ss, 1004 + s
+		DbScaleObject ss, 10.0, 10.0, 50.0
+		DbSetObjectFlags ss, 1, 0, 0
+		DbFadeObject ss, 200.0
+		DbLockObjectOn ss, cam
+		DbGhostObjectOn ss
+
+		' Needle
+		ss = 76 + (s * 3) + 2
+		DbMakeTriangle ss, -5.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 35.0, 0.0
+		Local sb# = 6.4
+		If s = 1 Then sb# = -6.4
+		DbPositionObject ss, (sx# - sb#) - 0.1, 19.35, 45.0
+		DbScaleObject ss, 10.0, 10.0, 50.0
+		DbColorObject ss, RGB(255, 255, 255)
+		DbSetObjectFlags ss, 1, 0, 0
+		DbFadeObject ss, 200.0
+		DbLockObjectOn ss, cam
+		DbGhostObjectOn ss
+
+		s = s + 1
+	Wend
+
+	SetCameraRange cam, 10.0, 10000.0
+	DbSetAmbient 80.0
+EndFunction
+
+Function CreatePlayer()
+	boatx# = Float(maxsize)
+	boatz# = Float(maxsize) / 1.5
+	boaty# = 10.0
+	boata# = 55.0
+
+	DbLoadObject 2, "jetski.x"
+	DbYRotateObject 2, 180.0
+	DbFixObjectPivot 2
+	DbScaleObject 2, 500.0, 500.0, 500.0
+
+	DbBeginObject 3, 1
+	DbGlueObjectToLimb 2, 3, 0
+	DbPositionObject 3, boatx#, boaty#, boatz#
+	DbPositionObject 2, -2.4, 5.0, 5.0
+
+	' Rider with articulated limbs
+	DbBeginObject 4, 1
+	DbSetRotationZYX 4
+
+	DbLoadObject RIDER_BODY, "rider_body.x"
+	DbSetObjectFlags RIDER_BODY, 1, 1, 0
+	SetEntityParent ObjRoot(RIDER_BODY), ObjScaleEnt(4)
+	DbPositionObject RIDER_BODY, -0.965278, 15.142602, 17.438015
+	DbScaleObject RIDER_BODY, 100.0, 100.0, -100.0
+
+	DbLoadObject RIDER_HEAD, "rider_head.x"
+	DbSetObjectFlags RIDER_HEAD, 1, 1, 0
+	SetEntityParent ObjRoot(RIDER_HEAD), ObjRoot(RIDER_BODY)
+	DbPositionObject RIDER_HEAD, 0.034679, 8.937152, -7.061586
+
+	DbLoadObject RIDER_ARM1, "rider_arm1.x"
+	DbSetObjectFlags RIDER_ARM1, 1, 1, 0
+	SetEntityParent ObjRoot(RIDER_ARM1), ObjRoot(RIDER_BODY)
+	DbPositionObject RIDER_ARM1, -5.6064, 8.045733, -3.971543
+
+	DbLoadObject RIDER_ARM2, "rider_arm2.x"
+	DbSetObjectFlags RIDER_ARM2, 1, 1, 0
+	SetEntityParent ObjRoot(RIDER_ARM2), ObjRoot(RIDER_BODY)
+	DbPositionObject RIDER_ARM2, 6.188896, 8.045733, -3.971543
+
+	DbLoadObject RIDER_LEG1, "rider_leg1.x"
+	DbSetObjectFlags RIDER_LEG1, 1, 1, 0
+	SetEntityParent ObjRoot(RIDER_LEG1), ObjScaleEnt(4)
+	DbPositionObject RIDER_LEG1, 0.0, 0.0, 0.0
+
+	DbLoadObject RIDER_LEG2, "rider_leg2.x"
+	DbSetObjectFlags RIDER_LEG2, 1, 1, 0
+	SetEntityParent ObjRoot(RIDER_LEG2), ObjScaleEnt(4)
+	DbPositionObject RIDER_LEG2, 0.0, 0.0, 0.0
+
+	DbScaleObject 4, 50.0, 50.0, -50.0
+	DbPositionObject 4, 0.0, 0.0, 0.0
+
+	' Boat 3D sound
+	DbLoadSound 11, "jet.wav", 1, 22050.0
+	DbSetSoundSpeed 11, 15000.0
+	DbSetSoundVolume 11, 95.0
+	DbLoopSound 11
+	DbPositionListener Float(maxsize), 10.0, Float(maxsize)
+
+	' Splash sounds
+	Local s = 1
+	While s <= 5
+		DbLoadSound 11 + s, "splash.wav", 0, 11025.0
+		s = s + 1
+	Wend
+
+	fuel# = -55.0
+EndFunction
+
+Function PlaceLogo()
+	DbLoadImage 65000, "logow.bmp"
+	DbMakePlain 65000, 128.0, 144.0
+	DbPositionObject 65000, 25.0, -16.4, 40.0
+	DbTextureObject 65000, 65000
+	DbScaleObject 65000, 10.0, 10.0, 50.0
+	DbSetObjectFlags 65000, 1, 0, 0
+	DbFadeObject 65000, 200.0
+	DbLockObjectOn 65000, cam
+	DbGhostObjectOn 65000
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Decals (water spray)
+' ---------------------------------------------------------------------------
+
+Function Dodecal(objid)
+	If DbObjectExists(objid) = 0 Then
+		DbMakePlain objid, 10.0, 10.0
+	EndIf
+	DbSetObjectFlags objid, 1, 0, 0
+	DbGhostObjectOn objid
+EndFunction
+
+Function MakeSpray(x#, y#, z#, size#, life, dlimit)
+	Local fd = 0
+	Local d = 1
+	While d <= dlimit
+		If decal#(d, 1) = 0.0 Then fd = d
+		d = d + 1
+	Wend
+	If fd > 0 Then
+		decal#(fd, 1) = 1.0
+		decal#(fd, 2) = x#
+		decal#(fd, 3) = y# - (Float(DbRnd(20) - 10) / 10.0)
+		decal#(fd, 4) = z#
+		decal#(fd, 5) = 1.5 + Float(DbRnd(10)) / 10.0
+		decal#(fd, 7) = size# * 10.0
+		decal#(fd, 8) = Float(life)
+		decal#(fd, 9) = size# * 10.0
+		Local objid = 10000 + fd
+		Dodecal objid
+		DbTextureObject objid, 1001
+		DbFadeObject objid, 0.0
+	EndIf
+EndFunction
+
+Function ControlDecals()
+	Local d = 1
+	While d <= 100
+		Local objid = 10000 + d
+		If DbObjectExists(objid) = 1 Then
+			If decal#(d, 1) = 1.0 Then
+				DbPositionObject objid, decal#(d, 2), decal#(d, 3), decal#(d, 4)
+				DbPointPlane objid, EntityX(cam), EntityY(cam), EntityZ(cam)
+				DbXRotateObject objid, 0.0
+				DbZRotateObject objid, 0.0
+				DbScaleObject objid, (decal#(d, 7) + decal#(d, 9)) * 2.0, decal#(d, 9), decal#(d, 7)
+				decal#(d, 3) = decal#(d, 3) + decal#(d, 5)
+				decal#(d, 5) = decal#(d, 5) - 0.5
+				decal#(d, 9) = decal#(d, 9) + 5.0
+				decal#(d, 8) = decal#(d, 8) - 2.0
+				If decal#(d, 8) <= 0.0 Then decal#(d, 1) = 0.0
+				DbShowObject objid
+			EndIf
+			If decal#(d, 1) = 0.0 Then DbHideObject objid
+		EndIf
+		d = d + 1
+	Wend
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Control subroutines
+' ---------------------------------------------------------------------------
+
+Function ControlSea()
+	Local x = 1
+	While x <= 24
+		Local y = 1
+		While y <= 24
+			Local h# = seaH#(x, y)
+			Local tt = x + (y * 25)
+			Local choppy# = 1.0
+			If x < 5 Or x > 20 Or y < 5 Or y > 20 Then choppy# = 2.5
+			seaH#(x, y) = h# + Cos(Float(ripple(tt))) * choppy#
+			ripple(tt) = DbTrunc(DbWrapValue#(Float(ripple(tt)) + 5.0))
+			y = y + 1
+		Wend
+		x = x + 1
+	Wend
+	UpdateSeaMeshAll()
+EndFunction
+
+Function ControlPlayer()
+	Local oldboatx# = boatx#
+	Local oldboatz# = boatz#
+
+	If KeyDown(KEY_UP) Then
+		speeddest# = speeddest# + 1.0
+		fuel# = fuel# + 0.01
+		If fuel# > 55.0 Then fuel# = 55.0
+	EndIf
+	If KeyDown(KEY_SPACE) Then speeddest# = speeddest# + 1.0
+	If KeyDown(KEY_LEFT) Then
+		wheel# = wheel# - 0.5
+		speeddest# = speeddest# + 0.01
+	EndIf
+	If KeyDown(KEY_RIGHT) Then
+		wheel# = wheel# + 0.5
+		speeddest# = speeddest# + 0.01
+	EndIf
+	If wheel# < -30.0 Then wheel# = -50.0
+	If wheel# > 30.0 Then wheel# = 50.0
+	wheel# = wheel# / (1.1 + (speed# / 5.0))
+	boatadest# = DbWrapValue#(boata# + (wheel# * (speed# / 2.0)))
+
+	speeddest# = speeddest# / 1.07
+	If boaty# < sealevel# + 5.0 Then
+		boata# = boatadest#
+		speed# = speeddest#
+	EndIf
+
+	ix# = ix# + (Sin(boata#) * speed#)
+	iz# = iz# + (Cos(boata#) * speed#)
+	ix# = ix# / (1.5 + (speed# / 10.0))
+	iz# = iz# / (1.5 + (speed# / 10.0))
+	boatx# = boatx# + ix#
+	boatz# = boatz# + iz#
+
+	If boatx# < 500.0 Then boatx# = 500.0
+	If boatx# > Float(maxsize * 2) - 500.0 Then boatx# = Float(maxsize * 2) - 500.0
+	If boatz# < 500.0 Then boatz# = 500.0
+	If boatz# > Float(maxsize * 2) - 500.0 Then boatz# = Float(maxsize * 2) - 500.0
+
+	Local ox# = DbNewX#(0.0, boata#, 15.0)
+	Local oz# = DbNewZ#(0.0, boata#, 15.0)
+
+	Local hf# = SeaGround#(boatx# + ox#, boatz# + oz#)
+	Local hb# = SeaGround#(boatx# - ox#, boatz# - oz#)
+
+	Local tiltdest# = (hb# - hf#) * 3.0
+	tilt# = DbCurveValue#(tiltdest#, tilt#, 6.0)
+
+	Local colobj = 0
+	Local top# = -999.0
+	If Abs(boatx# - 2900.0) < 60.0 Then
+		top# = RampTopY#(boatz#)
+		If top# > -900.0 And top# > boaty# - 80.0 Then
+			Local rb# = boaty# + 1.0 + (speed# / 4.0)
+			If rb# > top# - 60.0 And rb# < top# + 60.0 Then colobj = 1
+		EndIf
+	EndIf
+	If colobj = 1 Then
+		sealevel# = top#
+		If sealevel# < 0.0 Then
+			gravity# = gravity# - (7.5 + (speed# / 5.0))
+			colobj = 0
+		EndIf
+		tilt# = -20.0
+	EndIf
+	If colobj = 0 Then
+		sealevel# = SeaGround#(boatx#, boatz#) - 5.0
+	EndIf
+
+	If boaty# < sealevel# Then
+		If inwater = 0 Then
+			Local s = 1
+			While s <= 5
+				If inwater = 0 Then
+					If DbSoundPlaying(11 + s) = 0 Then
+						DbPlaySound 11 + s
+						inwater = 1
+					EndIf
+				EndIf
+				s = s + 1
+			Wend
+		EndIf
+	Else
+		If boaty# > sealevel# + 5.0 Then inwater = 0
+	EndIf
+
+	If colobj = 1 Then
+		boaty# = sealevel#
+	Else
+		gravity# = gravity# / 1.1
+		gravity# = gravity# + 0.15
+		If boaty# < sealevel# Then
+			Local force# = (sealevel# - boaty#) / 1.5
+			gravity# = gravity# - force#
+		EndIf
+		boaty# = boaty# - gravity#
+	EndIf
+
+	sway# = DbWrapValue#(wheel# * 0.5)
+
+	realboaty# = boaty# + 1.0 + (speed# / 4.0)
+	DbPositionObject 3, boatx#, realboaty#, boatz#
+	DbRotateObject 2, DbWrapValue#(tilt# - (speed# / 0.5)), 0.0, sway#
+	DbRotateObject 3, 0.0, DbWrapValue#(boata#), 0.0
+
+	DbPositionSound 11, boatx#, 0.0, boatz#
+	DbPositionListener boatx#, 0.0, boatz#
+	Local ss = 12000 + DbTrunc(speeddest# * 2000.0)
+	If ss < 2000 Then ss = 2000
+	If ss > 99000 Then ss = 99000
+	DbSetSoundSpeed 11, Float(ss)
+
+	Local riderx# = DbNewX#(boatx#, boata#, 5.5)
+	Local riderz# = DbNewZ#(boatz#, boata#, 5.5)
+	riderx# = DbNewX#(riderx#, DbWrapValue#(boata# + 90.0), 0.5)
+	riderz# = DbNewZ#(riderz#, DbWrapValue#(boata# + 90.0), 0.5)
+	DbPositionObject 4, riderx#, realboaty# + 4.0, riderz#
+	DbRotateObject 4, DbWrapValue#((tilt# - (speed# / 0.5)) + 8.0), boata#, 0.0
+
+	benddest# = 0.0 - (gravity# * 10.0)
+	If benddest# > 45.0 Then benddest# = 45.0
+	If benddest# < -45.0 Then benddest# = -45.0
+	bend# = DbCurveAngle#(DbWrapValue#(benddest#), bend#, 4.0)
+	DbRotateObject RIDER_BODY, bend#, 180.0, DbWrapValue#(sway# * 8.0)
+	DbRotateObject RIDER_HEAD, DbWrapValue#(bend# * -1.0), 0.0, DbWrapValue#(sway# * 12.0)
+	DbRotateObject RIDER_ARM1, DbWrapValue#(40.0 - (bend# * -1.0)), 0.0, 0.0
+	DbRotateObject RIDER_ARM2, DbWrapValue#(40.0 - (bend# * -1.0)), 0.0, 0.0
+
+	If speed# > 2.5 And boaty# < sealevel# + 5.0 Then
+		Local sx# = DbNewX#(boatx#, boata#, -9.0)
+		Local sz# = DbNewZ#(boatz#, boata#, -9.0)
+		MakeSpray sx#, boaty# + 7.0, sz#, 5.0, 100, decallimit
+		Local x = -3
+		While x <= 3
+			sx# = DbNewX#(boatx#, boata# + Float(x * 15), -9.0)
+			sz# = DbNewZ#(boatz#, boata# + Float(x * 15), -9.0)
+			MakeSpray sx#, boaty# + 7.0, sz#, 1.0 * (speed# / 10.0), 20, decallimit
+			x = x + 1
+		Wend
+	EndIf
+
+	DbRotateListener 0.0, lookatboat#, 0.0
+
+	Local dx# = boatx# - Float(maxsize)
+	Local dz# = boatz# - Float(maxsize)
+	Local dist# = Sqr(Abs(dx# * dx#) + Abs(dz# * dz#))
+	If dist# < 1300.0 Then
+		If dist# < 595.0 Then
+			boatx# = oldboatx#
+			boatz# = oldboatz#
+			boata# = boata# + 1.0
+			speeddest# = 0.0
+			speed# = 0.0
+		Else
+			fogdepth# = 3500.0
+		EndIf
+	Else
+		fogdepth# = 3500.0 - (dist# - 1300.0) * 5.0
+		If fogdepth# < 200.0 Then fogdepth# = 200.0
+	EndIf
+	SetFog COLOR_WHITE, 0.0, fogdepth#
+EndFunction
+
+Function ControlCamera()
+	Local dx# = DbPositionObjectX#(3) - Float(maxsize)
+	Local dz# = DbPositionObjectZ#(3) - Float(maxsize)
+	lookatboat# = DbWrapValue#(DbAtanFull#(dx#, dz#))
+
+	boatca# = DbCurveAngle#(boata#, boatca#, 30.0)
+	Local seatx# = DbNewX#(0.0, boatca#, 50.0)
+	Local seatz# = DbNewZ#(0.0, boatca#, 50.0)
+	camy# = DbCurveValue#(boaty# + 25.0, camy#, 10.0)
+	SetEntityPosition cam, boatx# - seatx#, camy#, boatz# - seatz#
+	SetEntityRotation cam, 0.0, DbWrapValue#(boatca# - 1.0), 0.0
+	DbPositionObject 1, boatx# - seatx#, boaty# + 25.0, boatz# - seatz#
+	PointCameraAt cam, boatx#, boaty# + 25.0, boatz#
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Main program
+' ---------------------------------------------------------------------------
+
+DbInit
+SetScreenFPS JETSKI_FPS
+SetCursorVisible False
+
+cam = CreateCamera()
+SetCameraClearColor cam, COLOR_BLACK
+SetCameraFOV cam, 61.93
+SetCameraRange cam, 10.0, 10000.0
+SetEntityPosition cam, 0.0, 0.0, 0.0
+
+CreateWorld()
+CreatePlayer()
+PlaceLogo()
+
+lowmode = 0
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+	If KeyHit(KEY_L) And lowmode = 0 Then
+		lowmode = 1
+		decallimit = 25
+		DbHideObject 1
+		DbHideObject 10
+		Local t = 76
+		While t <= 81
+			DbHideObject t
+			t = t + 1
+		Wend
+		CreateFlags 2, maxsize
+		SetCameraClearColor cam, COLOR_WHITE
+		SeaFill 0.0, 1
+	EndIf
+	If KeyHit(KEY_H) Then DbHideObject 65000
+
+	If lowmode = 0 Then ControlSea()
+	ControlPlayer()
+	ControlCamera()
+
+	speedo# = (speed# * -4.0) + 60.0
+	DbZRotateObject 78, DbWrapValue#(fuel#)
+	DbZRotateObject 81, DbWrapValue#(speedo#)
+
+	ControlDecals()
+
+	DrawWorld
+	RefreshScreen
+Wend
+End 0

@@ -1,0 +1,975 @@
+' THE ROOM - SteelBasic port of the DarkBASIC game
+' Original game (c) 2000 Dark Basic Software, written by Lee Bamber
+
+Include "../common/dblib.sb"
+
+OpenScreen 640, 480, DesktopDepth(), 0
+
+Const ROOM_FPS = 40
+Const FLOOR_OBJ = 600
+Const PLR_IDLE = 1101
+Const PLR_WALK = 1102
+Const SHD_IDLE = 1401
+Const SHD_WALK = 1402
+
+Dim ripple#(10)
+Dim drip(3)
+Dim wallCX#(7)
+Dim wallCZ#(7)
+Dim wallAng#(7)
+
+Global cam = 0
+Global forceactive = 0
+Global a# = 90.0
+Global x# = 150.0
+Global z# = 0.0
+Global spd# = 0.0
+Global mainaction = 0
+Global subaction = 0
+Global scx# = 0.0
+Global scz# = 0.0
+Global sca# = 0.0
+Global scdis# = 0.0
+Global cdis# = 0.0
+Global wr# = 0.0
+Global wh# = 0.0
+Global sl# = 0.0
+Global lf = 0
+Global fd = 0
+Global chl = 0
+Global bx# = 0.0
+Global bz# = 0.0
+Global by# = 0.0
+Global ix# = 0.0
+Global iz# = 0.0
+Global bfloat# = 0.0
+Global benergy = 0
+Global boing# = 0.0
+Global lastAmb = 999
+Global curAmb = 30
+
+' Player / shadow animation state (DarkBASIC-compatible frame stepping)
+Global rPlaying = 0
+Global rLooping = 0
+Global rLoopStart = 0
+Global rEnd = 20
+Global rFrame# = 0.0
+Global rSpeed# = 1.0
+Global rInterp# = 1.0
+Global rSlerp = 0
+Global rSlerpStart# = 0.0
+Global rSlerpEnd# = 0.0
+Global rSlerpTime# = 0.0
+
+Global smoothing = 0
+Global newanim = 0
+Global animStart = 0
+Global animSpeed = 0
+Global animLength = 0
+
+Global plrIdleEnt = 0
+Global plrWalkEnt = 0
+Global shdIdleEnt = 0
+Global shdWalkEnt = 0
+
+' ---------------------------------------------------------------------------
+' Math / collision / camera helpers
+' ---------------------------------------------------------------------------
+
+Function PointCameraAt(c, tx#, ty#, tz#)
+	Local dx# = tx# - EntityX(c)
+	Local dy# = ty# - EntityY(c)
+	Local dz# = tz# - EntityZ(c)
+	Local horiz# = Sqr(dx# * dx# + dz# * dz#)
+	SetEntityRotation c, -ATan2(dy#, horiz#), ATan2(dx#, dz#), 0.0
+EndFunction
+
+Function InitWalls()
+	wallCX#(0) = 0.0 ; wallCZ#(0) = 1200.0 ; wallAng#(0) = 0.0
+	wallCX#(1) = -800.0 ; wallCZ#(1) = 850.0 ; wallAng#(1) = 135.0
+	wallCX#(2) = 800.0 ; wallCZ#(2) = 850.0 ; wallAng#(2) = 45.0
+	wallCX#(3) = -1200.0 ; wallCZ#(3) = 0.0 ; wallAng#(3) = 270.0
+	wallCX#(4) = 1200.0 ; wallCZ#(4) = 0.0 ; wallAng#(4) = 90.0
+	wallCX#(5) = -800.0 ; wallCZ#(5) = -850.0 ; wallAng#(5) = 45.0
+	wallCX#(6) = 800.0 ; wallCZ#(6) = -850.0 ; wallAng#(6) = 135.0
+	wallCX#(7) = 0.0 ; wallCZ#(7) = -1200.0 ; wallAng#(7) = 180.0
+EndFunction
+
+Function WallHit(px#, pz#, rad#)
+	Local hit = -1
+	Local best# = rad#
+	Local i = 0
+	While i <= 7
+		Local ang# = wallAng#(i)
+		Local dirX# = Cos(ang#)
+		Local dirZ# = -Sin(ang#)
+		Local relX# = px# - wallCX#(i)
+		Local relZ# = pz# - wallCZ#(i)
+		Local t# = relX# * dirX# + relZ# * dirZ#
+		If t# < -600.0 Then t# = -600.0
+		If t# > 600.0 Then t# = 600.0
+		Local nearX# = wallCX#(i) + dirX# * t#
+		Local nearZ# = wallCZ#(i) + dirZ# * t#
+		Local ddx# = px# - nearX#
+		Local ddz# = pz# - nearZ#
+		Local d# = Sqr(ddx# * ddx# + ddz# * ddz#)
+		If d# < best# Then
+			best# = d#
+			hit = i
+		EndIf
+		i = i + 1
+	Wend
+	Return hit
+EndFunction
+
+Function PlayerHitsWall(px#, pz#)
+	If WallHit(px#, pz#, 150.0) >= 0 Then Return 1
+	Return 0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Floor matrix mesh
+' ---------------------------------------------------------------------------
+
+Function BuildFloor()
+	Local verts = CreateMemblock(48 * 36)
+	Local inds = CreateMemblock(72 * 2)
+	Local vi = 0
+	Local ii = 0
+	Local cz = 0
+	While cz <= 2
+		Local cx = 0
+		While cx <= 3
+			Local tile = 1
+			If cz = 1 And cx = 1 Then tile = 3
+			If cz = 1 And cx = 3 Then tile = 2
+			If cz = 1 And cx = 2 Then tile = 4
+			Local col = (tile - 1) Mod 2
+			Local row = DbTrunc(Float(tile - 1) / 2.0)
+			Local u0# = Float(col) * 0.5
+			Local v0# = Float(row) * 0.5
+			Local u1# = u0# + 0.5
+			Local v1# = v0# + 0.5
+			Local x0# = Float(cx) * 800.0
+			Local x1# = Float(cx + 1) * 800.0
+			Local z0# = Float(cz) * 600.0
+			Local z1# = Float(cz + 1) * 600.0
+			DbWriteVertex verts, vi + 0, x0#, 0.0, z0#, 0.0, 1.0, 0.0, COLOR_WHITE, u0#, v0#
+			DbWriteVertex verts, vi + 1, x1#, 0.0, z0#, 0.0, 1.0, 0.0, COLOR_WHITE, u1#, v0#
+			DbWriteVertex verts, vi + 2, x1#, 0.0, z1#, 0.0, 1.0, 0.0, COLOR_WHITE, u1#, v1#
+			DbWriteVertex verts, vi + 3, x0#, 0.0, z1#, 0.0, 1.0, 0.0, COLOR_WHITE, u0#, v1#
+			PokeShort inds, ii + 0, vi + 0
+			PokeShort inds, ii + 2, vi + 1
+			PokeShort inds, ii + 4, vi + 2
+			PokeShort inds, ii + 6, vi + 0
+			PokeShort inds, ii + 8, vi + 2
+			PokeShort inds, ii + 10, vi + 3
+			vi = vi + 4
+			ii = ii + 12
+			cx = cx + 1
+		Wend
+		cz = cz + 1
+	Wend
+	Local mesh = CreateMesh()
+	AddSurface mesh, verts, 48, inds, 72, SURFACE_STANDARD
+	UpdateMesh mesh
+	FreeMemblock verts
+	FreeMemblock inds
+	DbBeginObject FLOOR_OBJ, 1
+	Local ent = CreateModel(mesh)
+	FreeMesh mesh
+	DbAddModelEntity FLOOR_OBJ, ent, 1
+	DbTextureObject FLOOR_OBJ, 1
+	DbSetObjectFlags FLOOR_OBJ, 1, 1, 0
+	DbPositionObject FLOOR_OBJ, -2000.0, -290.0, -1200.0
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Scene setup
+' ---------------------------------------------------------------------------
+
+Function LoadRoomImages()
+	DbLoadImage 1, "bmp/floor.bmp"
+	DbLoadImage 2, "bmp/roof.bmp"
+	DbLoadImage 3, "bmp/wall1.bmp"
+	DbLoadImage 4, "bmp/wall2.bmp"
+	DbLoadImage 5, "bmp/wall3.bmp"
+	DbLoadImage 6, "bmp/door.bmp"
+	DbLoadImage 7, "bmp/portal.bmp"
+	DbLoadImage 11, "bmp/force.bmp"
+	DbLoadImage 12, "bmp/water.bmp"
+	DbLoadImage 13, "bmp/black.bmp"
+	DbLoadImage 16, "bmp/ripple.bmp"
+	DbRegisterAtlasFrames 17, 4, 16, 4, 1
+	DbLoadImage 21, "bmp/face.bmp"
+	DbLoadImage 32, "bmp/shadow.bmp"
+	DbLoadImage 33, "bmp/logo.bmp"
+EndFunction
+
+Function SetupDome()
+	DbLoadObject 1, "obj/dome.x"
+	' Limb textures (limb index = material/surface index)
+	DbSetModelLimbImage 1, 1, 2, 0, 0.0, 0.0
+	DbSetModelLimbImage 1, 2, 4, 0, 0.0, 0.0
+	DbSetModelLimbImage 1, 3, 3, 0, 0.0, 0.0
+	DbSetModelLimbImage 1, 4, 5, 0, 0.0, 0.0
+	DbSetModelLimbImage 1, 5, 5, 0, 0.0, 0.0
+	DbSetModelLimbImage 1, 6, 6, 0, 0.0, 0.0
+	DbSetModelLimbImage 1, 7, 4, 0, 0.0, 0.0
+	DbHideModelLimb 1, 6
+	DbHideModelLimb 1, 8
+
+	' Second dome showing only the gate
+	DbLoadObject 200, "obj/dome.x"
+	DbSetObjectFlags 200, 1, 0, 0
+	DbSetModelLimbImage 200, 6, 6, 1, 0.0, 0.0
+	DbHideModelLimb 200, 1
+	DbHideModelLimb 200, 2
+	DbHideModelLimb 200, 3
+	DbHideModelLimb 200, 4
+	DbHideModelLimb 200, 5
+	DbHideModelLimb 200, 7
+	DbHideModelLimb 200, 8
+EndFunction
+
+Function SetupRoomObjects()
+	' Light shaft cone
+	DbMakeCone 2, 300.0
+	DbScaleObject 2, 200.0, 800.0, 200.0
+	DbPositionObject 2, 0.0, 600.0, 0.0
+	DbTextureObject 2, 11
+	DbSetObjectFlags 2, 1, 0, 0
+	DbGhostObjectOn 2
+
+	' Water layer
+	DbMakePlain 3, 2900.0, 2900.0
+	DbXRotateObject 3, 90.0
+	DbFixObjectPivot 3
+	DbTextureObject 3, 12
+	DbGhostObjectOn 3
+
+	' Center spray (flat cone at floor)
+	DbMakeCone 6, 540.0
+	DbScaleObject 6, 100.0, 1.0, 100.0
+	DbPositionObject 6, 0.0, -290.0, 0.0
+	DbXRotateObject 6, 180.0
+	DbColorObject 6, RGB(235, 235, 255)
+	DbGhostObjectOn 6
+	DbFadeObject 6, 0.0
+
+	' Logo ring
+	DbMakePlain 7, 400.0, 300.0
+	DbTextureObject 7, 33
+	DbPositionObject 7, 0.0, 230.0, 0.0
+	DbGhostObjectOn 7
+	DbSetObjectFlags 7, 1, 0, 1
+
+	' Drips 8..10
+	Local di = 8
+	While di <= 10
+		DbMakeCylinder di, 2.0
+		DbScaleObject di, 100.0, 1000.0, 100.0
+		DbGhostObjectOn di
+		DbHideObject di
+		di = di + 1
+	Wend
+
+	' Ripple planes 11..20
+	Local r = 1
+	While r <= 10
+		Local oid = 10 + r
+		DbMakePlain oid, 100.0, 100.0
+		DbXRotateObject oid, 90.0
+		DbFixObjectPivot oid
+		DbGhostObjectOn oid
+		DbSetObjectFlags oid, 1, 0, 1
+		DbHideObject oid
+		r = r + 1
+	Wend
+	DbScaleObject 19, 150.0, 150.0, 100.0
+
+	' Bouncing ball and its shadow
+	DbMakeSphere 21, 100.0
+	DbPositionObject 21, 0.0, 0.0, 0.0
+	DbTextureObject 21, 2
+
+	DbMakePlain 22, 100.0, 100.0
+	DbXRotateObject 22, 90.0
+	DbFixObjectPivot 22
+	DbTextureObject 22, 32
+	DbSetObjectFlags 22, 1, 0, 0
+
+	' Door panels
+	DbMakePlain 31, 1000.0, 1000.0
+	DbPositionObject 31, -1400.0, 100.0, 0.0
+	DbYRotateObject 31, 90.0
+	DbTextureObject 31, 3
+	DbFadeObject 31, 0.0
+
+	DbMakePlain 32, 1000.0, 1000.0
+	DbPositionObject 32, -1320.0, 100.0, 900.0
+	DbYRotateObject 32, 100.0
+	DbTextureObject 32, 3
+
+	DbMakePlain 33, 1000.0, 1000.0
+	DbPositionObject 33, -1320.0, 100.0, -900.0
+	DbYRotateObject 33, 80.0
+	DbTextureObject 33, 3
+
+	DbMakePlain 36, 1050.0, 900.0
+	DbTextureObject 36, 7
+	DbPositionObject 36, -1290.0, 100.0, 0.0
+	DbSetObjectFlags 36, 1, 0, 0
+	DbYRotateObject 36, 270.0
+
+	' Ball collision helper for the player was object 102; we use analytic walls.
+	' Spinning floor face
+	DbMakePlain 203, 400.0, 400.0
+	DbPositionObject 203, 800.0, -280.0, 0.0
+	DbTextureObject 203, 21
+	DbGhostObjectOn 203
+	DbXRotateObject 203, 90.0
+	DbFixObjectPivot 203
+	DbFadeObject 203, 80.0
+EndFunction
+
+Function SetupScorpions()
+	' Player scorpion: idle + walk models sharing one transform
+	DbBeginObject 101, 1
+	Local e1 = DbLoadObject(PLR_IDLE, "obj/ScorpIdle.x")
+	plrIdleEnt = e1
+	DbSetObjectFlags PLR_IDLE, 1, 1, 0
+	SetEntityParent ObjRoot(PLR_IDLE), ObjRoot(101)
+	DbPositionObject PLR_IDLE, 0.0, 0.0, 0.0
+	DbRotateObject PLR_IDLE, 0.0, 180.0, 0.0
+	DbHideModelLimb PLR_IDLE, 1
+
+	Local e2 = DbLoadObject(PLR_WALK, "obj/ScorpWalk.x")
+	plrWalkEnt = e2
+	DbSetObjectFlags PLR_WALK, 1, 1, 0
+	SetEntityParent ObjRoot(PLR_WALK), ObjRoot(101)
+	DbPositionObject PLR_WALK, 0.0, 0.0, 0.0
+	DbRotateObject PLR_WALK, 0.0, 180.0, 0.0
+	DbHideModelLimb PLR_WALK, 1
+	DbHideObject PLR_WALK
+
+	' Shadow scorpion: same animation, flattened and black
+	DbBeginObject 4, 1
+	Local s1 = DbLoadObject(SHD_IDLE, "obj/ScorpIdle.x")
+	shdIdleEnt = s1
+	DbSetObjectFlags SHD_IDLE, 1, 1, 0
+	SetEntityParent ObjRoot(SHD_IDLE), ObjRoot(4)
+	DbPositionObject SHD_IDLE, 0.0, 0.0, 0.0
+	DbRotateObject SHD_IDLE, 0.0, 180.0, 0.0
+	DbTextureObject SHD_IDLE, 13
+	HideShadowLimbs SHD_IDLE
+
+	Local s2 = DbLoadObject(SHD_WALK, "obj/ScorpWalk.x")
+	shdWalkEnt = s2
+	DbSetObjectFlags SHD_WALK, 1, 1, 0
+	SetEntityParent ObjRoot(SHD_WALK), ObjRoot(4)
+	DbPositionObject SHD_WALK, 0.0, 0.0, 0.0
+	DbRotateObject SHD_WALK, 0.0, 180.0, 0.0
+	DbTextureObject SHD_WALK, 13
+	HideShadowLimbs SHD_WALK
+	DbHideObject SHD_WALK
+
+	DbScaleObject 4, 100.0, 1.0, 100.0
+	DbPositionObject 4, 0.0, -280.0, 0.0
+EndFunction
+
+Function HideShadowLimbs(id)
+	DbHideModelLimb id, 1
+	DbHideModelLimb id, 2
+	DbHideModelLimb id, 3
+	DbHideModelLimb id, 5
+	DbHideModelLimb id, 6
+	DbHideModelLimb id, 7
+	Local l = 12
+	While l <= 20
+		DbHideModelLimb id, l
+		l = l + 1
+	Wend
+EndFunction
+
+Function SetupSounds()
+	DbLoadSound 1, "snd/rain.wav", 1, 11025.0
+	DbSoundSetRadius 1, 5000.0
+	DbPositionSound 1, 0.0, 10.0, 0.0
+	DbSetSoundSpeed 1, 3500.0
+	DbLoopSound 1
+
+	DbLoadSound 2, "snd/splash.wav", 0, 11025.0
+	DbSetSoundSpeed 2, 7000.0
+	DbSetSoundVolume 2, 85.0
+
+	DbLoadSound 3, "snd/bang.wav", 1, 11025.0
+	DbSoundSetRadius 3, 5000.0
+	DbSetSoundVolume 3, 95.0
+
+	DbLoadSound 4, "snd/chain.wav", 1, 11025.0
+	DbSoundSetRadius 4, 5000.0
+	DbSetSoundVolume 4, 90.0
+	DbPositionSound 4, -1200.0, 0.0, 0.0
+EndFunction
+
+Function SetupRoom()
+	LoadRoomImages()
+	SetupDome()
+	BuildFloor()
+	SetupRoomObjects()
+	SetupScorpions()
+	SetupSounds()
+	SetFog COLOR_BLACK, 0.0, 3000.0
+	DbSetAmbient 30.0
+	lastAmb = 30
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Gameplay subroutines
+' ---------------------------------------------------------------------------
+
+Function HandlePlayerSpeed#(sp#, actionmode)
+	If actionmode = 1 Or actionmode = 2 Then
+		sp# = sp# + 5.0
+		If actionmode = 1 And sp# > 30.0 Then sp# = 30.0
+		If actionmode = 2 And sp# > 30.0 Then sp# = 30.0
+	Else
+		sp# = sp# - 5.0
+		If sp# < 0.0 Then sp# = 0.0
+	EndIf
+	Return sp#
+EndFunction
+
+Function RoomInitAnim()
+	rPlaying = 0
+	rLooping = 0
+	rLoopStart = 0
+	rEnd = 20
+	rFrame# = 0.0
+	rSpeed# = 1.0
+	rInterp# = 1.0
+	rSlerp = 0
+	rSlerpStart# = 0.0
+	rSlerpEnd# = 0.0
+	rSlerpTime# = 0.0
+EndFunction
+
+Function RoomStopAnim()
+	rPlaying = 0
+	rLooping = 0
+EndFunction
+
+Function RoomSetInterp(pct)
+	rInterp# = Float(pct) / 100.0
+	If pct = 100 Then rSlerp = 0
+EndFunction
+
+Function RoomSetFrame(frame#)
+	If rInterp# >= 1.0 Or rPlaying = 1 Then
+		rFrame# = frame#
+		rSlerp = 0
+	Else
+		rSlerp = 1
+		rSlerpStart# = rFrame#
+		rSlerpEnd# = frame#
+		rSlerpTime# = 0.0
+	EndIf
+EndFunction
+
+Function RoomLoopRange(st, en)
+	rPlaying = 1
+	rLooping = 1
+	rLoopStart = st
+	rEnd = en
+	If rFrame# < Float(st) Then rFrame# = Float(st)
+	If rFrame# > Float(en) Then rFrame# = Float(st)
+EndFunction
+
+Function RoomSetSpeed(sv)
+	rSpeed# = Float(sv) / 100.0
+EndFunction
+
+Function RoomFrame#()
+	Return rFrame#
+EndFunction
+
+Function ApplyRoomAnimFrame(frame#)
+	Local f# = frame#
+	If frame# < 100.0 Then
+		DbShowObject PLR_IDLE
+		DbHideObject PLR_WALK
+		DbShowObject SHD_IDLE
+		DbHideObject SHD_WALK
+		If f# < 0.0 Then f# = 0.0
+		If f# > 20.0 Then f# = 20.0
+		SetModelFrame plrIdleEnt, f#
+		SetModelFrame shdIdleEnt, f#
+	Else
+		DbHideObject PLR_IDLE
+		DbShowObject PLR_WALK
+		DbHideObject SHD_IDLE
+		DbShowObject SHD_WALK
+		f# = frame# - 100.0
+		If f# < 0.0 Then f# = 0.0
+		If f# > 15.0 Then f# = 15.0
+		SetModelFrame plrWalkEnt, f#
+		SetModelFrame shdWalkEnt, f#
+	EndIf
+EndFunction
+
+Function UpdateRoomAnims()
+	Local disp# = rFrame#
+	If rPlaying = 1 Then
+		rFrame# = rFrame# + rSpeed#
+		If rFrame# >= Float(rEnd) Then
+			If rLooping = 0 Then
+				rFrame# = Float(rEnd)
+				rPlaying = 0
+			Else
+				rFrame# = Float(rLoopStart)
+			EndIf
+		EndIf
+		disp# = rFrame#
+	ElseIf rSlerp = 1 Then
+		rSlerpTime# = rSlerpTime# + rInterp#
+		If rSlerpTime# >= 1.0 Then
+			rSlerp = 0
+			rFrame# = rSlerpEnd#
+			disp# = rFrame#
+		Else
+			Local t# = rSlerpTime#
+			t# = t# * t# * (3.0 - 2.0 * t#)
+			disp# = rSlerpStart# + (rSlerpEnd# - rSlerpStart#) * t#
+		EndIf
+	EndIf
+	ApplyRoomAnimFrame disp#
+EndFunction
+
+Function HandlePlayerAnim(actionmode, subactionmode)
+	If smoothing = 0 Then
+		If actionmode > 0 Or subactionmode > 0 Then
+			If RoomFrame#() < 100.0 Or RoomFrame#() > 115.0 Then
+				animStart = 100
+				newanim = 2
+				smoothing = 4
+				DbLoopSound 2
+				DbSetSoundSpeed 2, Float(8500 + DbRnd(1500))
+			EndIf
+			If DbRnd(4) = 0 Then DbSetSoundSpeed 2, Float(8500 + DbRnd(1500))
+		Else
+			If RoomFrame#() > 25.0 Then
+				animStart = 0
+				newanim = 1
+				smoothing = 4
+			EndIf
+		EndIf
+
+		If smoothing > 0 Then
+			RoomStopAnim()
+			RoomSetInterp 25
+			RoomSetFrame Float(animStart)
+		EndIf
+	EndIf
+
+	If newanim > 0 Then
+		If smoothing = 0 Then
+			If newanim = 1 Then
+				animLength = 20
+				animSpeed = 10
+			EndIf
+			If newanim = 2 Then
+				animLength = 15
+				animSpeed = 50
+			EndIf
+			RoomSetInterp 100
+			RoomSetFrame Float(animStart)
+			RoomLoopRange animStart, animStart + animLength
+			RoomSetSpeed animSpeed
+			If newanim = 2 Then
+				DbLoopSound 2
+			Else
+				DbPlaySound 2
+				DbSetSoundSpeed 2, 8400.0
+			EndIf
+			newanim = 0
+		Else
+			smoothing = smoothing - 1
+		EndIf
+	EndIf
+EndFunction
+
+Function HandlePlayer(px#, pz#, pa#, actionmode, subactionmode)
+	HandlePlayerAnim actionmode, subactionmode
+	DbPositionObject 101, px#, 0.0, pz#
+	DbYRotateObject 101, pa#
+	DbPositionListener px# / 100.0, 0.0, pz# / 100.0
+	DbRotateListener 0.0, DbWrapValue#(360.0 - pa#), 0.0
+EndFunction
+
+Function HandleCamera(px#, pz#, pa#)
+	Local ca# = DbWrapValue#(pa# + 180.0)
+	Local cx# = DbNewX#(px#, ca#, scdis#)
+	Local cz# = DbNewZ#(pz#, ca#, scdis#)
+	Local oldx# = scx#
+	Local oldz# = scz#
+
+	Local diff# = (scx# - cx#) / 6.0
+	scx# = scx# - diff#
+	diff# = (scz# - cz#) / 6.0
+	scz# = scz# - diff#
+	sca# = DbCurveAngle#(pa#, sca#, 6.0)
+
+	Local hit = WallHit(scx#, scz#, 75.0)
+	If hit >= 0 Then
+		cdis# = 100.0
+		If WallHit(scx#, oldz#, 75.0) < 0 Then
+			scx# = oldx#
+		Else
+			If WallHit(oldx#, scz#, 75.0) < 0 Then
+				scz# = oldz#
+			Else
+				scx# = oldx#
+				scz# = oldz#
+			EndIf
+		EndIf
+	Else
+		If cdis# < 500.0 Then
+			cdis# = cdis# + 50.0
+			If cdis# > 500.0 Then cdis# = 500.0
+		EndIf
+	EndIf
+
+	diff# = (scdis# - cdis#) / 6.0
+	scdis# = scdis# - diff#
+
+	SetEntityPosition cam, scx#, -50.0, scz#
+	PointCameraAt cam, DbPositionObjectX#(101), DbPositionObjectY#(101) - 100.0, DbPositionObjectZ#(101)
+EndFunction
+
+Function HandlePlayerShadow(px#, pz#, pa#)
+	DbPositionObject 4, px#, -280.0, pz#
+	DbYRotateObject 4, pa#
+EndFunction
+
+Function HandleEffects()
+	DbScrollObjectTexture 2, 0.0, -0.02
+	wr# = DbWrapValue#(wr# + 1.0)
+	DbYRotateObject 3, wr#
+	wh# = DbWrapValue#(wh# + 8.0)
+	DbPositionObject 3, 0.0, -250.0 + Cos(wh#) * 9.0, 0.0
+EndFunction
+
+Function MakeRipple()
+	Local r = 1
+	While ripple#(r) > 0.0 And r < 5
+		r = r + 1
+	Wend
+	If r <= 5 Then
+		Local oz# = -48.0
+		Local ox# = -70.0
+		oz# = oz# + Float(DbRnd(2)) * 50.0
+		ox# = ox# + Float(DbRnd(1)) * 140.0
+		Local tx# = (Cos(a#) * ox#) + (Sin(a#) * oz#)
+		Local tz# = (Cos(a#) * oz#) - (Sin(a#) * ox#)
+		Local rx# = x# + tx#
+		Local rz# = z# + tz#
+		Local oid = 10 + r
+		DbPositionObject oid, rx#, -225.0, rz#
+		DbYRotateObject oid, a#
+		DbTextureObject oid, 17
+		DbShowObject oid
+		ripple#(r) = 1.0
+	EndIf
+EndFunction
+
+Function ControlRipple()
+	Local r = 1
+	While r <= 10
+		Local oid = 10 + r
+		If DbObjectVisible(oid) = 1 Then
+			DbTextureObject oid, 16 + DbTrunc(ripple#(r))
+			ripple#(r) = ripple#(r) + 0.5
+			If ripple#(r) >= 4.4 Then
+				ripple#(r) = 0.0
+				DbHideObject oid
+			EndIf
+		EndIf
+		DbPositionObject oid, DbPositionObjectX#(oid), -250.0 + (Cos(wh#) * 9.0), DbPositionObjectZ#(oid)
+		r = r + 1
+	Wend
+EndFunction
+
+Function HandleBouncer()
+	wh# = DbWrapValue#(wh# + 8.0)
+	Local col = 0
+	Local ballX# = DbPositionObjectX#(21)
+	Local ballZ# = DbPositionObjectZ#(21)
+	If WallHit(ballX#, ballZ#, 50.0) >= 0 Then
+		col = 5
+	Else
+		Local pdx# = ballX# - x#
+		Local pdz# = ballZ# - z#
+		If Sqr(pdx# * pdx# + pdz# * pdz#) < 200.0 And Abs(DbPositionObjectY#(21) + 300.0) < 140.0 Then col = 102
+	EndIf
+
+	If col = 102 Then
+		by# = 3.0 + (spd# / 5.0)
+		ix# = (DbPositionObjectX#(21) - x#) / ((35.0 - spd#) / 1.5)
+		iz# = (DbPositionObjectZ#(21) - z#) / ((35.0 - spd#) / 1.5)
+		benergy = 5
+		DbPositionSound 3, DbPositionObjectX#(21), 0.0, DbPositionObjectZ#(21)
+		DbPlaySound 3
+		DbSetSoundVolume 3, Float(95 - (benergy * 2))
+	EndIf
+	If col = 5 Then
+		bx# = DbPositionObjectX#(21)
+		bz# = DbPositionObjectZ#(21)
+		Local ba# = DbWrapValue#(DbAtanFull#(bx#, bz#) + 180.0)
+		Local is# = Sqr((ix# * ix#) + (iz# * iz#)) / 1.5
+		ix# = Sin(ba#) * is#
+		iz# = Cos(ba#) * is#
+		by# = by# + 2.0
+		benergy = benergy + 1
+		DbPositionSound 3, bx#, 0.0, bz#
+		DbPlaySound 3
+		Local vol = 95 - (benergy * 2)
+		If vol < 1 Then vol = 0
+		If vol > 100 Then vol = 100
+		DbSetSoundVolume 3, Float(vol)
+	EndIf
+
+	bx# = DbPositionObjectX#(21)
+	bz# = DbPositionObjectZ#(21)
+	If benergy > 0 Then
+		bx# = bx# + ix#
+		bz# = bz# + iz#
+		ix# = ix# * 0.95
+		iz# = iz# * 0.95
+		Local bynew# = DbPositionObjectY#(21) + by#
+		DbPositionObject 21, bx#, bynew#, bz#
+		DbPositionObject 22, bx#, -280.0, bz#
+		DbPositionSound 3, bx#, 0.0, bz#
+		by# = by# - 1.0
+		If by# < ((Float(benergy) * 2.0) * -1.0) Then by# = (Float(benergy) * 2.0) * -1.0
+		If DbPositionObjectY#(21) < -250.0 Then
+			by# = (by# * 0.75) * -1.0
+			benergy = benergy - 1
+			DbPlaySound 3
+			Local svol = 95 - (benergy * 2)
+			If svol < 0 Then svol = 0
+			If svol > 100 Then svol = 100
+			DbSetSoundVolume 3, Float(svol)
+			If benergy = 0 Then bfloat# = DbPositionObjectY#(21)
+		EndIf
+	Else
+		Local diff# = ((-250.0 + (Cos(wh#) * 9.0)) - bfloat#) / 12.0
+		bfloat# = bfloat# + diff#
+		DbPositionObject 21, bx#, bfloat#, bz#
+		DbPositionObject 22, bx#, -280.0, bz#
+		by# = 0.0
+	EndIf
+
+	Local r = 9
+	If ripple#(r) = 0.0 And DbPositionObjectY#(21) < -210.0 Then
+		DbPositionObject 10 + r, bx#, -225.0, bz#
+		DbTextureObject 10 + r, 17
+		DbShowObject 10 + r
+		ripple#(r) = 1.0
+	EndIf
+
+	Local bdiff# = (by# - boing#) / 6.0
+	boing# = boing# + bdiff#
+	DbScaleObject 21, 100.0, 90.0 + (boing# * 4.0), 100.0
+	DbScaleObject 22, 90.0 - (boing# * 2.0) + (Cos(wh#) * 9.0), 90.0 - (boing# * 2.0) + (Cos(wh#) * 9.0), 100.0
+EndFunction
+
+Function HandleFaceFading()
+	sl# = DbWrapValue#(sl# + 16.0)
+	DbYRotateObject 203, sl#
+
+	If lf = 0 Then
+		fd = fd + 1
+		DbFadeObject 203, 80.0
+		If fd = 10 Then lf = 1
+	Else
+		fd = fd - 1
+		DbFadeObject 203, 125.0
+		If fd = 0 Then lf = 0
+	EndIf
+
+	Local dx# = x# - 800.0
+	Local dist# = Sqr((dx# * dx#) + (z# * z#))
+	Local py# = 0.0
+	If dist# < 400.0 Then
+		py# = DbPositionObjectY#(36) + 5.0
+		DbPositionObject 36, -1290.0, py#, 0.0
+		If DbPositionObjectY#(36) > 500.0 Then
+			DbPositionObject 36, -1290.0, 500.0, 0.0
+			DbStopSound 4
+			chl = 0
+		Else
+			If chl = 0 Then
+				DbLoopSound 4
+				DbSetSoundSpeed 4, 12000.0
+				chl = 1
+			EndIf
+		EndIf
+	Else
+		py# = DbPositionObjectY#(36) - 10.0
+		DbPositionObject 36, -1290.0, py#, 0.0
+		If DbPositionObjectY#(36) < 160.0 Then
+			DbPositionObject 36, -1290.0, 160.0, 0.0
+			DbStopSound 4
+			chl = 0
+		Else
+			If chl = 0 Then
+				DbLoopSound 4
+				DbSetSoundSpeed 4, 15000.0
+				chl = 1
+			EndIf
+		EndIf
+	EndIf
+EndFunction
+
+Function HandleDrips()
+	Local d = 1
+	While d <= 3
+		If drip(d) = 0 And DbRnd(20) = 0 Then
+			drip(d) = 1
+			Local px# = -700.0 + Float(DbRnd(1400))
+			Local pz# = -700.0 + Float(DbRnd(1400))
+			DbPositionObject 7 + d, px#, 1000.0, pz#
+			DbShowObject 7 + d
+		Else
+			If drip(d) = 1 Then
+				Local ny# = DbPositionObjectY#(7 + d) - 100.0
+				DbPositionObject 7 + d, DbPositionObjectX#(7 + d), ny#, DbPositionObjectZ#(7 + d)
+				If DbPositionObjectY#(7 + d) < -300.0 Then
+					drip(d) = 0
+					DbHideObject 7 + d
+					Local r = 5 + d
+					DbPositionObject 10 + r, DbPositionObjectX#(7 + d), -225.0, DbPositionObjectZ#(7 + d)
+					DbTextureObject 10 + r, 17
+					DbShowObject 10 + r
+					ripple#(r) = 1.0
+				EndIf
+			EndIf
+		EndIf
+		d = d + 1
+	Wend
+EndFunction
+
+Function HandleFaceDecals()
+	Local dx# = EntityX(cam)
+	Local dz# = EntityZ(cam)
+	Local fa# = DbWrapValue#(DbAtanFull#(dx#, dz#) + 180.0)
+	DbYRotateObject 7, DbWrapValue#(fa#)
+EndFunction
+
+Function HandleAmbience()
+	Local dist# = Sqr(Abs(x# * x#) + Abs(z# * z#))
+	curAmb = DbTrunc(20.0 + (dist# / 40.0))
+	If curAmb <> lastAmb Then
+		lastAmb = curAmb
+		DbSetAmbient Float(curAmb)
+	EndIf
+EndFunction
+
+' ---------------------------------------------------------------------------
+' Main program
+' ---------------------------------------------------------------------------
+
+DbInit
+SetScreenFPS ROOM_FPS
+SetCursorVisible False
+
+cam = CreateCamera()
+SetCameraClearColor cam, COLOR_BLACK
+SetCameraFOV cam, 61.93
+SetCameraRange cam, 1.0, 5000.0
+
+InitWalls()
+SetupRoom()
+
+' Start player at default position
+forceactive = 0
+a# = 90.0
+x# = 150.0
+z# = 0.0
+RoomInitAnim()
+UpdateRoomAnims()
+
+While Not ScreenShouldClose() And Not KeyHit(KEY_ESC)
+	mainaction = 0
+	subaction = 0
+	If KeyDown(KEY_UP) Then mainaction = 1
+	If KeyDown(KEY_DOWN) Then mainaction = 2
+	If KeyDown(KEY_LEFT) Then
+		subaction = 3
+		a# = DbWrapValue#(a# - 6.0)
+	EndIf
+	If KeyDown(KEY_RIGHT) Then
+		subaction = 4
+		a# = DbWrapValue#(a# + 6.0)
+	EndIf
+
+	If NumJoysticks() > 0 Then
+		Local jy# = JoystickAxis(1, 1) * 1000.0
+		Local jx# = JoystickAxis(1, 0) * 1000.0
+		If jy# < -500.0 Then mainaction = 1
+		If jy# > 500.0 Then mainaction = 2
+		If jx# < -300.0 Then
+			subaction = 3
+			a# = DbWrapValue#(a# - 6.0)
+		EndIf
+		If jx# > 300.0 Then
+			subaction = 4
+			a# = DbWrapValue#(a# + 6.0)
+		EndIf
+	EndIf
+
+	spd# = HandlePlayerSpeed#(spd#, mainaction)
+	If mainaction >= 1 And mainaction <= 4 Then
+		Local oldx# = x#
+		Local oldz# = z#
+		If mainaction = 1 Then
+			x# = DbNewX#(x#, a#, spd#)
+			z# = DbNewZ#(z#, a#, spd#)
+		EndIf
+		If mainaction = 2 Then
+			x# = DbNewX#(x#, a#, spd# * -1.0)
+			z# = DbNewZ#(z#, a#, spd# * -1.0)
+		EndIf
+		If PlayerHitsWall(x#, z#) = 1 Then
+			If PlayerHitsWall(x#, oldz#) = 0 Then
+				z# = oldz#
+			Else
+				If PlayerHitsWall(oldx#, z#) = 0 Then
+					x# = oldx#
+				Else
+					x# = oldx#
+					z# = oldz#
+				EndIf
+			EndIf
+		EndIf
+	EndIf
+
+	If mainaction > 0 Or subaction > 0 Then MakeRipple()
+	HandlePlayer x#, z#, a#, mainaction, subaction
+	HandleCamera x#, z#, a#
+	HandlePlayerShadow x#, z#, a#
+	HandleEffects()
+	HandleBouncer()
+	HandleFaceFading()
+	HandleDrips()
+	HandleFaceDecals()
+	HandleAmbience()
+	ControlRipple()
+
+	UpdateRoomAnims()
+
+	DrawWorld
+	RefreshScreen
+Wend
+End 0
