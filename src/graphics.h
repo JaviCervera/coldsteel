@@ -10,6 +10,8 @@ extern "C"
 {
 #endif
 
+  struct Font;
+
   /**
    * Sets the render target texture.
    *
@@ -73,6 +75,86 @@ extern "C"
   EXPORT void CALL DrawOval(int x, int y, int width, int height, int color);
 
   /**
+   * Draws a texture at a 2D screen position at full size and full opacity.
+   *
+   * @param tex The texture to draw.
+   * @param x The destination X position in screen pixels.
+   * @param y The destination Y position in screen pixels.
+   */
+  EXPORT void CALL DrawTexture(ITexture *tex, int x, int y);
+
+  /**
+   * Draws a texture scaled to a destination size with a color tint.
+   *
+   * @param tex The texture to draw.
+   * @param x The destination X position in screen pixels.
+   * @param y The destination Y position in screen pixels.
+   * @param width The destination width in pixels.
+   * @param height The destination height in pixels.
+   * @param color The color tint and alpha to apply.
+   */
+  EXPORT void CALL DrawTextureEx(ITexture *tex, int x, int y, int width, int height, int color);
+
+  /**
+   * Draws a sub-region of a texture to a destination rectangle with a color tint.
+   *
+   * @param tex The texture to draw.
+   * @param src_x The source X position in texture pixels.
+   * @param src_y The source Y position in texture pixels.
+   * @param src_width The source width in texture pixels.
+   * @param src_height The source height in texture pixels.
+   * @param dst_x The destination X position in screen pixels.
+   * @param dst_y The destination Y position in screen pixels.
+   * @param dst_width The destination width in screen pixels.
+   * @param dst_height The destination height in screen pixels.
+   * @param color The color tint and alpha to apply.
+   */
+  EXPORT void CALL DrawTextureEx2(ITexture *tex, int src_x, int src_y, int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height, int color);
+
+  /**
+   * Draws text on the screen using the given font.
+   *
+   * @param font The font to use for drawing.
+   * @param text The text to draw.
+   * @param x The screen X position.
+   * @param y The screen Y position.
+   * @param color The text color.
+   */
+  EXPORT void CALL DrawText(Font *font, const char *text, int x, int y, int color);
+
+  /**
+   * Sets the font used by Print. Passing NULL or 0 restores the built-in font.
+   *
+   * @param font The font to use for printing, or NULL for the built-in font.
+   */
+  EXPORT void CALL SetPrintFont(Font *font);
+
+  /**
+   * Sets the text color used by subsequent Print calls. The default is COLOR_WHITE.
+   *
+   * @param color The text color.
+   */
+  EXPORT void CALL SetPrintColor(int color);
+
+  /**
+   * Sets the screen position used by subsequent Print calls.
+   * ClearScreen resets the print location to 0, 0.
+   *
+   * @param x The screen X position.
+   * @param y The screen Y position.
+   */
+  EXPORT void CALL SetPrintLocation(int x, int y);
+
+  /**
+   * Prints a line of text at the current print location using the selected print font and color.
+   * After printing, the print Y position is advanced by the selected font's line height.
+   * Use SetPrintFont, SetPrintColor and SetPrintLocation to configure printing.
+   *
+   * @param message The text to print.
+   */
+  EXPORT void CALL Print(const char *message);
+
+  /**
    * Draws a 3D line between two world-space points.
    *
    * @param x1 The first point X coordinate.
@@ -84,6 +166,10 @@ extern "C"
    * @param color The line color.
    */
   EXPORT void CALL Draw3DLine(float x1, float y1, float z1, float x2, float y2, float z2, int color);
+
+#ifndef SWIG
+  void _ResetPrintLocation();
+#endif
 
 #ifdef __cplusplus
 } /* extern "C" */

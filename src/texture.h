@@ -56,43 +56,6 @@ extern "C"
   EXPORT void CALL ClearTextureCache();
 
   /**
-   * Draws a texture at a 2D screen position at full size and full opacity.
-   *
-   * @param tex The texture to draw.
-   * @param x The destination X position in screen pixels.
-   * @param y The destination Y position in screen pixels.
-   */
-  EXPORT void CALL DrawTexture(ITexture *tex, int x, int y);
-
-  /**
-   * Draws a texture scaled to a destination size with a color tint.
-   *
-   * @param tex The texture to draw.
-   * @param x The destination X position in screen pixels.
-   * @param y The destination Y position in screen pixels.
-   * @param width The destination width in pixels.
-   * @param height The destination height in pixels.
-   * @param color The color tint and alpha to apply.
-   */
-  EXPORT void CALL DrawTextureEx(ITexture *tex, int x, int y, int width, int height, int color);
-
-  /**
-   * Draws a sub-region of a texture to a destination rectangle with a color tint.
-   *
-   * @param tex The texture to draw.
-   * @param src_x The source X position in texture pixels.
-   * @param src_y The source Y position in texture pixels.
-   * @param src_width The source width in texture pixels.
-   * @param src_height The source height in texture pixels.
-   * @param dst_x The destination X position in screen pixels.
-   * @param dst_y The destination Y position in screen pixels.
-   * @param dst_width The destination width in screen pixels.
-   * @param dst_height The destination height in screen pixels.
-   * @param color The color tint and alpha to apply.
-   */
-  EXPORT void CALL DrawTextureEx2(ITexture *tex, int src_x, int src_y, int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height, int color);
-
-  /**
    * Locks a texture for direct pixel access.
    *
    * @param tex The texture to lock.

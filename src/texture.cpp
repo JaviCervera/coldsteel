@@ -40,27 +40,6 @@ extern "C"
     _Device()->getVideoDriver()->removeAllTextures();
   }
 
-  EXPORT void CALL DrawTexture(ITexture *tex, int x, int y)
-  {
-    _Device()->getVideoDriver()->draw2DImage(tex, vector2di(x, y));
-    DrawTextureEx(tex, x, y, tex->getOriginalSize().Width, tex->getOriginalSize().Height, RGB(255, 255, 255));
-  }
-
-  EXPORT void CALL DrawTextureEx(ITexture *tex, int x, int y, int width, int height, int color)
-  {
-    DrawTextureEx2(tex, 0, 0, tex->getSize().Width, tex->getSize().Height, x, y, width, height, color);
-  }
-
-  EXPORT void CALL DrawTextureEx2(ITexture *tex, int src_x, int src_y, int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height, int color)
-  {
-    const SColor col = _Color(color);
-    const SColor colors[] = {col, col, col, col};
-    _Device()->getVideoDriver()->draw2DImage(
-        tex,
-        recti(dst_x, dst_y, dst_x + dst_width, dst_y + dst_height),
-        recti(src_x, src_y, src_x + src_width, src_y + src_height), NULL, colors, true);
-  }
-
   EXPORT void *CALL LockTexture(ITexture *tex)
   {
     return tex->lock();

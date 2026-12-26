@@ -1,5 +1,6 @@
 #include "color.h"
 #include "core.h"
+#include "font.h"
 #include "graphics.h"
 #include "math.h"
 #include "screen.h"
@@ -8,6 +9,19 @@
 
 namespace
 {
+
+IGUIFont *_AsIrrFont(Font *font)
+{
+  if (font)
+    return reinterpret_cast<IGUIFont *>(font);
+  IGUIEnvironment *env = _Device()->getGUIEnvironment();
+  return env ? env->getBuiltInFont() : NULL;
+}
+
+Font *_printFont = NULL;
+int _printX = 0;
+int _printY = 0;
+int _printColor = COLOR_WHITE;
 
 void DrawOvalScanlines(IVideoDriver *driver, int x, int y, int width, int height,
                        const SColor &color)
@@ -131,5 +145,70 @@ extern "C"
     _Device()->getVideoDriver()->setMaterial(mat);
     _Device()->getVideoDriver()->draw3DLine(vector3df(x1, y1, z1), vector3df(x2, y2, z2), _Color(color));
   }
+
+  EXPORT void CALL DrawTexture(ITexture *tex, int x, int y)
+  {
+    _Device()->getVideoDriver()->draw2DImage(tex, vector2di(x, y));
+    DrawTextureEx(tex, x, y, tex->getOriginalSize().Width, tex->getOriginalSize().Height, RGB(255, 255, 255));
+  }
+
+  EXPORT void CALL DrawTextureEx(ITexture *tex, int x, int y, int width, int height, int color)
+  {
+    DrawTextureEx2(tex, 0, 0, tex->getSize().Width, tex->getSize().Height, x, y, width, height, color);
+  }
+
+  EXPORT void CALL DrawTextureEx2(ITexture *tex, int src_x, int src_y, int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height, int color)
+  {
+    const SColor col = _Color(color);
+    const SColor colors[] = {col, col, col, col};
+    _Device()->getVideoDriver()->draw2DImage(
+        tex,
+        recti(dst_x, dst_y, dst_x + dst_width, dst_y + dst_height),
+        recti(src_x, src_y, src_x + src_width, src_y + src_height), NULL, colors, true);
+  }
+
+  EXPORT void CALL DrawText(Font *font, const char *text, int x, int y, int color)
+  {
+    IGUIFont *f = _AsIrrFont(font);
+    if (!f) return;
+    dimension2du dim = f->getDimension(_WSTR(text));
+    f->draw(_WSTR(text), rect<s32>(x, y, x + (s32)dim.Width, y + (s32)dim.Height), _Color(color), false, false, NULL);
+  }
+
+  EXPORT void CALL SetPrintFont(Font *font)
+  {
+    _printFont = font;
+  }
+
+  EXPORT void CALL SetPrintColor(int color)
+  {
+    _printColor = color;
+  }
+
+  EXPORT void CALL SetPrintLocation(int x, int y)
+  {
+    _printX = x;
+    _printY = y;
+  }
+
+  EXPORT void CALL Print(const char *message)
+  {
+    IGUIFont *f = _AsIrrFont(_printFont);
+    if (!f) return;
+    const wchar_t *text = _WSTR(message ? message : "");
+    dimension2du dim = f->getDimension(text);
+    f->draw(text, rect<s32>(_printX, _printY, _printX + (s32)dim.Width,
+                            _printY + (s32)dim.Height),
+            _Color(_printColor), false, false, NULL);
+    _printY += (int)f->getDimension(_WSTR("Mg")).Height;
+  }
+
+#ifndef SWIG
+  void _ResetPrintLocation()
+  {
+    _printX = 0;
+    _printY = 0;
+  }
+#endif
 
 } // extern "C"
