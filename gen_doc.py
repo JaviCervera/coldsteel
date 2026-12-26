@@ -156,7 +156,10 @@ def add_list_item(lines, text):
 def module_page(module, file, module_files, function_files):
   module_name = module.capitalize()
   lines = []
-  lines.extend(wrap_markup(f'[Home](../home.md) > {module_name}', subsequent_indent='  '))
+  lines.extend(wrap_markup(
+    f'[Home](../home.md) > [Command Reference](main.md) > {module_name}',
+    subsequent_indent='  '
+  ))
   lines.append('')
 
   add_paragraph(lines, file.description)
@@ -184,10 +187,11 @@ def function_page(module, func, module_files, function_file):
   lines = []
   breadcrumb = (
     f'[Home](../home.md) > '
+    f'[Command Reference](main.md) > '
     f'[{module_name}]({module_files[module]}) > '
     f'{func.name}'
   )
-  lines.extend(wrap_markup(breadcrumb, subsequent_indent='  '))
+  lines.append(breadcrumb)
   lines.append('')
   lines.append('```')
   lines.append(function_signature(func))
