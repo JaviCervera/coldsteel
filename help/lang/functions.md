@@ -1,4 +1,4 @@
-[Index](../index.md) > [Language Reference](index.md) > Functions
+[Home](../home.md) > [Language Reference](index.md) > Functions
 
 # Functions
 

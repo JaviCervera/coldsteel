@@ -1,4 +1,4 @@
-[Index](../index.md) > [Language Reference](index.md) > Basic Data Types
+[Home](../home.md) > [Language Reference](index.md) > Basic Data Types
 
 # Basic Data Types
 

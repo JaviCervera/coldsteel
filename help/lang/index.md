@@ -1,4 +1,4 @@
-[Index](../index.md) > Language Reference
+[Home](../home.md) > Language Reference
 
 # SteelBasic Language Reference
 

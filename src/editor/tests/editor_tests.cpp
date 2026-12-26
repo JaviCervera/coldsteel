@@ -731,22 +731,22 @@ static void testFileUtils()
   CHECK_TEXT(resolvePath("main.sb", "").c_str(), "main.sb");
   CHECK_TEXT(resolvePath("", "/tmp/example").c_str(), "");
 
-  CHECK_TEXT(resolveHelpPage(0, "index.md").c_str(), "index.md");
-  CHECK_TEXT(resolveHelpPage("index.md", "lang/index.md").c_str(), "lang/index.md");
-  CHECK_TEXT(resolveHelpPage("index.md", "api/index.md").c_str(), "api/index.md");
+  CHECK_TEXT(resolveHelpPage(0, "home.md").c_str(), "home.md");
+  CHECK_TEXT(resolveHelpPage("home.md", "lang/index.md").c_str(), "lang/index.md");
+  CHECK_TEXT(resolveHelpPage("home.md", "api/index.md").c_str(), "api/index.md");
   CHECK_TEXT(resolveHelpPage("lang/index.md", "basic_data_types.md").c_str(),
              "lang/basic_data_types.md");
-  CHECK_TEXT(resolveHelpPage("lang/index.md", "../index.md").c_str(), "index.md");
+  CHECK_TEXT(resolveHelpPage("lang/index.md", "../home.md").c_str(), "home.md");
   CHECK_TEXT(resolveHelpPage("api/index.md", "m0000001.md").c_str(), "api/m0000001.md");
-  CHECK_TEXT(resolveHelpPage("api/m0000001.md", "../index.md").c_str(), "index.md");
+  CHECK_TEXT(resolveHelpPage("api/m0000001.md", "../home.md").c_str(), "home.md");
   CHECK_TEXT(resolveHelpPage("api/m0000001.md", "f0000001.md").c_str(), "api/f0000001.md");
-  CHECK_TEXT(resolveHelpPage("index.md", "./api/../api/index.md").c_str(), "api/index.md");
-  CHECK_TEXT(resolveHelpPage("index.md", "api\\index.md").c_str(), "api/index.md");
+  CHECK_TEXT(resolveHelpPage("home.md", "./api/../api/index.md").c_str(), "api/index.md");
+  CHECK_TEXT(resolveHelpPage("home.md", "api\\index.md").c_str(), "api/index.md");
   CHECK_TEXT(resolveHelpPage("api/index.md", "../../outside.md").c_str(), "");
-  CHECK_TEXT(resolveHelpPage("index.md", "../outside.md").c_str(), "");
-  CHECK_TEXT(resolveHelpPage("index.md", "/etc/passwd").c_str(), "");
-  CHECK_TEXT(resolveHelpPage("index.md", "").c_str(), "");
-  CHECK_TEXT(resolveHelpPage("index.md", 0).c_str(), "");
+  CHECK_TEXT(resolveHelpPage("home.md", "../outside.md").c_str(), "");
+  CHECK_TEXT(resolveHelpPage("home.md", "/etc/passwd").c_str(), "");
+  CHECK_TEXT(resolveHelpPage("home.md", "").c_str(), "");
+  CHECK_TEXT(resolveHelpPage("home.md", 0).c_str(), "");
 }
 
 static void checkSpan(const BasicHighlighter &highlighter, int line, int index,
@@ -988,7 +988,7 @@ static void testHelpDocument()
   HelpDocument doc;
   doc.parse(
       "# Title\n\n"
-      "[Index](../index.md) > [Screen](m0000001.md) > OpenScreen\n\n"
+      "[Home](../home.md) > [Screen](m0000001.md) > OpenScreen\n\n"
       "Use `OpenScreen` with [this link](f0000001.md).\n\n"
       "```\n"
       "void OpenScreen(int width)\n"
@@ -998,15 +998,15 @@ static void testHelpDocument()
   CHECK_TEXT(doc.line(0).c_str(), "Title");
   CHECK_TEXT(doc.line(1).c_str(), "=====");
   CHECK_TEXT(doc.line(2).c_str(), "");
-  CHECK_TEXT(doc.line(3).c_str(), "Index > Screen > OpenScreen");
+  CHECK_TEXT(doc.line(3).c_str(), "Home > Screen > OpenScreen");
   CHECK_TEXT(doc.line(5).c_str(), "Use OpenScreen with this link.");
   CHECK_TEXT(doc.line(7).c_str(), "void OpenScreen(int width)");
 
   const irr::core::array<HelpSpan> &breadcrumbSpans = doc.spansForLine(3);
   CHECK(breadcrumbSpans.size() == 2);
-  CHECK(breadcrumbSpans[0].start == 0 && breadcrumbSpans[0].end == 5 &&
+  CHECK(breadcrumbSpans[0].start == 0 && breadcrumbSpans[0].end == 4 &&
         breadcrumbSpans[0].style == HELP_STYLE_LINK);
-  CHECK(breadcrumbSpans[1].start == 8 && breadcrumbSpans[1].end == 14 &&
+  CHECK(breadcrumbSpans[1].start == 7 && breadcrumbSpans[1].end == 13 &&
         breadcrumbSpans[1].style == HELP_STYLE_LINK);
 
   const irr::core::array<HelpSpan> &inlineSpans = doc.spansForLine(5);
@@ -1029,7 +1029,7 @@ static void testHelpDocument()
   CHECK(doc.linkIndexAt(99, 0) == -1);
   irr::core::stringc target;
   CHECK(doc.linkAt(3, 1, target));
-  CHECK_TEXT(target.c_str(), "../index.md");
+  CHECK_TEXT(target.c_str(), "../home.md");
   CHECK(doc.linkAt(3, 10, target));
   CHECK_TEXT(target.c_str(), "m0000001.md");
   CHECK(doc.linkAt(5, 22, target));
@@ -1039,7 +1039,7 @@ static void testHelpDocument()
   CHECK(doc.line(99).size() == 0);
   CHECK(doc.spansForLine(99).size() == 0);
   CHECK_TEXT(doc.displayText().c_str(),
-             "Title\n=====\n\nIndex > Screen > OpenScreen\n\n"
+             "Title\n=====\n\nHome > Screen > OpenScreen\n\n"
              "Use OpenScreen with this link.\n\n"
              "void OpenScreen(int width)\n");
 

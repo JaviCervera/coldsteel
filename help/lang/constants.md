@@ -1,4 +1,4 @@
-[Index](../index.md) > [Language Reference](index.md) > Constants
+[Home](../home.md) > [Language Reference](index.md) > Constants
 
 # Constants
 

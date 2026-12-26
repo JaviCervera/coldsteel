@@ -155,7 +155,7 @@ def add_list_item(lines, text):
 def module_page(module, file, module_files, function_files):
   module_name = module.capitalize()
   lines = []
-  lines.extend(wrap_markup(f'[Index](../index.md) > {module_name}', subsequent_indent='  '))
+  lines.extend(wrap_markup(f'[Home](../home.md) > {module_name}', subsequent_indent='  '))
   lines.append('')
 
   add_paragraph(lines, file.description)
@@ -182,7 +182,7 @@ def function_page(module, func, module_files, function_file):
   module_name = module.capitalize()
   lines = []
   breadcrumb = (
-    f'[Index](../index.md) > '
+    f'[Home](../home.md) > '
     f'[{module_name}]({module_files[module]}) > '
     f'{func.name}'
   )
@@ -217,7 +217,7 @@ def function_page(module, func, module_files, function_file):
 
 def index_page(modules, module_files):
   lines = []
-  lines.extend(wrap_markup('[Index](../index.md) > Command Reference', subsequent_indent='  '))
+  lines.extend(wrap_markup('[Home](../home.md) > Command Reference', subsequent_indent='  '))
   lines.append('')
   lines.append('## Modules')
   lines.append('')
@@ -238,8 +238,8 @@ def clean_old_output():
 
 
 def copy_static_docs():
-  shutil.copyfile(os.path.join(SOURCE_HELP_PATH, 'index.md'),
-                  os.path.join(OUTPUT_PATH, 'index.md'))
+  shutil.copyfile(os.path.join(SOURCE_HELP_PATH, 'home.md'),
+                  os.path.join(OUTPUT_PATH, 'home.md'))
   lang_source = os.path.join(SOURCE_HELP_PATH, 'lang')
   if os.path.isdir(lang_source):
     shutil.copytree(lang_source, os.path.join(OUTPUT_PATH, 'lang'))

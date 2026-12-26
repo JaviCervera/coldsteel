@@ -1,4 +1,4 @@
-[Index](../index.md) > [Language Reference](index.md) > Custom Types
+[Home](../home.md) > [Language Reference](index.md) > Custom Types
 
 # Custom Types
 
