@@ -32,7 +32,7 @@ If you don't supply a type tag the first time a variable is used, the variable d
 
 It is illegal to use the same variable name with a different type. For example, if you already have an integer variable called `name%`, it is illegal to also have a string variable called `name$`.
 
-A variable must be assigned before it is accessed. Otherwise, you'll get a compilation error.
+A variable must be declared before it is read, either with `Local` or `Global`, or by assigning to it first. Declared variables start with a default value (`0`, `0.0`, `""`, or `Null` depending on their type). Reading an undeclared variable is a compilation error.
 
 ## Setting Variables
 
@@ -53,7 +53,7 @@ Similarly, `Local` is used to define local variables:
 Local temp_x=x,temp_y=y
 ```
 
-If you use a variable without defining it as either local or global, it defaults to being local.
+If you assign to a variable without defining it as either `Local` or `Global`, it defaults to being local.
 
 ## Arrays
 

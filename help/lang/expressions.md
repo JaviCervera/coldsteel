@@ -2,43 +2,52 @@
 
 # Expressions
 
-The following operators are supported, listed in order of precedence:
+The following operators are supported.
 
-* `New`, `First`, `Last`: Custom type operators (unary)
-* `Before`, `After`: Object operators (unary)
-* `Int`, `Float`, `Str`: Type conversion operators (unary)
-* `+`, `-`, `~`: Arithmetic posate(?), negate, bitwise complement (unary)
-* `^`: Arithmetic 'to-the-power-of' (binary)
-* `*`, `/`, `Mod`: Arithmetic multiply, divide, remainder (binary)
-* `Shl`, `Shr`, `Sar`: Bitwise shift operators (binary)
-* `+`, `-`: Arithmetic add, subtract (binary)
-* `<`, `>`, `<=`, `>=`, `=`, `<>`: Comparison operators (binary)
-* `And`, `Or`, `Xor`: Bitwise And, Or and Exclusive Or (binary)
-* `Not`: Logical Not (unary)
+Unary operators have the highest precedence:
+
+* `New`, `First`, `Last`: Custom type operators
+* `Before`, `After`: Object list operators
+* `Handle`, `Object:Type`: Object handle operators
+* `Int`, `Float`, `Str`: Type conversion operators
+* `Abs`, `Sgn`: Numeric absolute value and sign operators
+* `+`, `-`, `~`: Unary positive, negate and bitwise complement
+
+Binary operators, from highest to lowest precedence:
+
+* `^`: Arithmetic 'to-the-power-of'
+* `*`, `/`, `Mod`: Arithmetic multiply, divide, remainder
+* `Shl`, `Shr`, `Sar`: Bitwise shift operators
+* `+`, `-`: Arithmetic add, subtract
+* `<`, `>`, `<=`, `>=`, `=`, `<>`: Comparison operators
+* `And`, `Or`, `Xor`: Bitwise And, Or and Exclusive Or
+
+The logical `Not` operator is unary and binds looser than comparisons but tighter than `And`, `Or` and `Xor`. For example, `Not a = b` means `Not (a = b)`.
 
 Unary operators take one operand, while binary operators take two.
 
-Arithmetic operators produce a result of the same type as the operands. For example, adding two integers produces an integer result.
+Arithmetic operators require numeric operands. If both operands have the same numeric type, the result has that type. If one operand is an integer and the other is floating point, the integer is converted to floating point and the result is floating point. The `^` operator always produces a floating point result. Objects, pointers and `Null` cannot be used in arithmetic.
 
-If the operands of a binary arithmetic or comparison operator are not of the same type, one of the operands is converted using the following rules:
+SteelBasic does not perform implicit conversions between strings and numbers:
 
-- If one operand is a custom type object, the other must be an object of the same type, or `Null`.
-  - Else if one operand is a string, the other is converted to a string.
-  - Else if one operand is floating point, the other is converted to floating point.
-  - Else both operands must be integers.
+* Strings and numbers cannot be compared or concatenated with each other.
+* `+` concatenates strings only when both operands are strings.
+* Comparing strings requires both operands to be strings; comparing numbers requires both operands to be numeric.
+* Assignment, function arguments and return values are checked strictly. Integers widen to floating point automatically, but converting floating point to integer requires an explicit `Int()` conversion.
 
-When floating point values are converted to integer, the value is rounded to the nearest integer. When integers and floating point values are converted to strings, a string representation of the value is produced.
+The `Int`, `Float` and `Str` operators convert values:
 
-When strings are converted to integer or floating point values, the string is assumed to contain a representation of a numeric value and converted accordingly. Conversion stops at the first non-numeric character in the string, or at the end of the string.
+* `Int(value)` converts a numeric value to an integer, rounding to the nearest integer with ties rounded to even and clamping to the 32-bit integer range.
+* `Float(value)` converts a numeric value to floating point.
+* `Str(value)` converts an integer to a string. Use `StrF(value)` to convert a floating point value to a string.
+* Use `Val(string)` and `ValF(string)` to convert strings to integers and floating point values. Conversion stops at the first non-numeric character in the string, or at the end of the string.
 
-The only arithmetic operation allowed on string is `+`, which simply concatenates the two operands.
-
-Int, Float and Str can be used to convert values. They may be optionally followed by the appropriate type tag - ie: `Int%`, `Str$` and `Float#`.
+`Int`, `Float` and `Str` may be optionally followed by the appropriate type tag - ie: `Int%`, `Str$` and `Float#`.
 
 Comparison operators always produce an integer result: 1 for true, 0 for false.
 
-If one of the operators is a custom type object, the other must be an object of the same type, or `Null`, and the only comparisons allowed are `=` and `<>`.
+If one of the operands is a custom type object, the other must be an object of the same type, or `Null`, and the only comparisons allowed are `=` and `<>`. Built-in engine handles are plain integers, so they are compared as integer values; `Null` behaves as `0` when compared with an integer handle or assigned to an integer value.
 
-Bitwise and logical operators always convert their operands to integers and produce an integer result.
+The bitwise operators `And`, `Or`, `Xor`, `Shl`, `Shr` and `Sar` require integer operands and produce an integer result.
 
-The `Not` operator returns 0 for a non-zero operand, otherwise 1. When an expression is used to conditionally execute code - for example, in an `If` statement - the result is converted to an integer value. A non-zero result means true, a zero result means false.
+The `Not` operator returns `1` when its operand is false and `0` when it is true. When an expression is used as a condition - for example, in an `If` statement - integers and floating point values are true when non-zero, and strings are true when non-empty. Objects, pointers and `Null` cannot be used directly as conditions; compare them with `Null` using `=` or `<>`.

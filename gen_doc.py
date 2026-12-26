@@ -5,7 +5,9 @@ import xml.etree.ElementTree as ET
 from typing import List
 
 DOCS_PATH = 'doc_out/xml'
+SOURCE_HELP_PATH = 'help'
 OUTPUT_PATH = '_build/help'
+API_PATH = os.path.join(OUTPUT_PATH, 'api')
 PAGE_WIDTH = 78
 
 
@@ -152,8 +154,8 @@ def add_list_item(lines, text):
 
 def module_page(module, file, module_files, function_files):
   module_name = module.capitalize()
-  lines = [f'# {module_name}', '']
-  lines.extend(wrap_markup(f'[Index](index.md) > {module_name}', subsequent_indent='  '))
+  lines = []
+  lines.extend(wrap_markup(f'[Index](../index.md) > {module_name}', subsequent_indent='  '))
   lines.append('')
 
   add_paragraph(lines, file.description)
@@ -178,9 +180,9 @@ def module_page(module, file, module_files, function_files):
 
 def function_page(module, func, module_files, function_file):
   module_name = module.capitalize()
-  lines = [f'# {func.name}', '']
+  lines = []
   breadcrumb = (
-    f'[Index](index.md) > '
+    f'[Index](../index.md) > '
     f'[{module_name}]({module_files[module]}) > '
     f'{func.name}'
   )
@@ -214,8 +216,9 @@ def function_page(module, func, module_files, function_file):
 
 
 def index_page(modules, module_files):
-  lines = ['# SteelBasic documentation', '']
-  add_paragraph(lines, 'Engine reference documentation. Use the links below to browse modules and functions.')
+  lines = []
+  lines.extend(wrap_markup('[Index](../index.md) > Command Reference', subsequent_indent='  '))
+  lines.append('')
   lines.append('## Modules')
   lines.append('')
   for module, _ in modules:
@@ -229,21 +232,23 @@ def write_text(path, content):
 
 
 def clean_old_output():
-  if not os.path.isdir(OUTPUT_PATH):
-    os.makedirs(OUTPUT_PATH, exist_ok=True)
-    return
-  for name in os.listdir(OUTPUT_PATH):
-    path = os.path.join(OUTPUT_PATH, name)
-    if name in ('modules', 'functions') and os.path.isdir(path):
-      shutil.rmtree(path)
-    elif os.path.isfile(path) and (
-      name.endswith('.html') or name.endswith('.txt') or name.endswith('.md')
-    ):
-      os.remove(path)
+  if os.path.isdir(OUTPUT_PATH):
+    shutil.rmtree(OUTPUT_PATH)
+  os.makedirs(OUTPUT_PATH, exist_ok=True)
+
+
+def copy_static_docs():
+  shutil.copyfile(os.path.join(SOURCE_HELP_PATH, 'index.md'),
+                  os.path.join(OUTPUT_PATH, 'index.md'))
+  lang_source = os.path.join(SOURCE_HELP_PATH, 'lang')
+  if os.path.isdir(lang_source):
+    shutil.copytree(lang_source, os.path.join(OUTPUT_PATH, 'lang'))
 
 
 def main():
   clean_old_output()
+  copy_static_docs()
+  os.makedirs(API_PATH, exist_ok=True)
 
   modules = []
   for header in headers_to_parse():
@@ -268,29 +273,31 @@ def main():
   for i, (module, func) in enumerate(all_functions, 1):
     function_files[(module, func.name)] = f'f{i:07d}.md'
 
-  write_text(os.path.join(OUTPUT_PATH, 'index.md'), index_page(modules, module_files))
+  write_text(os.path.join(API_PATH, 'index.md'), index_page(modules, module_files))
   for module, file in modules:
     write_text(
-      os.path.join(OUTPUT_PATH, module_files[module]),
+      os.path.join(API_PATH, module_files[module]),
       module_page(module, file, module_files, function_files)
     )
     for func in file.functions:
       filename = function_files[(module, func.name)]
       write_text(
-        os.path.join(OUTPUT_PATH, filename),
+        os.path.join(API_PATH, filename),
         function_page(module, func, module_files, filename)
       )
 
   symbols = []
   for module, file in modules:
     for constant in file.constants:
-      symbols.append((constant.name, constant_signature(constant), module_files[module]))
+      symbols.append((constant.name, constant_signature(constant),
+                      f'api/{module_files[module]}'))
     for func in file.functions:
-      symbols.append((func.name, function_signature(func), function_files[(module, func.name)]))
+      symbols.append((func.name, function_signature(func),
+                      f'api/{function_files[(module, func.name)]}'))
   symbols.sort(key=lambda item: item[0])
 
   symbol_lines = ['\t'.join(entry) for entry in symbols]
-  write_text(os.path.join(OUTPUT_PATH, 'symbols.txt'), '\n'.join(symbol_lines) + '\n')
+  write_text(os.path.join(API_PATH, 'symbols.txt'), '\n'.join(symbol_lines) + '\n')
 
 
 # -------------------------------------

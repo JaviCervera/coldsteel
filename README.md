@@ -35,10 +35,10 @@ Wend
 
 - `'` line comments and `/* ... */` block comments
 - `;` separates statements on one line
-- Type tags: `#` float (IEEE-754), `$` string, `:Type` opaque/custom types, optional `%` integer
+- Type tags: `#` float (IEEE-754), `$` string, `:Type` custom types, optional `%` integer
 - Single-word closers: `EndIf`, `ElseIf`, `EndFunction`, `EndType`, `EndSelect`
 - `.` accesses fields; `\` and spaced closers are rejected
-- Strict declarations: first assignment declares a local; reading an undeclared or unassigned variable is an error
+- Strict declarations: first assignment declares a local; reading an undeclared variable is an error, while declared variables start at default values
 - Strongly typed values: integers widen to floats automatically, but floats require `Int()` to narrow and number/string conversions require explicit calls (`Str`, `StrF`, `Val`, `ValF`)
 - Built-in `Type` objects and lists, `Dim` arrays, `Data`/`Read`, functions, loops and `End` program termination
 - Engine API and constants are generated from the C headers; language extras such as `Int`, `Float`, `Str`, `Abs`, `Sgn` and `Pi` remain intrinsics
@@ -83,7 +83,7 @@ Build outputs go to `_build/`. Generated sources include:
 - `steelbasic.xml` from `swig -xml -xmllite -c++ steelbasic.i`
 - `_build/sdk/sdk.h` and `src/internal/get_sdk_impl.h` from `SdkBuilder`
 - `src/compiler/blitz/steelbasic_api.c` and `src/lua_wrapper.cc` from `LuaWrapperBuilder`
-- `_build/help` and `_build/help/symbols.txt` from Doxygen plus `gen_doc.py`
+- `_build/help` (including `_build/help/api/symbols.txt`) from `help/`, Doxygen and `gen_doc.py`
 
 ## Examples
 

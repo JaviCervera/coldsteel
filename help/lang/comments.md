@@ -21,14 +21,12 @@ Function Redraw() ' Begin the Redraw Function
 EndFunction
 ```
 
-Multiline comments can be opened with `/*` and closed with `*/`. Multiline comments can be nested:
+Multiline comments can be opened with `/*` and closed with `*/`. They cannot be nested; the first `*/` ends the comment:
 
 ```
 Function Foo()
   /*
   This is a comment
-  /* Nested comment */
-  This is another comment
   */
 EndFunction
 ```

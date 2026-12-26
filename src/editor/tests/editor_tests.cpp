@@ -730,6 +730,23 @@ static void testFileUtils()
   CHECK_TEXT(resolvePath("C:\\main.sb", "/tmp/example").c_str(), "C:\\main.sb");
   CHECK_TEXT(resolvePath("main.sb", "").c_str(), "main.sb");
   CHECK_TEXT(resolvePath("", "/tmp/example").c_str(), "");
+
+  CHECK_TEXT(resolveHelpPage(0, "index.md").c_str(), "index.md");
+  CHECK_TEXT(resolveHelpPage("index.md", "lang/index.md").c_str(), "lang/index.md");
+  CHECK_TEXT(resolveHelpPage("index.md", "api/index.md").c_str(), "api/index.md");
+  CHECK_TEXT(resolveHelpPage("lang/index.md", "basic_data_types.md").c_str(),
+             "lang/basic_data_types.md");
+  CHECK_TEXT(resolveHelpPage("lang/index.md", "../index.md").c_str(), "index.md");
+  CHECK_TEXT(resolveHelpPage("api/index.md", "m0000001.md").c_str(), "api/m0000001.md");
+  CHECK_TEXT(resolveHelpPage("api/m0000001.md", "../index.md").c_str(), "index.md");
+  CHECK_TEXT(resolveHelpPage("api/m0000001.md", "f0000001.md").c_str(), "api/f0000001.md");
+  CHECK_TEXT(resolveHelpPage("index.md", "./api/../api/index.md").c_str(), "api/index.md");
+  CHECK_TEXT(resolveHelpPage("index.md", "api\\index.md").c_str(), "api/index.md");
+  CHECK_TEXT(resolveHelpPage("api/index.md", "../../outside.md").c_str(), "");
+  CHECK_TEXT(resolveHelpPage("index.md", "../outside.md").c_str(), "");
+  CHECK_TEXT(resolveHelpPage("index.md", "/etc/passwd").c_str(), "");
+  CHECK_TEXT(resolveHelpPage("index.md", "").c_str(), "");
+  CHECK_TEXT(resolveHelpPage("index.md", 0).c_str(), "");
 }
 
 static void checkSpan(const BasicHighlighter &highlighter, int line, int index,
@@ -971,7 +988,7 @@ static void testHelpDocument()
   HelpDocument doc;
   doc.parse(
       "# Title\n\n"
-      "[Index](index.md) > [Screen](m0000001.md) > OpenScreen\n\n"
+      "[Index](../index.md) > [Screen](m0000001.md) > OpenScreen\n\n"
       "Use `OpenScreen` with [this link](f0000001.md).\n\n"
       "```\n"
       "void OpenScreen(int width)\n"
@@ -1012,7 +1029,7 @@ static void testHelpDocument()
   CHECK(doc.linkIndexAt(99, 0) == -1);
   irr::core::stringc target;
   CHECK(doc.linkAt(3, 1, target));
-  CHECK_TEXT(target.c_str(), "index.md");
+  CHECK_TEXT(target.c_str(), "../index.md");
   CHECK(doc.linkAt(3, 10, target));
   CHECK_TEXT(target.c_str(), "m0000001.md");
   CHECK(doc.linkAt(5, 22, target));
@@ -1041,15 +1058,15 @@ static void testHelpDocument()
 
   HelpSymbolTable symbols;
   symbols.parse(
-      "OpenScreen\tvoid OpenScreen(int width, int height, int depth, int flags)\tf0000304.md\r\n"
-      "SCREEN_FULLSCREEN\tSCREEN_FULLSCREEN = 1\tm0000025.md\n");
+      "OpenScreen\tvoid OpenScreen(int width, int height, int depth, int flags)\tapi/f0000304.md\r\n"
+      "SCREEN_FULLSCREEN\tSCREEN_FULLSCREEN = 1\tapi/m0000025.md\n");
   const HelpSymbol *symbol = symbols.find("OpenScreen");
   CHECK(symbol != NULL);
   if (symbol)
   {
     CHECK_TEXT(symbol->signature.c_str(),
                "void OpenScreen(int width, int height, int depth, int flags)");
-    CHECK_TEXT(symbol->page.c_str(), "f0000304.md");
+    CHECK_TEXT(symbol->page.c_str(), "api/f0000304.md");
   }
   symbol = symbols.find("SCREEN_FULLSCREEN");
   CHECK(symbol != NULL);

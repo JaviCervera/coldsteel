@@ -1,5 +1,7 @@
 #include "file_utils.h"
 
+#include <irrArray.h>
+
 namespace editor
 {
 
@@ -110,6 +112,69 @@ irr::core::stringc resolvePath(const char *path, const char *cwd)
     result.append(usesBackslash ? '\\' : '/');
   }
   result.append(path);
+  return result;
+}
+
+static int pushHelpSegments(irr::core::array<irr::core::stringc> &segments,
+                            const char *path)
+{
+  if (!path)
+    return 1;
+
+  int i = 0;
+  while (path[i] != '\0')
+  {
+    while (path[i] == '/' || path[i] == '\\')
+      ++i;
+    if (path[i] == '\0')
+      break;
+
+    int start = i;
+    while (path[i] != '\0' && path[i] != '/' && path[i] != '\\')
+      ++i;
+    int length = i - start;
+    if (length == 1 && path[start] == '.')
+      continue;
+    if (length == 2 && path[start] == '.' && path[start + 1] == '.')
+    {
+      if (segments.size() == 0)
+        return 0;
+      segments.erase(segments.size() - 1);
+      continue;
+    }
+
+    irr::core::stringc segment;
+    for (int j = 0; j < length; ++j)
+      segment.append(path[start + j]);
+    segments.push_back(segment);
+  }
+  return 1;
+}
+
+irr::core::stringc resolveHelpPage(const char *currentPage, const char *target)
+{
+  if (!target || !target[0])
+    return irr::core::stringc();
+  if (target[0] == '/' || target[0] == '\\' || isAbsolutePath(target))
+    return irr::core::stringc();
+
+  irr::core::array<irr::core::stringc> segments;
+  if (currentPage && currentPage[0])
+  {
+    if (!pushHelpSegments(segments, currentPage) || segments.size() == 0)
+      return irr::core::stringc();
+    segments.erase(segments.size() - 1);
+  }
+  if (!pushHelpSegments(segments, target) || segments.size() == 0)
+    return irr::core::stringc();
+
+  irr::core::stringc result;
+  for (irr::u32 i = 0; i < segments.size(); ++i)
+  {
+    if (i > 0)
+      result.append('/');
+    result.append(segments[i]);
+  }
   return result;
 }
 

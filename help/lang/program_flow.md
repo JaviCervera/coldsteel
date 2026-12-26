@@ -98,7 +98,7 @@ The `Exit` command may be used to break out of any `For`...`Next`, `While`...`We
 SteelBasic also supports the `Include` command. Include allows source code from an external file to be compiled as if it were part of the main program. Include must be followed by a quote enclosed filename. For example:
 
 ```
-Include "anotherfile.bb"
+Include "anotherfile.sb"
 ```
 
 Include allows you to break your program up into smaller, more manageable chunks.

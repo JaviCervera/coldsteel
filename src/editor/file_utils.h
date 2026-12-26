@@ -21,4 +21,10 @@ bool isBasicFile(const char *path);
 // Resolves a relative path against cwd, preserving already-absolute paths.
 irr::core::stringc resolvePath(const char *path, const char *cwd);
 
+// Resolves a help link target against the current help page and returns a
+// normalized path relative to the help root using '/' separators. Passing a
+// null or empty current page resolves against the help root. Returns an empty
+// string for invalid targets or paths that escape the help root.
+irr::core::stringc resolveHelpPage(const char *currentPage, const char *target);
+
 }

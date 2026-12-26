@@ -4,19 +4,19 @@
 
 ## Introduction - What Are They?
 
-TYPE is your best friend. It is used to create a 'collection' of objects that share the same parameters and need to be interated through quickly and easily.
+`Type` is your best friend. It is used to create a 'collection' of objects that share the same parameters and need to be iterated through quickly and easily.
 
-Think about SPACE INVADERS. There are many aliens on the screen at one time. Each of these aliens have a few variables that they all need: x and y coordinates plus a variable to control which graphic to display (legs out or legs in). Now, we could make hundreds of variables like invader1x, invader1y, invader2x, invader2y, etc. to control all the aliens, but that wouldn't make much sense would it? You could use an array to track them; invader(number,x,y,graphic), and the loop through them with a FOR ... NEXT loop but that is a lot of work! The TYPE variable collection was created to handle just this sort of need.
+Think about SPACE INVADERS. There are many aliens on the screen at one time. Each of these aliens have a few variables that they all need: x and y coordinates plus a variable to control which graphic to display (legs out or legs in). Now, we could make hundreds of variables like invader1x, invader1y, invader2x, invader2y, etc. to control all the aliens, but that wouldn't make much sense would it? You could use an array to track them; invader(number,x,y,graphic), and loop through them with a `For ... Next` loop, but that is a lot of work! The `Type` variable collection was created to handle just this sort of need.
 
-TYPE defines an object collection. Each object in that collection inherits its own copy of the variables defined by the TYPE's FIELD command. Each variable of each object in the collection can be read individually and can be easily iterated through quickly. Use the FIELD command to assign the variables you want between the TYPE and END TYPE commands.
+`Type` defines an object collection. Each object in that collection inherits its own copy of the variables defined by the type's `Field` command. Each variable of each object in the collection can be read individually and can be easily iterated through quickly. Use the `Field` command to assign the variables you want between the `Type` and `EndType` commands.
 
-If it helps, think of a TYPE collection as a database. Each object is a record of the database, and every variable is a field of the record. Using commands like BEFORE, AFTER, and FOR ... EACH, you can move change the pointer of the 'database' to point to a different record and retrieve/set the variable 'field' values.
+If it helps, think of a `Type` collection as a database. Each object is a record of the database, and every variable is a field of the record. Using commands like `Before`, `After`, and `For ... Each`, you can change the pointer of the 'database' to point to a different record and retrieve/set the variable 'field' values.
 
 Not a database guru? Need another example? Okay. Let's say you are setting up an auditorium for a speech or event and you are putting up hundreds of chairs for the spectators. The chairs have to be in a certain place on the floor, and some will need to be raised up a bit higher than others (visiting dignitaries, the mayor is coming, etc.). So being the computer genius you are, you start figuring out how you can layout the chairs with the least amount of effort. You realize that the floor is checkered, so its really a huge grid! This will make it easy! You just need to number the floor on a piece of graph paper and put into the grid how high each chair should be, based on where the boss told you the important people are to sit. So, for each chair, you will have a row and column on the graph paper (x and y location) and a level to adjust the chair to (height). Good, we are organized. Now, even though we have it all on paper, we still have to do the work of placing all the chairs. After you are done, let's say your boss walks up to you and says "they aren't centered right .. move'em all over 1 square". Ah crap! You have them all perfect, and even though it is a simple thing to move a chair one square to the right (after all, their order and height won't change) - you still have to move each and every chair! Should would be nice if you could just wave your hand and say "For each chair in the room, add 1 square to its x location" and have it just magically happen. Alas, in the real world, get busy - you've got a lot of chairs to move!
 
-In SteelBasic, you could have set up a TYPE called CHAIR, set the TYPE's FIELDS as X, Y, and HEIGHT. You would then create as many chairs as you need with the NEW command (each time you call NEW, it makes a new chair, with its OWN X, Y, and HEIGHT variables) and assign them the X, Y, and HEIGHT values you decide upon.
+In SteelBasic, you could have set up a `Type` called CHAIR, set the type's `Field`s as X, Y, and HEIGHT. You would then create as many chairs as you need with the `New` command (each time you call `New`, it makes a new chair, with its own X, Y, and HEIGHT variables) and assign them the X, Y, and HEIGHT values you decide upon.
 
-In our example above, when the boss told you to move the chairs over 1 box, you probably groaned inside. That's a lot of work! In SteelBasic, we could use four lines of code to adjust all our CHAIR objects to the new position (using FOR ... EACH commands).
+In our example above, when the boss told you to move the chairs over 1 box, you probably groaned inside. That's a lot of work! In SteelBasic, we could use four lines of code to adjust all our CHAIR objects to the new position (using `For ... Each` commands).
 
 ## Defining A Type
 
@@ -40,7 +40,7 @@ Type MyType
 EndType
 ```
 
-Arrays can be declared for type fields, with slightly different syntax that the global `Dim` arrays: `Field myArr$[100]`
+Arrays can be declared for type fields, with slightly different syntax than the global `Dim` arrays: `Field myArr$[100]`
 
 Also, fields can be of other custom types.
 
@@ -108,8 +108,9 @@ The `First`, `Last`, `After` and `Before` operators allow you to access type lis
 
 ```
 mine:MyType=First MyType
-This sets the 'mine:MyType' variable to the first object of custom type `MyType`.
 ```
+
+This sets the `mine:MyType` variable to the first object of custom type `MyType`.
 
 Similarly, `Last` returns the object at the end of the list.
 
@@ -171,7 +172,7 @@ Delete Each MyType
 
 `Handle` creates a reference to a type object that can be stored as an integer. With `Object`, you can cast the integer reference back to its original type.
 
-If you delete a type object that you are storing a handle of, then trying to use the `Object` on it will return `Null`.
+`Object:Type(handle)` casts a handle back to an object of the given type. It returns `Null` if the handle is `0` or does not refer to an object of the requested type.
 
 Simple example:
 

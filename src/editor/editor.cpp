@@ -1322,7 +1322,7 @@ private:
   void loadHelpSymbols()
   {
     irr::core::stringc content;
-    if (readFile((g_bindir + "/help/symbols.txt").c_str(), content))
+    if (readFile((g_bindir + "/help/api/symbols.txt").c_str(), content))
       m_helpSymbols.parse(content);
   }
 
@@ -1375,9 +1375,12 @@ private:
   {
     if (!page || !page[0])
       return false;
-    irr::core::stringc pageName = editor::fileNamePart(page);
+    irr::core::stringc pageName = editor::resolveHelpPage(0, page);
     if (pageName.size() == 0)
+    {
+      showError("Could not open help page.");
       return false;
+    }
     irr::core::stringc path = g_bindir + "/help/" + pageName;
     irr::core::stringc content;
     if (!readFile(path.c_str(), content))
@@ -3530,7 +3533,10 @@ private:
       irr::core::stringc helpLink = active->view.takeHelpLink();
       if (helpLink.size() > 0)
       {
-        openHelpPage(helpLink.c_str(), true);
+        irr::core::stringc resolved =
+            editor::resolveHelpPage(m_helpCurrentPage.c_str(), helpLink.c_str());
+        if (resolved.size() > 0)
+          openHelpPage(resolved.c_str(), true);
         active->view.prepare();
       }
       if (!active->isHelp && active->shownDirty != active->text.isDirty())
