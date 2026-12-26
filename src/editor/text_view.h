@@ -28,6 +28,7 @@ public:
   void handleMouse(int now);
   void renderIfNeeded(Texture *surface, bool focused, int now);
   void setBasicHighlighting(bool enabled);
+  void setCodeFont(Font *font);
   void setHelpDocument(HelpDocument *document);
   irr::core::stringc takeHelpLink();
   bool isBasicCodeAt(const TextPosition &position) const;
@@ -60,6 +61,7 @@ private:
 
   SteelBasicSDK *m_sdk;
   Font *m_font;
+  Font *m_codeFont;
   TextEditor *m_editor;
   Control *m_image;
   Control *m_scrollbar;
@@ -127,7 +129,10 @@ private:
   void copySelection();
   bool hitTest(int relX, int relY, TextPosition &out) const;
   void expandLine(int lineIndex, irr::core::stringc &out) const;
-  int helpTextWidth(const irr::core::stringc &text, int start, int end) const;
+  int helpSliceWidth(const irr::core::stringc &text, int start, int end, Font *font) const;
+  int helpTextWidth(const irr::core::stringc &text,
+                    const irr::core::array<HelpSpan> &spans,
+                    int start, int end) const;
   void appendHelpViewChunk(int sourceLine, int chunkStart, int chunkEnd,
                            const irr::core::array<int> &lineLinks);
   void rebuildHelpLayout(int wrapWidth);
@@ -137,7 +142,7 @@ private:
   void drawSegment(const irr::core::stringc &expanded, int segmentStart, int segmentEnd,
                    int color, int y);
   void drawProportionalSegment(const irr::core::stringc &expanded, int segmentStart,
-                               int segmentEnd, int &x, int y, int color,
+                               int segmentEnd, int &x, int y, int color, Font *font,
                                bool underline, int underlineColor);
   void render(Texture *surface, bool focused, bool caretVisible);
 };

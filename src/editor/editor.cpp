@@ -2345,6 +2345,7 @@ private:
       {
         state->view.init(g_sdk, g_helpFont ? g_helpFont : g_fixedsys, &state->text, tab,
                          g_surface, g_surfaceWidth, g_surfaceHeight);
+        state->view.setCodeFont(g_fixedsys);
         state->view.setHelpDocument(&m_helpDocument);
       }
       else
@@ -2395,6 +2396,7 @@ private:
     ensureSurface(m_tabs);
     state->view.init(g_sdk, g_helpFont ? g_helpFont : g_fixedsys, &state->text, tab,
                      g_surface, g_surfaceWidth, g_surfaceHeight);
+    state->view.setCodeFont(g_fixedsys);
     state->view.setHelpDocument(&m_helpDocument);
     m_tabs.push_back(state);
     updateTabLabel(idx);

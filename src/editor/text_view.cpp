@@ -59,7 +59,7 @@ static int helpHoverLinkColor(SteelBasicSDK *sdk)
 }
 
 TextView::TextView()
-    : m_sdk(NULL), m_font(NULL), m_editor(NULL), m_image(NULL), m_scrollbar(NULL),
+    : m_sdk(NULL), m_font(NULL), m_codeFont(NULL), m_editor(NULL), m_image(NULL), m_scrollbar(NULL),
       m_hScrollbar(NULL), m_charWidth(8), m_lineHeight(16), m_screenX(0), m_screenY(0),
       m_width(0), m_height(0), m_contentWidth(0), m_contentHeight(0), m_topLine(0),
       m_leftVisual(0), m_scrollbarVisible(false), m_hScrollbarVisible(false),
@@ -82,6 +82,7 @@ void TextView::init(SteelBasicSDK *sdk, Font *font, TextEditor *editor, Control 
 {
   m_sdk = sdk;
   m_font = font;
+  m_codeFont = font;
   m_editor = editor;
   m_charWidth = m_sdk->TextWidth(m_font, "M");
   if (m_charWidth <= 0)
@@ -409,6 +410,17 @@ void TextView::setBasicHighlighting(bool enabled)
     m_highlightRevision = 0xFFFFFFFFu;
 }
 
+void TextView::setCodeFont(Font *font)
+{
+  Font *newFont = font ? font : m_font;
+  if (m_codeFont == newFont)
+    return;
+  m_codeFont = newFont;
+  m_helpLayoutRevision = 0xFFFFFFFFu;
+  m_helpLayoutWidth = -1;
+  m_forceRender = true;
+}
+
 void TextView::setHelpDocument(HelpDocument *document)
 {
   m_helpDocument = document;
@@ -423,13 +435,49 @@ void TextView::setHelpDocument(HelpDocument *document)
   m_forceRender = true;
 }
 
-int TextView::helpTextWidth(const irr::core::stringc &text, int start, int end) const
+int TextView::helpSliceWidth(const irr::core::stringc &text, int start, int end,
+                             Font *font) const
 {
   if (!m_sdk || end <= start)
     return 0;
   irr::core::stringc slice =
       text.subString((irr::u32)start, (irr::s32)(end - start));
-  return m_sdk->TextWidth(m_font, slice.c_str());
+  return m_sdk->TextWidth(font ? font : m_font, slice.c_str());
+}
+
+int TextView::helpTextWidth(const irr::core::stringc &text,
+                            const irr::core::array<HelpSpan> &spans,
+                            int start, int end) const
+{
+  if (end <= start)
+    return 0;
+  if (!m_sdk)
+    return (end - start) * (m_charWidth > 0 ? m_charWidth : 8);
+
+  int width = 0;
+  int cursor = start;
+  for (irr::u32 i = 0; i < spans.size(); ++i)
+  {
+    const HelpSpan &span = spans[i];
+    if (span.end <= start || span.start >= end)
+      continue;
+    int spanStart = span.start > start ? span.start : start;
+    int spanEnd = span.end < end ? span.end : end;
+    if (spanStart > cursor)
+      width += helpSliceWidth(text, cursor, spanStart, m_font);
+    if (spanEnd > spanStart)
+    {
+      Font *font = (span.style == HELP_STYLE_CODE && m_codeFont)
+                       ? m_codeFont
+                       : m_font;
+      width += helpSliceWidth(text, spanStart, spanEnd, font);
+    }
+    if (spanEnd > cursor)
+      cursor = spanEnd;
+  }
+  if (cursor < end)
+    width += helpSliceWidth(text, cursor, end, m_font);
+  return width;
 }
 
 void TextView::appendHelpViewChunk(int sourceLine, int chunkStart, int chunkEnd,
@@ -467,8 +515,7 @@ void TextView::appendHelpViewChunk(int sourceLine, int chunkStart, int chunkEnd,
   }
 
   m_helpLines.push_back(view);
-  int width = m_sdk ? m_sdk->TextWidth(m_font, view.text.c_str())
-                    : (int)view.text.size() * 8;
+  int width = helpTextWidth(view.text, view.spans, 0, (int)view.text.size());
   if (width > m_helpMaxLineWidth)
     m_helpMaxLineWidth = width;
 }
@@ -501,6 +548,8 @@ void TextView::rebuildHelpLayout(int wrapWidth)
     linkCursor = scan;
 
     const irr::core::stringc &text = m_helpDocument->line(lineIndex);
+    const irr::core::array<HelpSpan> &spans =
+        m_helpDocument->spansForLine(lineIndex);
     int length = (int)text.size();
     if (length == 0)
     {
@@ -530,7 +579,7 @@ void TextView::rebuildHelpLayout(int wrapWidth)
       int end = start + 1;
       while (end <= length)
       {
-        if (helpTextWidth(text, start, end) <= wrapWidth)
+        if (helpTextWidth(text, spans, start, end) <= wrapWidth)
           maxEnd = end;
         else
           break;
@@ -895,15 +944,15 @@ bool TextView::hitTest(int relX, int relY, TextPosition &out) const
     visualOffset = 0;
   if (m_helpDocument)
   {
-    const irr::core::stringc &lineText = m_helpLines[(irr::u32)line].text;
+    const HelpViewLine &viewLine = m_helpLines[(irr::u32)line];
+    const irr::core::stringc &lineText = viewLine.text;
     int textX = x - VIEW_PADDING_X + m_leftVisual;
     int column = 0;
     int accumulated = 0;
     int length = (int)lineText.size();
     while (column < length)
     {
-      char buffer[2] = {lineText[(irr::u32)column], '\0'};
-      int charWidth = m_sdk->TextWidth(m_font, buffer);
+      int charWidth = helpTextWidth(lineText, viewLine.spans, column, column + 1);
       if (textX < accumulated + charWidth)
         break;
       accumulated += charWidth;
@@ -1095,7 +1144,7 @@ void TextView::drawSegment(const irr::core::stringc &expanded, int segmentStart,
 
 void TextView::drawProportionalSegment(const irr::core::stringc &expanded,
                                        int segmentStart, int segmentEnd,
-                                       int &x, int y, int color,
+                                       int &x, int y, int color, Font *font,
                                        bool underline, int underlineColor)
 {
   if (segmentEnd <= segmentStart)
@@ -1104,11 +1153,13 @@ void TextView::drawProportionalSegment(const irr::core::stringc &expanded,
                                                 (irr::s32)(segmentEnd - segmentStart));
   if (slice.size() == 0)
     return;
-  int width = m_sdk->TextWidth(m_font, slice.c_str());
+  if (!font)
+    font = m_font;
+  int width = m_sdk->TextWidth(font, slice.c_str());
   if (width <= 0)
     return;
   if (x + width > 0 && x < m_contentWidth)
-    m_sdk->DrawText(m_font, slice.c_str(), x, y, color);
+    m_sdk->DrawText(font, slice.c_str(), x, y, color);
   if (underline)
   {
     int left = x < 0 ? 0 : x;
@@ -1191,14 +1242,17 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
           end = lineVisualLength;
         if (start > textCursor)
           drawProportionalSegment(expanded, textCursor, start, drawX, y, textColor,
-                                  false, textColor);
+                                  m_font, false, textColor);
         if (end > start)
         {
           bool hovered = span.style == HELP_STYLE_LINK &&
                          helpSpanHovered(viewLine, start, end);
           int color = hovered ? helpHoverLinkColor(m_sdk)
                               : helpStyleColor(m_sdk, span.style);
-          drawProportionalSegment(expanded, start, end, drawX, y, color,
+          Font *font = (span.style == HELP_STYLE_CODE && m_codeFont)
+                           ? m_codeFont
+                           : m_font;
+          drawProportionalSegment(expanded, start, end, drawX, y, color, font,
                                   hovered, color);
         }
         textCursor = end;
@@ -1207,7 +1261,7 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
       }
       if (textCursor < lineVisualLength)
         drawProportionalSegment(expanded, textCursor, lineVisualLength, drawX, y,
-                                textColor, false, textColor);
+                                textColor, m_font, false, textColor);
     }
     else if (m_basicHighlighting)
     {
