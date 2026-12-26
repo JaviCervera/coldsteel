@@ -2535,13 +2535,13 @@ private:
     cancelPendingAction();
   }
 
-  void openOpenDialog()
+  void openOpenDialog(const char *startDir = NULL)
   {
     if (m_dialogKind != DIALOG_NONE)
       return;
     cancelPendingAction();
     m_dialogKind = DIALOG_OPEN;
-    m_fileDialog = g_sdk->CreateFileOpenDialog("Open File", NULL);
+    m_fileDialog = g_sdk->CreateFileOpenDialog("Open File", startDir);
     if (!m_fileDialog)
     {
       m_dialogKind = DIALOG_NONE;
@@ -3077,6 +3077,19 @@ private:
     openOpenDialog();
   }
 
+  void actionOpenExamples()
+  {
+    if (m_dialogKind != DIALOG_NONE)
+      return;
+    irr::core::stringc examplesDir = g_bindir + "/examples";
+    if (!isDirectory(examplesDir.c_str()))
+    {
+      showError("Could not find examples directory.");
+      return;
+    }
+    openOpenDialog(examplesDir.c_str());
+  }
+
   void actionSave()
   {
     if (m_dialogKind != DIALOG_NONE)
@@ -3539,10 +3552,15 @@ private:
       irr::core::stringc helpLink = active->view.takeHelpLink();
       if (helpLink.size() > 0)
       {
-        irr::core::stringc resolved =
-            editor::resolveHelpPage(m_helpCurrentPage.c_str(), helpLink.c_str());
-        if (resolved.size() > 0)
-          openHelpPage(resolved.c_str(), true);
+        if (helpLink == "@examples")
+          actionOpenExamples();
+        else
+        {
+          irr::core::stringc resolved =
+              editor::resolveHelpPage(m_helpCurrentPage.c_str(), helpLink.c_str());
+          if (resolved.size() > 0)
+            openHelpPage(resolved.c_str(), true);
+        }
         active->view.prepare();
       }
       if (!active->isHelp && active->shownDirty != active->text.isDirty())

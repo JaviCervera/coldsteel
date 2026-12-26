@@ -11,3 +11,4 @@ Welcome to the SteelBasic reference documentation.
 * [Language Reference](lang/main.md)
 * [Command Reference](api/main.md)
 * [Command Index](api/index.md)
+* [Examples](@examples)
