@@ -72,7 +72,8 @@ TextView::TextView()
       m_lastTabSize(-1), m_dragging(false), m_lastClickTime(-10000), m_lastClickX(0),
       m_lastClickY(0), m_repeatKey(0), m_nextRepeatTime(0), m_highlighter(),
       m_highlightRevision(0xFFFFFFFFu), m_basicHighlighting(true),
-      m_helpDocument(NULL), m_helpLink(), m_helpHoverLink(-1), m_helpMaxLineWidth(0)
+      m_helpDocument(NULL), m_helpLink(), m_helpHoverLink(-1), m_helpMaxLineWidth(0),
+      m_helpLines(), m_helpLayoutRevision(0xFFFFFFFFu), m_helpLayoutWidth(-1)
 {
 }
 
@@ -117,6 +118,9 @@ void TextView::init(SteelBasicSDK *sdk, Font *font, TextEditor *editor, Control 
   m_helpLink = "";
   m_helpHoverLink = -1;
   m_helpMaxLineWidth = 0;
+  m_helpLines.clear();
+  m_helpLayoutRevision = 0xFFFFFFFFu;
+  m_helpLayoutWidth = -1;
 }
 
 TextEditor &TextView::editor()
@@ -223,21 +227,11 @@ void TextView::prepare()
     m_highlighter.update(doc);
     m_highlightRevision = revision;
   }
-  if (m_maxVisualRevision != revision || m_maxVisualTabSize != tabSize)
+  if (m_helpDocument)
+    m_maxVisualColumns = 0;
+  else if (m_maxVisualRevision != revision || m_maxVisualTabSize != tabSize)
   {
-    if (m_helpDocument)
-    {
-      m_helpMaxLineWidth = 0;
-      for (int line = 0; line < doc.lineCount(); ++line)
-      {
-        int width = m_sdk->TextWidth(m_font, doc.line(line).c_str());
-        if (width > m_helpMaxLineWidth)
-          m_helpMaxLineWidth = width;
-      }
-      m_maxVisualColumns = 0;
-    }
-    else
-      m_maxVisualColumns = doc.maxVisualColumn(tabSize);
+    m_maxVisualColumns = doc.maxVisualColumn(tabSize);
     m_maxVisualRevision = revision;
     m_maxVisualTabSize = tabSize;
   }
@@ -245,7 +239,7 @@ void TextView::prepare()
   int lineCount = doc.lineCount();
   bool needScrollbar = false;
   bool needHScrollbar = false;
-  for (int pass = 0; pass < 4; ++pass)
+  for (int pass = 0; pass < 6; ++pass)
   {
     int candidateWidth = m_width - (needScrollbar ? SCROLLBAR_WIDTH : 0);
     if (candidateWidth < 1)
@@ -253,17 +247,19 @@ void TextView::prepare()
     int candidateHeight = m_height - (needHScrollbar ? SCROLLBAR_WIDTH : 0);
     if (candidateHeight < 1)
       candidateHeight = 1;
-    bool nextScrollbar = lineCount > lineCapacity(candidateHeight);
     bool nextHScrollbar = false;
     if (m_helpDocument)
     {
       int visiblePixels = candidateWidth - 2 * VIEW_PADDING_X;
       if (visiblePixels < 1)
         visiblePixels = 1;
+      ensureHelpLayout(revision, visiblePixels);
+      lineCount = (int)m_helpLines.size();
       nextHScrollbar = m_helpMaxLineWidth > visiblePixels;
     }
     else
       nextHScrollbar = m_maxVisualColumns > columnCapacity(candidateWidth);
+    bool nextScrollbar = lineCount > lineCapacity(candidateHeight);
     if (nextScrollbar == needScrollbar && nextHScrollbar == needHScrollbar)
       break;
     needScrollbar = nextScrollbar;
@@ -287,6 +283,8 @@ void TextView::prepare()
     int visiblePixels = m_contentWidth - 2 * VIEW_PADDING_X;
     if (visiblePixels < 1)
       visiblePixels = 1;
+    ensureHelpLayout(revision, visiblePixels);
+    lineCount = (int)m_helpLines.size();
     maxLeft = m_helpMaxLineWidth > visiblePixels ? m_helpMaxLineWidth - visiblePixels : 0;
     horizontalLargeStep = visiblePixels > 1 ? visiblePixels - 1 : 1;
   }
@@ -417,9 +415,190 @@ void TextView::setHelpDocument(HelpDocument *document)
   m_helpLink = "";
   m_helpHoverLink = -1;
   m_helpMaxLineWidth = 0;
+  m_helpLines.clear();
+  m_helpLayoutRevision = 0xFFFFFFFFu;
+  m_helpLayoutWidth = -1;
   m_maxVisualRevision = 0xFFFFFFFFu;
   m_dragging = false;
   m_forceRender = true;
+}
+
+int TextView::helpTextWidth(const irr::core::stringc &text, int start, int end) const
+{
+  if (!m_sdk || end <= start)
+    return 0;
+  irr::core::stringc slice =
+      text.subString((irr::u32)start, (irr::s32)(end - start));
+  return m_sdk->TextWidth(m_font, slice.c_str());
+}
+
+void TextView::appendHelpViewChunk(int sourceLine, int chunkStart, int chunkEnd,
+                                   const irr::core::array<int> &lineLinks)
+{
+  if (!m_helpDocument)
+    return;
+
+  const irr::core::stringc &source = m_helpDocument->line(sourceLine);
+  HelpViewLine view;
+  if (chunkEnd > chunkStart)
+    view.text = source.subString((irr::u32)chunkStart, (irr::s32)(chunkEnd - chunkStart));
+
+  const irr::core::array<HelpSpan> &baseSpans = m_helpDocument->spansForLine(sourceLine);
+  for (irr::u32 i = 0; i < baseSpans.size(); ++i)
+  {
+    const HelpSpan &span = baseSpans[i];
+    int start = span.start > chunkStart ? span.start : chunkStart;
+    int end = span.end < chunkEnd ? span.end : chunkEnd;
+    if (end > start)
+      view.spans.push_back(HelpSpan(start - chunkStart, end - chunkStart, span.style));
+  }
+
+  const irr::core::array<HelpLink> &allLinks = m_helpDocument->links();
+  for (irr::u32 i = 0; i < lineLinks.size(); ++i)
+  {
+    int linkIndex = lineLinks[i];
+    if (linkIndex < 0 || linkIndex >= (int)allLinks.size())
+      continue;
+    const HelpLink &link = allLinks[(irr::u32)linkIndex];
+    int start = link.start > chunkStart ? link.start : chunkStart;
+    int end = link.end < chunkEnd ? link.end : chunkEnd;
+    if (end > start)
+      view.links.push_back(HelpViewLink(start - chunkStart, end - chunkStart, linkIndex));
+  }
+
+  m_helpLines.push_back(view);
+  int width = m_sdk ? m_sdk->TextWidth(m_font, view.text.c_str())
+                    : (int)view.text.size() * 8;
+  if (width > m_helpMaxLineWidth)
+    m_helpMaxLineWidth = width;
+}
+
+void TextView::rebuildHelpLayout(int wrapWidth)
+{
+  m_helpLines.clear();
+  m_helpMaxLineWidth = 0;
+  if (!m_helpDocument)
+    return;
+  if (wrapWidth < 1)
+    wrapWidth = 1;
+
+  const irr::core::array<HelpLink> &allLinks = m_helpDocument->links();
+  int linkCursor = 0;
+  int sourceLineCount = m_helpDocument->lineCount();
+  for (int lineIndex = 0; lineIndex < sourceLineCount; ++lineIndex)
+  {
+    irr::core::array<int> lineLinks;
+    while (linkCursor < (int)allLinks.size() &&
+           allLinks[(irr::u32)linkCursor].line < lineIndex)
+      ++linkCursor;
+    int scan = linkCursor;
+    while (scan < (int)allLinks.size() &&
+           allLinks[(irr::u32)scan].line == lineIndex)
+    {
+      lineLinks.push_back(scan);
+      ++scan;
+    }
+    linkCursor = scan;
+
+    const irr::core::stringc &text = m_helpDocument->line(lineIndex);
+    int length = (int)text.size();
+    if (length == 0)
+    {
+      appendHelpViewChunk(lineIndex, 0, 0, lineLinks);
+      continue;
+    }
+    if (m_helpDocument->lineNoWrap(lineIndex) || m_sdk == 0)
+    {
+      appendHelpViewChunk(lineIndex, 0, length, lineLinks);
+      continue;
+    }
+
+    int start = 0;
+    bool firstLine = true;
+    while (start < length)
+    {
+      if (!firstLine)
+      {
+        while (start < length &&
+               (text[(irr::u32)start] == ' ' || text[(irr::u32)start] == '\t'))
+          ++start;
+        if (start >= length)
+          break;
+      }
+
+      int maxEnd = start;
+      int end = start + 1;
+      while (end <= length)
+      {
+        if (helpTextWidth(text, start, end) <= wrapWidth)
+          maxEnd = end;
+        else
+          break;
+        ++end;
+      }
+      if (maxEnd <= start)
+        maxEnd = start + 1;
+      if (maxEnd >= length)
+      {
+        appendHelpViewChunk(lineIndex, start, length, lineLinks);
+        break;
+      }
+
+      int breakEnd = maxEnd;
+      int lastSpace = -1;
+      for (int i = maxEnd - 1; i >= start; --i)
+      {
+        char c = text[(irr::u32)i];
+        if (c == ' ' || c == '\t')
+        {
+          lastSpace = i;
+          break;
+        }
+      }
+      if (lastSpace > start)
+        breakEnd = lastSpace;
+      if (breakEnd <= start)
+        breakEnd = start + 1;
+      appendHelpViewChunk(lineIndex, start, breakEnd, lineLinks);
+      start = breakEnd;
+      firstLine = false;
+    }
+  }
+}
+
+void TextView::ensureHelpLayout(unsigned int revision, int wrapWidth)
+{
+  if (m_helpLayoutRevision == revision && m_helpLayoutWidth == wrapWidth)
+    return;
+  rebuildHelpLayout(wrapWidth);
+  m_helpLayoutRevision = revision;
+  m_helpLayoutWidth = wrapWidth;
+}
+
+int TextView::helpLinkIndexAt(int viewLine, int column) const
+{
+  if (viewLine < 0 || viewLine >= (int)m_helpLines.size())
+    return -1;
+  const HelpViewLine &line = m_helpLines[(irr::u32)viewLine];
+  for (irr::u32 i = 0; i < line.links.size(); ++i)
+  {
+    if (column >= line.links[i].start && column < line.links[i].end)
+      return line.links[i].linkIndex;
+  }
+  return -1;
+}
+
+bool TextView::helpSpanHovered(const HelpViewLine &line, int start, int end) const
+{
+  if (m_helpHoverLink < 0)
+    return false;
+  for (irr::u32 i = 0; i < line.links.size(); ++i)
+  {
+    const HelpViewLink &link = line.links[i];
+    if (link.linkIndex == m_helpHoverLink && start < link.end && end > link.start)
+      return true;
+  }
+  return false;
 }
 
 irr::core::stringc TextView::takeHelpLink()
@@ -581,7 +760,7 @@ void TextView::handleKeyboard(bool focused, int now)
     if (m_sdk->KeyHit(KEY_HOME))
       scrollTo(0);
     if (m_sdk->KeyHit(KEY_END))
-      scrollTo(m_editor->document().lineCount() - 1);
+      scrollTo((int)m_helpLines.size() - 1);
     if (m_sdk->KeyHit(KEY_LEFT))
       scrollToColumn(m_leftVisual - step);
     if (m_sdk->KeyHit(KEY_RIGHT))
@@ -703,9 +882,12 @@ bool TextView::hitTest(int relX, int relY, TextPosition &out) const
   int visibleLines = visibleLineCount();
   if (lineOffset >= visibleLines)
     lineOffset = visibleLines - 1;
+  int totalLines = m_helpDocument ? (int)m_helpLines.size() : doc.lineCount();
+  if (totalLines <= 0)
+    return false;
   int line = m_topLine + lineOffset;
-  if (line >= doc.lineCount())
-    line = doc.lineCount() - 1;
+  if (line >= totalLines)
+    line = totalLines - 1;
   if (line < 0)
     line = 0;
   int visualOffset = (x - VIEW_PADDING_X) / m_charWidth;
@@ -713,7 +895,7 @@ bool TextView::hitTest(int relX, int relY, TextPosition &out) const
     visualOffset = 0;
   if (m_helpDocument)
   {
-    const irr::core::stringc &lineText = doc.line(line);
+    const irr::core::stringc &lineText = m_helpLines[(irr::u32)line].text;
     int textX = x - VIEW_PADDING_X + m_leftVisual;
     int column = 0;
     int accumulated = 0;
@@ -750,7 +932,7 @@ void TextView::handleHelpMouse(int now)
   {
     TextPosition pos;
     if (hitTest(relX, relY, pos))
-      hoverLink = m_helpDocument->linkIndexAt(pos.line, pos.column);
+      hoverLink = helpLinkIndexAt(pos.line, pos.column);
   }
   if (hoverLink != m_helpHoverLink)
   {
@@ -857,8 +1039,20 @@ void TextView::handleMouse(int now)
 
 void TextView::expandLine(int lineIndex, irr::core::stringc &out) const
 {
-  const TextDocument &doc = m_editor->document();
-  const irr::core::stringc &text = doc.line(lineIndex);
+  const irr::core::stringc *lineText = 0;
+  if (m_helpDocument)
+  {
+    if (lineIndex >= 0 && lineIndex < (int)m_helpLines.size())
+      lineText = &m_helpLines[(irr::u32)lineIndex].text;
+  }
+  else
+  {
+    const TextDocument &doc = m_editor->document();
+    lineText = &doc.line(lineIndex);
+  }
+  if (!lineText)
+    return;
+  const irr::core::stringc &text = *lineText;
   int tabSize = m_editor->tabSize();
   if (tabSize < 1)
     tabSize = 1;
@@ -932,7 +1126,7 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
 {
   const TextDocument &doc = m_editor->document();
   int tabSize = m_editor->tabSize();
-  int lineCount = doc.lineCount();
+  int lineCount = m_helpDocument ? (int)m_helpLines.size() : doc.lineCount();
   int visibleLines = visibleLineCount();
   int background = m_sdk->RGB(0, 0, 0);
   int textColor = m_helpDocument ? m_sdk->RGB(255, 255, 255) : plainTextColor(m_sdk);
@@ -976,19 +1170,10 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
 
     if (m_helpDocument)
     {
-      const irr::core::array<HelpSpan> &spans = m_helpDocument->spansForLine(lineIndex);
-      int hoverStart = -1;
-      int hoverEnd = -1;
-      if (m_helpHoverLink >= 0 &&
-          m_helpHoverLink < (int)m_helpDocument->links().size())
-      {
-        const HelpLink &hoverLink = m_helpDocument->links()[(irr::u32)m_helpHoverLink];
-        if (hoverLink.line == lineIndex)
-        {
-          hoverStart = hoverLink.start;
-          hoverEnd = hoverLink.end;
-        }
-      }
+      if (lineIndex < 0 || lineIndex >= (int)m_helpLines.size())
+        continue;
+      const HelpViewLine &viewLine = m_helpLines[(irr::u32)lineIndex];
+      const irr::core::array<HelpSpan> &spans = viewLine.spans;
       int textCursor = 0;
       int drawX = VIEW_PADDING_X - m_leftVisual;
       for (irr::u32 spanIndex = 0; spanIndex < spans.size(); ++spanIndex)
@@ -1010,7 +1195,7 @@ void TextView::render(Texture *surface, bool focused, bool caretVisible)
         if (end > start)
         {
           bool hovered = span.style == HELP_STYLE_LINK &&
-                         span.start == hoverStart && span.end == hoverEnd;
+                         helpSpanHovered(viewLine, start, end);
           int color = hovered ? helpHoverLinkColor(m_sdk)
                               : helpStyleColor(m_sdk, span.style);
           drawProportionalSegment(expanded, start, end, drawX, y, color,

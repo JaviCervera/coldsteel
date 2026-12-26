@@ -24,7 +24,7 @@ HelpLink::HelpLink(int line, int start, int end, const irr::core::stringc &targe
 }
 
 HelpLine::HelpLine()
-    : text(), spans()
+    : text(), spans(), noWrap(false)
 {
 }
 
@@ -197,6 +197,7 @@ void HelpDocument::parse(const irr::core::stringc &source)
     {
       out.text = raw;
       addSpan(out.spans, 0, (int)raw.size(), HELP_STYLE_CODE);
+      out.noWrap = true;
     }
     else
     {
@@ -223,6 +224,7 @@ void HelpDocument::parse(const irr::core::stringc &source)
     if (headingLevel > 0 && out.text.size() > 0)
     {
       HelpLine underline;
+      underline.noWrap = true;
       const char marker = headingLevel == 1 ? '=' : (headingLevel == 2 ? '-' : '~');
       for (irr::u32 i = 0; i < out.text.size(); ++i)
         underline.text.append(marker);
@@ -248,6 +250,13 @@ const irr::core::array<HelpSpan> &HelpDocument::spansForLine(int lineIndex) cons
   if (lineIndex >= 0 && lineIndex < (int)m_lines.size())
     return m_lines[(irr::u32)lineIndex].spans;
   return m_emptyLine.spans;
+}
+
+bool HelpDocument::lineNoWrap(int lineIndex) const
+{
+  if (lineIndex >= 0 && lineIndex < (int)m_lines.size())
+    return m_lines[(irr::u32)lineIndex].noWrap;
+  return false;
 }
 
 const irr::core::array<HelpLink> &HelpDocument::links() const

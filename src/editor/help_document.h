@@ -40,6 +40,7 @@ struct HelpLine
 {
   irr::core::stringc text;
   irr::core::array<HelpSpan> spans;
+  bool noWrap;
 
   HelpLine();
 };
@@ -53,6 +54,7 @@ public:
   int lineCount() const;
   const irr::core::stringc &line(int lineIndex) const;
   const irr::core::array<HelpSpan> &spansForLine(int lineIndex) const;
+  bool lineNoWrap(int lineIndex) const;
   const irr::core::array<HelpLink> &links() const;
   int linkIndexAt(int line, int column) const;
   bool linkAt(int line, int column, irr::core::stringc &target) const;

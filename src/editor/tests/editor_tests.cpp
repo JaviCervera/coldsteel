@@ -995,6 +995,11 @@ static void testHelpDocument()
       "```\n");
 
   CHECK(doc.lineCount() == 9);
+  CHECK(!doc.lineNoWrap(0));
+  CHECK(doc.lineNoWrap(1));
+  CHECK(!doc.lineNoWrap(3));
+  CHECK(doc.lineNoWrap(7));
+  CHECK(!doc.lineNoWrap(99));
   CHECK_TEXT(doc.line(0).c_str(), "Title");
   CHECK_TEXT(doc.line(1).c_str(), "=====");
   CHECK_TEXT(doc.line(2).c_str(), "");

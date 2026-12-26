@@ -39,6 +39,25 @@ public:
   void resetInput();
 
 private:
+  struct HelpViewLink
+  {
+    int start;
+    int end;
+    int linkIndex;
+
+    HelpViewLink() : start(0), end(0), linkIndex(-1) {}
+    HelpViewLink(int s, int e, int index) : start(s), end(e), linkIndex(index) {}
+  };
+
+  struct HelpViewLine
+  {
+    irr::core::stringc text;
+    irr::core::array<HelpSpan> spans;
+    irr::core::array<HelpViewLink> links;
+
+    HelpViewLine() : text(), spans(), links() {}
+  };
+
   SteelBasicSDK *m_sdk;
   Font *m_font;
   TextEditor *m_editor;
@@ -92,6 +111,9 @@ private:
   irr::core::stringc m_helpLink;
   int m_helpHoverLink;
   int m_helpMaxLineWidth;
+  irr::core::array<HelpViewLine> m_helpLines;
+  unsigned int m_helpLayoutRevision;
+  int m_helpLayoutWidth;
 
   int lineCapacity(int height) const;
   int columnCapacity(int width) const;
@@ -105,6 +127,13 @@ private:
   void copySelection();
   bool hitTest(int relX, int relY, TextPosition &out) const;
   void expandLine(int lineIndex, irr::core::stringc &out) const;
+  int helpTextWidth(const irr::core::stringc &text, int start, int end) const;
+  void appendHelpViewChunk(int sourceLine, int chunkStart, int chunkEnd,
+                           const irr::core::array<int> &lineLinks);
+  void rebuildHelpLayout(int wrapWidth);
+  void ensureHelpLayout(unsigned int revision, int wrapWidth);
+  int helpLinkIndexAt(int viewLine, int column) const;
+  bool helpSpanHovered(const HelpViewLine &line, int start, int end) const;
   void drawSegment(const irr::core::stringc &expanded, int segmentStart, int segmentEnd,
                    int color, int y);
   void drawProportionalSegment(const irr::core::stringc &expanded, int segmentStart,
